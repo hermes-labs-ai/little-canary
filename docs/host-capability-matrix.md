@@ -30,12 +30,21 @@ The machine-readable source of truth for this page is
 | OpenCode | 1.18.32 | `chat.message` | **no** — warning only | yes | no |
 | Pi | 0.87.1 and 0.99.2 | `input` | **yes** — `{"action":"handled"}` | yes | no |
 | Codex CLI | 0.154.0 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes, install route certified; interception not observed | no |
-| Gemini CLI | 0.32.1 | `BeforeAgent` | **yes** — `{"decision":"deny"}` | yes | no |
+| Gemini CLI | 0.32.1 and 0.72.0 | `BeforeAgent` | **yes** — `{"decision":"deny"}` | yes | no |
 | OpenClaw | 2026.9.5 and 2026.9.6 | `before_agent_run` | **yes** — `{ "outcome": "block" }` | yes, supported embedded/CLI runners | no |
 | OpenAI Agents SDK | 0.22.0 | `InputGuardrail` | **yes** — tripwire | yes | no |
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
+
+### Gemini CLI
+
+On macOS, stock Gemini CLI 0.72.0 installed release 0.5.1 but failed to
+launch its hook from a directory containing spaces. The quoted command in
+this source tree reached a loopback verdict fixture on each of four trials
+with the same prompt. Exercised pass and degraded allow each reached the
+mock model once. Rejected and degraded deny reached it zero times. These
+mock trials measured prompt dispatch and made no external model calls.
 
 ### Microsoft Agent Framework
 

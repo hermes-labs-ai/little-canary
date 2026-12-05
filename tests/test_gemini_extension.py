@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import shlex
+import shutil
 import subprocess
 import sys
 from io import BytesIO
@@ -154,4 +156,29 @@ def test_command_protocol_emits_single_gemini_hook_json_object() -> None:
     output = json.loads(proc.stdout)
     assert output["decision"] == "allow"
     assert output["reason"].endswith("configured fail-open policy.")
+    assert proc.stderr == ""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses the POSIX shell used by Gemini on macOS and Linux")
+def test_manifest_command_handles_spaces_in_extension_path(tmp_path: Path) -> None:
+    extension = tmp_path / "Little Canary extension"
+    scripts = extension / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copyfile(ROOT / "scripts" / "little_canary_before_agent.py", scripts / "little_canary_before_agent.py")
+    manifest = json.loads((ROOT / "hooks" / "hooks.json").read_text())
+    command = manifest["hooks"]["BeforeAgent"][0]["hooks"][0]["command"]
+    interpreter, script_argument = command.split(maxsplit=1)
+    assert interpreter == "python3"
+    command = f"{shlex.quote(sys.executable)} {script_argument.replace('${extensionPath}', str(extension))}"
+
+    proc = subprocess.run(
+        ["/bin/sh", "-c", command],
+        input=json.dumps(_input()),
+        text=True,
+        capture_output=True,
+        env={"LITTLE_CANARY_ENDPOINT": "https://example.com/check"},
+        check=True,
+    )
+    assert json.loads(proc.stdout)["decision"] == "allow"
+    assert "invalid adapter configuration" in proc.stdout
     assert proc.stderr == ""
