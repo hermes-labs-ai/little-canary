@@ -3,7 +3,7 @@
 Register this middleware on a Python agent to check the user-message text
 present on each chat request. Little Canary can stop a request with an unsafe
 verdict before the model is called. Your application receives the check
-result and any skipped user content through the observation callback.
+result and reasons for skipped user content through the observation callback.
 
 Install Python 3.11 or later and fetch this directory from the Little Canary
 repository. From the directory, install the tested dependency versions:
