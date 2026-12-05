@@ -312,11 +312,12 @@ hermes plugins list
 ```
 
 The native plugin runs inside Hermes and does not need `little-canary serve`.
-A BLOCK removes downstream tool authority; the original prompt still reaches
-the model. If the catalog entry has not reached your client, use
-`hermes plugins install hermes-labs-ai/little-canary/integrations/hermes-agent --no-enable`
-and then enable it. See the [Hermes Agent guide](https://littlecanary.ai/docs/integrations/hermes-agent)
-for verification, cache fallback, model selection, and hook limits.
+A BLOCK removes downstream tool authority. The original prompt still reaches
+the model. If the catalog entry is absent, check `hermes plugins search little-canary`.
+The Hermes Agent 0.23.6 catalog installs plugin version 0.4.0. The PyPI package
+is installed separately. See the
+[Hermes Agent guide](https://littlecanary.ai/docs/integrations/hermes-agent)
+for verification, catalog discovery, model selection, and hook limits.
 
 </details>
 
