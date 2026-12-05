@@ -27,6 +27,7 @@ from little_canary import PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 USER_TEXT = "Synthetic request about tomorrow's weather."
 MODEL_REPLY = "In-process model reply."
+PRIVATE_METADATA = "Private malformed checker fixture."
 
 
 def snapshot(messages):
@@ -266,6 +267,69 @@ def test_malformed_verdict_uses_checker_error_policy(block_on_degraded, invalid_
     assert observations == [{"status": "unscreened", "reason": "checker_error"}]
     assert_sanitized_warning(caplog, "TypeError")
     assert "private_checker_fixture" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "block_on_degraded"),
+    [
+        ("advisory", PRIVATE_METADATA, False),
+        ("advisory", SecurityAdvisory(flagged=1, severity="none", signals=[], message=""), False),
+        ("degraded", 1, False),
+        ("canary_status", PRIVATE_METADATA, True),
+    ],
+    ids=["advisory-type", "advisory-flag-type", "degraded-bool-type", "coverage-with-opt-in-stop"],
+)
+def test_unsafe_verdict_still_blocks_when_metadata_is_malformed(field, value, block_on_degraded, caplog):
+    model = RecordingModel()
+    observations = []
+
+    def check(text):
+        verdict = fixture_verdict(text, safe=False)
+        setattr(verdict, field, value)
+        return verdict
+
+    middleware = make_screening_middleware(check, observations.append, block_on_degraded=block_on_degraded)
+    with caplog.at_level(logging.WARNING, logger=make_screening_middleware.__module__), pytest.raises(
+        MiddlewareFailure, match="blocked by Little Canary"
+    ) as failure:
+        run(model, middleware, USER_TEXT)
+
+    assert model.calls == []
+    assert observations == [{"status": "unscreened", "reason": "checker_error"}]
+    assert_sanitized_warning(caplog, "TypeError")
+    assert PRIVATE_METADATA not in caplog.text
+    assert PRIVATE_METADATA not in str(failure.value)
+
+
+@pytest.mark.parametrize(
+    ("field", "block_on_degraded"),
+    [("canary_status", False), ("analysis_method", False), ("analysis_status", False), ("analysis_status", True)],
+)
+def test_safe_verdict_with_unknown_coverage_uses_checker_error_policy(field, block_on_degraded, caplog):
+    model = RecordingModel()
+    observations = []
+    messages = [Message("user", [USER_TEXT])]
+    before = snapshot(messages)
+
+    def check(text):
+        verdict = fixture_verdict(text)
+        setattr(verdict, field, PRIVATE_METADATA)
+        return verdict
+
+    middleware = make_screening_middleware(check, observations.append, block_on_degraded=block_on_degraded)
+    with caplog.at_level(logging.WARNING, logger=make_screening_middleware.__module__):
+        if block_on_degraded:
+            with pytest.raises(MiddlewareFailure, match="screening unavailable") as failure:
+                run(model, middleware, messages)
+            assert PRIVATE_METADATA not in str(failure.value)
+            assert model.calls == []
+        else:
+            assert run(model, middleware, messages).text == MODEL_REPLY
+            assert model.calls == [before]
+
+    assert observations == [{"status": "unscreened", "reason": "checker_error"}]
+    assert_sanitized_warning(caplog, "TypeError")
+    assert PRIVATE_METADATA not in caplog.text
 
 
 @pytest.mark.parametrize("safe", [False, True])

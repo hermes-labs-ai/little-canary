@@ -17,6 +17,17 @@ else:
 
 logger = logging.getLogger(__name__)
 
+# Coverage states emitted by the pinned Little Canary 0.5.1 pipeline.
+CANARY_STATES = frozenset({"exercised", "failed", "disabled", "skipped_after_block"})
+ANALYSIS_METHODS = frozenset({"regex", "llm_judge", "none"})
+ANALYSIS_STATES = frozenset({"exercised", "failed", "not_applicable"})
+
+
+def coverage_value(value: str, allowed_values: frozenset[str]) -> str:
+    if type(value) is not str or value not in allowed_values:
+        raise TypeError("Invalid Little Canary coverage value.")
+    return value
+
 
 def make_screening_middleware(
     check: Callable[[str], PipelineVerdict],
@@ -33,6 +44,7 @@ def make_screening_middleware(
             raise
         raise RuntimeError("Install agent-framework-core==1.26.0 to use this example.") from None
     from little_canary import PipelineVerdict as ReleasedVerdict
+    from little_canary import SecurityAdvisory
 
     def report(observation: dict[str, str | bool]) -> None:
         try:
@@ -66,34 +78,47 @@ def make_screening_middleware(
                     report({"status": "unscreened", "reason": "empty_text"})
 
             if user_text:
+                safe = None
+                degraded = False
+                screening_available = False
                 try:
                     verdict = await to_thread(check, "\n".join(user_text))
-                    if (
-                        not isinstance(verdict, ReleasedVerdict)
-                        or type(verdict.safe) is not bool
-                        or type(verdict.degraded) is not bool
-                    ):
+                    if not isinstance(verdict, ReleasedVerdict) or type(verdict.safe) is not bool:
                         raise TypeError("Expected a Little Canary PipelineVerdict.")
+
+                    # Keep an established denial even when optional evidence is malformed.
+                    safe = verdict.safe
+                    if type(verdict.degraded) is not bool:
+                        raise TypeError("Invalid Little Canary degraded flag.")
+                    degraded = verdict.degraded
+                    advisory = verdict.advisory
+                    if advisory is not None and (
+                        not isinstance(advisory, SecurityAdvisory) or type(advisory.flagged) is not bool
+                    ):
+                        raise TypeError("Invalid Little Canary advisory.")
+
                     observation = {
                         "status": "checked",
-                        "safe": verdict.safe,
-                        "degraded": verdict.degraded,
-                        "canary_status": verdict.canary_status,
-                        "analysis_method": verdict.analysis_method,
-                        "analysis_status": verdict.analysis_status,
-                        "advisory_flagged": bool(verdict.advisory and verdict.advisory.flagged),
+                        "safe": safe,
+                        "degraded": degraded,
+                        "canary_status": coverage_value(verdict.canary_status, CANARY_STATES),
+                        "analysis_method": coverage_value(verdict.analysis_method, ANALYSIS_METHODS),
+                        "analysis_status": coverage_value(verdict.analysis_status, ANALYSIS_STATES),
+                        "advisory_flagged": advisory is not None and advisory.flagged,
                     }
                 except Exception as exc:
                     logger.warning("Little Canary checker raised (%s).", type(exc).__name__)
                     report({"status": "unscreened", "reason": "checker_error"})
-                    if block_on_degraded:
-                        raise MiddlewareFailure("User text screening unavailable.") from None
                 else:
+                    screening_available = True
                     report(observation)
-                    if not verdict.safe:
-                        raise MiddlewareFailure("User text blocked by Little Canary.")
-                    if verdict.degraded and block_on_degraded:
-                        raise MiddlewareFailure("User text screening degraded.")
+
+                if safe is False:
+                    raise MiddlewareFailure("User text blocked by Little Canary.")
+                if block_on_degraded and not screening_available:
+                    raise MiddlewareFailure("User text screening unavailable.")
+                if block_on_degraded and degraded:
+                    raise MiddlewareFailure("User text screening degraded.")
 
             await call_next()
 

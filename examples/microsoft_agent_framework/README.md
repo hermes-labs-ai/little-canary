@@ -33,10 +33,10 @@ before turning on a model-backed canary. That setup sends the checked text
 to the backend you configure.
 
 Unsafe results always raise `agent_framework.MiddlewareFailure`, including
-unsafe results with degraded coverage. A safe degraded verdict or an
-unavailable check allows the original request to continue by default and emits
-a coverage observation. Checker exceptions and invalid verdicts count as
-unavailable. Set `block_on_degraded=True` to stop in these cases.
+unsafe results with degraded or malformed coverage. A safe degraded verdict or
+an unavailable check allows the original request to continue by default and
+emits a coverage observation. Checker exceptions and invalid verdicts count
+as unavailable. Set `block_on_degraded=True` to stop in these cases.
 An allowed advisory is visible as `advisory_flagged`. The callback receives
 coverage fields and the flag. If the callback fails, the log records the
 exception type and routing still follows the verdict.
