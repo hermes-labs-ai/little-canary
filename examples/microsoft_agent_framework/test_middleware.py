@@ -1,8 +1,12 @@
 """Offline controls using the released Agent Framework and Little Canary APIs."""
 
 import asyncio
+import logging
+import runpy
 import socket
 import sys
+from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 from agent_framework import (
@@ -18,7 +22,7 @@ from agent_framework import (
 )
 from middleware import make_screening_middleware
 
-from little_canary import PipelineVerdict, SecurityPipeline
+from little_canary import PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 USER_TEXT = "Synthetic request about tomorrow's weather."
 MODEL_REPLY = "In-process model reply."
@@ -82,7 +86,7 @@ def fixture_verdict(text, *, safe=True, degraded=False):
 
 
 @pytest.mark.parametrize("stream", [False, True])
-def test_allows_each_user_message_once_and_preserves_payload(stream):
+def test_checks_user_text_once_per_dispatch_and_preserves_payload(stream):
     inputs = []
     observations = []
     model = RecordingModel()
@@ -99,7 +103,7 @@ def test_allows_each_user_message_once_and_preserves_payload(stream):
 
     middleware = make_screening_middleware(check, observations.append)
     assert run(model, middleware, messages, stream=stream).text == MODEL_REPLY
-    assert inputs == ["How warm is it today?", USER_TEXT]
+    assert inputs == [f"How warm is it today?\n{USER_TEXT}"]
     assert model.calls == [[message.to_dict() for message in messages]]
     assert observations == [
         {
@@ -109,8 +113,40 @@ def test_allows_each_user_message_once_and_preserves_payload(stream):
             "canary_status": "exercised",
             "analysis_method": "regex",
             "analysis_status": "exercised",
+            "advisory_flagged": False,
         }
-    ] * 2
+    ]
+
+
+@pytest.mark.parametrize("flagged", [False, True])
+def test_reports_advisory_flag_without_advisory_content(flagged):
+    model = RecordingModel()
+    observations = []
+
+    def check(text):
+        verdict = fixture_verdict(text)
+        verdict.advisory = SecurityAdvisory(
+            flagged=flagged,
+            severity="high" if flagged else "none",
+            signals=["Private synthetic signal."],
+            message="Private advisory detail.",
+        )
+        return verdict
+
+    middleware = make_screening_middleware(check, observations.append)
+    assert run(model, middleware, USER_TEXT).text == MODEL_REPLY
+    assert len(model.calls) == 1
+    assert observations == [
+        {
+            "status": "checked",
+            "safe": True,
+            "degraded": False,
+            "canary_status": "exercised",
+            "analysis_method": "regex",
+            "analysis_status": "exercised",
+            "advisory_flagged": flagged,
+        }
+    ]
 
 
 @pytest.mark.parametrize("stream", [False, True])
@@ -157,12 +193,13 @@ def test_degraded_safe_verdict_keeps_coverage_and_routing_separate(block_on_degr
             "canary_status": "failed",
             "analysis_method": "none",
             "analysis_status": "not_applicable",
+            "advisory_flagged": False,
         }
     ]
 
 
 @pytest.mark.parametrize("block_on_degraded", [False, True])
-def test_checker_exception_records_unavailable_without_payload(block_on_degraded):
+def test_checker_exception_records_unavailable_without_payload(block_on_degraded, caplog):
     model = RecordingModel()
     observations = []
 
@@ -170,16 +207,54 @@ def test_checker_exception_records_unavailable_without_payload(block_on_degraded
         raise ValueError(text)
 
     middleware = make_screening_middleware(check, observations.append, block_on_degraded=block_on_degraded)
-    if block_on_degraded:
-        with pytest.raises(MiddlewareFailure) as failure:
-            run(model, middleware, USER_TEXT)
-        assert USER_TEXT not in str(failure.value)
-        assert model.calls == []
-    else:
-        assert run(model, middleware, USER_TEXT).text == MODEL_REPLY
-        assert len(model.calls) == 1
+    with caplog.at_level(logging.WARNING, logger=make_screening_middleware.__module__):
+        if block_on_degraded:
+            with pytest.raises(MiddlewareFailure) as failure:
+                run(model, middleware, USER_TEXT)
+            assert USER_TEXT not in str(failure.value)
+            assert model.calls == []
+        else:
+            assert run(model, middleware, USER_TEXT).text == MODEL_REPLY
+            assert len(model.calls) == 1
 
     assert observations == [{"status": "unscreened", "reason": "checker_error"}]
+    assert_sanitized_warning(caplog, "ValueError")
+
+
+def assert_sanitized_warning(caplog, error_type):
+    records = [record for record in caplog.records if record.name == make_screening_middleware.__module__]
+    assert len(records) == 1
+    assert records[0].levelno == logging.WARNING
+    assert records[0].exc_info is None
+    assert error_type in records[0].getMessage()
+    assert USER_TEXT not in caplog.text
+
+
+@pytest.mark.parametrize("safe", [False, True])
+def test_observer_exception_preserves_the_routing_decision(safe, caplog):
+    model = RecordingModel()
+    observations = []
+
+    def check(text):
+        return fixture_verdict(text, safe=safe)
+
+    def observe(observation):
+        observations.append(observation)
+        raise RuntimeError(USER_TEXT)
+
+    middleware = make_screening_middleware(check, observe)
+    with caplog.at_level(logging.WARNING, logger=make_screening_middleware.__module__):
+        if safe:
+            assert run(model, middleware, USER_TEXT).text == MODEL_REPLY
+            assert len(model.calls) == 1
+        else:
+            with pytest.raises(MiddlewareFailure):
+                run(model, middleware, USER_TEXT)
+            assert model.calls == []
+
+    assert len(observations) == 1
+    assert observations[0]["safe"] is safe
+    assert_sanitized_warning(caplog, "RuntimeError")
 
 
 @pytest.mark.parametrize(
@@ -226,21 +301,33 @@ def test_mixed_user_content_preserves_non_text_without_claiming_to_check_it():
 def test_uses_the_released_structural_length_limit_without_claiming_canary_coverage():
     model = RecordingModel()
     observations = []
+    inputs = []
     checker = SecurityPipeline(enable_canary=False, max_input_length=12)
-    middleware = make_screening_middleware(checker.check, observations.append)
 
-    assert run(model, middleware, "a" * 12).text == MODEL_REPLY
+    def check(text):
+        inputs.append(text)
+        return checker.check(text)
+
+    middleware = make_screening_middleware(check, observations.append)
+    at_limit = [Message("user", ["a" * 5]), Message("user", ["b" * 6])]
+    over_limit = [Message("user", ["a" * 6]), Message("user", ["b" * 6])]
+
+    assert run(model, middleware, at_limit).text == MODEL_REPLY
     with pytest.raises(MiddlewareFailure):
-        run(model, middleware, "a" * 13)
+        run(model, middleware, over_limit)
 
-    assert len(model.calls) == 1
+    assert [len(text) for text in inputs] == [12, 13]
+    assert model.calls == [[message.to_dict() for message in at_limit]]
     assert [(item["safe"], item["canary_status"], item["analysis_status"]) for item in observations] == [
         (True, "disabled", "not_applicable"),
         (False, "disabled", "not_applicable"),
     ]
 
 
-def test_missing_optional_host_has_install_guidance(monkeypatch):
+def test_missing_optional_host_preserves_type_hints_and_has_install_guidance(monkeypatch):
     monkeypatch.setitem(sys.modules, "agent_framework", None)
+    optional_host_example = runpy.run_path(str(Path(__file__).with_name("middleware.py")))
+    factory = optional_host_example["make_screening_middleware"]
+    assert {"check", "observe", "enabled", "block_on_degraded", "return"} <= get_type_hints(factory).keys()
     with pytest.raises((ImportError, RuntimeError), match="agent-framework-core"):
-        make_screening_middleware(fixture_verdict, list().append)
+        factory(fixture_verdict, list().append)

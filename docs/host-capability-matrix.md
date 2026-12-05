@@ -40,11 +40,12 @@ The machine-readable source of truth for this page is
 ### Microsoft Agent Framework
 
 The [Python middleware example](../examples/microsoft_agent_framework/) runs
-against Agent Framework Core 1.26.0 and Little Canary 0.5.1. It checks the text
-of user messages before the next chat client call. It leaves other content
+against Agent Framework Core 1.26.0 and Little Canary 0.5.1. It checks the
+combined text of user messages once before the next chat client call. It leaves other content
 unchanged and records skipped user content explicitly. An unsafe verdict
-raises the framework's `MiddlewareFailure` before the model call. A degraded
-result allows the call by default and remains visible in the observation.
+raises the framework's `MiddlewareFailure` before the model call. A safe
+degraded result allows the call by default. The observation exposes both
+degraded coverage and the advisory flag.
 The example's installed-host tests use an in-process fake model. This is a
 source example maintained by Hermes Labs, with no outbound tool enforcement.
 

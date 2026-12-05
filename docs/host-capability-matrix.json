@@ -27,7 +27,8 @@
       "caveats": [
         "Register this optional source example on a Python Agent Framework agent.",
         "Only user-message text is checked. Non-text parts, other roles and model output are outside the example's coverage.",
-        "Degraded checking is visible and fail-open by default. The optional stop policy applies to degraded or unavailable checking rather than widening content coverage."
+        "A safe degraded verdict is visible and fail-open by default. Unsafe verdicts always stop the model call.",
+        "The adapter joins the request's user text for one check against Little Canary's configured length limit."
       ]
     },
     {

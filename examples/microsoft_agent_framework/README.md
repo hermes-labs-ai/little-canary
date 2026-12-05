@@ -2,9 +2,8 @@
 
 Register this middleware on a Python agent to check the user-message text
 present on each chat request. Little Canary can stop a request with an unsafe
-verdict before the model is called. Your application receives an observation
-for each check or skipped user message rather than relying on the fact that
-the model call continued.
+verdict before the model is called. Your application receives the check
+result and any skipped user content through the observation callback.
 
 Install Python 3.11 or later and fetch this directory from the Little Canary
 repository. From the directory, install the tested dependency versions:
@@ -33,12 +32,19 @@ observations. Review [Little Canary's model-backed setup](../../README.md#go-liv
 before turning on a model-backed canary. That setup sends the checked text
 to the backend you configure.
 
-Unsafe results raise `agent_framework.MiddlewareFailure`. Degraded verdicts
-and checker errors normally allow the original request to continue and emit
-a coverage observation. Pass `block_on_degraded=True` to stop on these two
-conditions. The middleware leaves the original messages untouched and marks
-non-text user content as unscreened. Screening covers user text before the
-model call. Tool authorization remains with the host.
+Unsafe results always raise `agent_framework.MiddlewareFailure`, including
+unsafe results with degraded coverage. A safe degraded verdict or a checker
+exception allows the original request to continue by default and emits a
+coverage observation. Set `block_on_degraded=True` to stop in either case.
+An allowed advisory is visible as `advisory_flagged`. The callback receives
+coverage fields and the flag. If the callback fails, the log records the
+exception type and routing still follows the verdict.
+
+The middleware joins nonempty user-message text in request order with a
+newline and calls the checker once. This can include prior user turns present
+on the request and is subject to the configured Little Canary input length
+limit. It leaves model messages untouched and marks non-text user content
+as unscreened. Tool authorization remains with the host.
 
 ## Run the offline checks
 

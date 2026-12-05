@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 from asyncio import to_thread
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from agent_framework import ChatContext, ChatMiddleware
 
     from little_canary import PipelineVerdict
+else:
+    # Keep runtime annotation inspection independent of the optional packages.
+    ChatContext = ChatMiddleware = PipelineVerdict = Any
+
+logger = logging.getLogger(__name__)
 
 
 def make_screening_middleware(
@@ -27,50 +33,59 @@ def make_screening_middleware(
             raise
         raise RuntimeError("Install agent-framework-core==1.26.0 to use this example.") from None
 
+    def report(observation: dict[str, str | bool]) -> None:
+        try:
+            observe(observation)
+        except Exception as exc:
+            logger.warning("Screening observer raised (%s).", type(exc).__name__)
+
     class UserTextScreening(ChatMiddleware):
         async def process(
             self, context: ChatContext, call_next: Callable[[], Awaitable[None]]
         ) -> None:
             if not enabled:
-                observe({"status": "unscreened", "reason": "disabled"})
+                report({"status": "unscreened", "reason": "disabled"})
                 await call_next()
                 return
 
             user_messages = [message for message in context.messages if message.role == "user"]
             if not user_messages:
-                observe({"status": "unscreened", "reason": "no_user_messages"})
+                report({"status": "unscreened", "reason": "no_user_messages"})
 
+            user_text = []
             for message in user_messages:
                 has_non_text = any(content.type != "text" for content in message.contents)
                 if has_non_text:
-                    observe({"status": "unscreened", "reason": "non_text_content"})
+                    report({"status": "unscreened", "reason": "non_text_content"})
 
                 text = message.text
-                if not text.strip():
-                    if not has_non_text or any(content.type == "text" for content in message.contents):
-                        observe({"status": "unscreened", "reason": "empty_text"})
-                    continue
+                if text.strip():
+                    user_text.append(text)
+                elif not has_non_text or any(content.type == "text" for content in message.contents):
+                    report({"status": "unscreened", "reason": "empty_text"})
 
+            if user_text:
                 try:
-                    verdict = await to_thread(check, text)
-                except Exception:
-                    observe({"status": "unscreened", "reason": "checker_error"})
+                    verdict = await to_thread(check, "\n".join(user_text))
+                except Exception as exc:
+                    logger.warning("Little Canary checker raised (%s).", type(exc).__name__)
+                    report({"status": "unscreened", "reason": "checker_error"})
                     if block_on_degraded:
                         raise MiddlewareFailure("User text screening unavailable.") from None
-                    continue
-
-                observe({
-                    "status": "checked",
-                    "safe": verdict.safe,
-                    "degraded": verdict.degraded,
-                    "canary_status": verdict.canary_status,
-                    "analysis_method": verdict.analysis_method,
-                    "analysis_status": verdict.analysis_status,
-                })
-                if not verdict.safe:
-                    raise MiddlewareFailure("User text blocked by Little Canary.")
-                if verdict.degraded and block_on_degraded:
-                    raise MiddlewareFailure("User text screening degraded.")
+                else:
+                    report({
+                        "status": "checked",
+                        "safe": verdict.safe,
+                        "degraded": verdict.degraded,
+                        "canary_status": verdict.canary_status,
+                        "analysis_method": verdict.analysis_method,
+                        "analysis_status": verdict.analysis_status,
+                        "advisory_flagged": bool(verdict.advisory and verdict.advisory.flagged),
+                    })
+                    if not verdict.safe:
+                        raise MiddlewareFailure("User text blocked by Little Canary.")
+                    if verdict.degraded and block_on_degraded:
+                        raise MiddlewareFailure("User text screening degraded.")
 
             await call_next()
 
