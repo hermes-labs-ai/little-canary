@@ -13,7 +13,7 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks nine host surfaces;
+A host can have one without the other. The matrix tracks ten host surfaces;
 Little Canary ships an outbound tool gate for exactly one.
 OpenCode also has a separate text tool-result boundary described below: it
 runs after tool execution and before the next model request.
@@ -35,6 +35,18 @@ The machine-readable source of truth for this page is
 | OpenAI Agents SDK | 0.22.0 | `InputGuardrail` | **yes** — tripwire | yes | no |
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
+| Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
+
+### Microsoft Agent Framework
+
+The [Python middleware example](../examples/microsoft_agent_framework/) runs
+against Agent Framework Core 1.26.0 and Little Canary 0.5.1. It checks the text
+of user messages before the next chat client call. It leaves other content
+unchanged and records skipped user content explicitly. An unsafe verdict
+raises the framework's `MiddlewareFailure` before the model call. A degraded
+result allows the call by default and remains visible in the observation.
+The example's installed-host tests use an in-process fake model. This is a
+source example maintained by Hermes Labs, with no outbound tool enforcement.
 
 ### OpenCode
 
