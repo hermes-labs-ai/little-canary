@@ -32,6 +32,7 @@ def make_screening_middleware(
         if exc.name != "agent_framework":
             raise
         raise RuntimeError("Install agent-framework-core==1.26.0 to use this example.") from None
+    from little_canary import PipelineVerdict as ReleasedVerdict
 
     def report(observation: dict[str, str | bool]) -> None:
         try:
@@ -67,13 +68,13 @@ def make_screening_middleware(
             if user_text:
                 try:
                     verdict = await to_thread(check, "\n".join(user_text))
-                except Exception as exc:
-                    logger.warning("Little Canary checker raised (%s).", type(exc).__name__)
-                    report({"status": "unscreened", "reason": "checker_error"})
-                    if block_on_degraded:
-                        raise MiddlewareFailure("User text screening unavailable.") from None
-                else:
-                    report({
+                    if (
+                        not isinstance(verdict, ReleasedVerdict)
+                        or type(verdict.safe) is not bool
+                        or type(verdict.degraded) is not bool
+                    ):
+                        raise TypeError("Expected a Little Canary PipelineVerdict.")
+                    observation = {
                         "status": "checked",
                         "safe": verdict.safe,
                         "degraded": verdict.degraded,
@@ -81,7 +82,14 @@ def make_screening_middleware(
                         "analysis_method": verdict.analysis_method,
                         "analysis_status": verdict.analysis_status,
                         "advisory_flagged": bool(verdict.advisory and verdict.advisory.flagged),
-                    })
+                    }
+                except Exception as exc:
+                    logger.warning("Little Canary checker raised (%s).", type(exc).__name__)
+                    report({"status": "unscreened", "reason": "checker_error"})
+                    if block_on_degraded:
+                        raise MiddlewareFailure("User text screening unavailable.") from None
+                else:
+                    report(observation)
                     if not verdict.safe:
                         raise MiddlewareFailure("User text blocked by Little Canary.")
                     if verdict.degraded and block_on_degraded:

@@ -5,6 +5,7 @@ import logging
 import runpy
 import socket
 import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import get_type_hints
 
@@ -28,6 +29,10 @@ USER_TEXT = "Synthetic request about tomorrow's weather."
 MODEL_REPLY = "In-process model reply."
 
 
+def snapshot(messages):
+    return deepcopy([message.to_dict() for message in messages])
+
+
 class RecordingModel(ChatMiddlewareLayer, BaseChatClient):
     """Intercept the final model call after the real framework's middleware."""
 
@@ -36,7 +41,7 @@ class RecordingModel(ChatMiddlewareLayer, BaseChatClient):
         self.calls = []
 
     def _inner_get_response(self, *, messages, stream, options, **kwargs):
-        self.calls.append([message.to_dict() for message in messages])
+        self.calls.append(snapshot(messages))
         if stream:
             async def updates():
                 yield ChatResponseUpdate(
@@ -102,9 +107,11 @@ def test_checks_user_text_once_per_dispatch_and_preserves_payload(stream):
         return fixture_verdict(text)
 
     middleware = make_screening_middleware(check, observations.append)
+    before = snapshot(messages)
     assert run(model, middleware, messages, stream=stream).text == MODEL_REPLY
     assert inputs == [f"How warm is it today?\n{USER_TEXT}"]
-    assert model.calls == [[message.to_dict() for message in messages]]
+    assert model.calls == [before]
+    assert snapshot(messages) == before
     assert observations == [
         {
             "status": "checked",
@@ -230,6 +237,37 @@ def assert_sanitized_warning(caplog, error_type):
     assert USER_TEXT not in caplog.text
 
 
+@pytest.mark.parametrize("block_on_degraded", [False, True])
+@pytest.mark.parametrize(
+    "invalid_verdict",
+    [pytest.param(None, id="none"), pytest.param({"private_checker_fixture": USER_TEXT}, id="wrong-type")],
+)
+def test_malformed_verdict_uses_checker_error_policy(block_on_degraded, invalid_verdict, caplog):
+    model = RecordingModel()
+    observations = []
+    messages = [Message("user", [USER_TEXT])]
+    before = snapshot(messages)
+
+    def check(text):
+        return invalid_verdict
+
+    middleware = make_screening_middleware(check, observations.append, block_on_degraded=block_on_degraded)
+    with caplog.at_level(logging.WARNING, logger=make_screening_middleware.__module__):
+        if block_on_degraded:
+            with pytest.raises(MiddlewareFailure, match="screening unavailable") as failure:
+                run(model, middleware, messages)
+            assert USER_TEXT not in str(failure.value)
+            assert model.calls == []
+        else:
+            assert run(model, middleware, messages).text == MODEL_REPLY
+            assert model.calls == [before]
+
+    assert snapshot(messages) == before
+    assert observations == [{"status": "unscreened", "reason": "checker_error"}]
+    assert_sanitized_warning(caplog, "TypeError")
+    assert "private_checker_fixture" not in caplog.text
+
+
 @pytest.mark.parametrize("safe", [False, True])
 def test_observer_exception_preserves_the_routing_decision(safe, caplog):
     model = RecordingModel()
@@ -274,8 +312,11 @@ def test_unscreened_requests_pass_through_with_an_explicit_reason(enabled, messa
         pytest.fail("this request has no enabled user text to inspect")
 
     middleware = make_screening_middleware(check, observations.append, enabled=enabled, block_on_degraded=True)
-    assert run(model, middleware, [message]).text == MODEL_REPLY
-    assert model.calls == [[message.to_dict()]]
+    messages = [message]
+    before = snapshot(messages)
+    assert run(model, middleware, messages).text == MODEL_REPLY
+    assert model.calls == [before]
+    assert snapshot(messages) == before
     assert observations == [{"status": "unscreened", "reason": reason}]
 
 
@@ -283,15 +324,17 @@ def test_mixed_user_content_preserves_non_text_without_claiming_to_check_it():
     model = RecordingModel()
     observations = []
     inputs = []
-    message = Message("user", [USER_TEXT, Content.from_data(b"fixture", media_type="image/png")])
+    messages = [Message("user", [USER_TEXT, Content.from_data(b"fixture", media_type="image/png")])]
 
     def check(text):
         inputs.append(text)
         return fixture_verdict(text)
 
     middleware = make_screening_middleware(check, observations.append)
-    assert run(model, middleware, [message]).text == MODEL_REPLY
-    assert model.calls == [[message.to_dict()]]
+    before = snapshot(messages)
+    assert run(model, middleware, messages).text == MODEL_REPLY
+    assert model.calls == [before]
+    assert snapshot(messages) == before
     assert inputs == [USER_TEXT]
     assert len(observations) == 2
     assert {"status": "unscreened", "reason": "non_text_content"} in observations
@@ -311,13 +354,17 @@ def test_uses_the_released_structural_length_limit_without_claiming_canary_cover
     middleware = make_screening_middleware(check, observations.append)
     at_limit = [Message("user", ["a" * 5]), Message("user", ["b" * 6])]
     over_limit = [Message("user", ["a" * 6]), Message("user", ["b" * 6])]
+    at_limit_before = snapshot(at_limit)
+    over_limit_before = snapshot(over_limit)
 
     assert run(model, middleware, at_limit).text == MODEL_REPLY
     with pytest.raises(MiddlewareFailure):
         run(model, middleware, over_limit)
 
     assert [len(text) for text in inputs] == [12, 13]
-    assert model.calls == [[message.to_dict() for message in at_limit]]
+    assert model.calls == [at_limit_before]
+    assert snapshot(at_limit) == at_limit_before
+    assert snapshot(over_limit) == over_limit_before
     assert [(item["safe"], item["canary_status"], item["analysis_status"]) for item in observations] == [
         (True, "disabled", "not_applicable"),
         (False, "disabled", "not_applicable"),
