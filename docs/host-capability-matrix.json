@@ -118,7 +118,7 @@
     {
       "id": "gemini-cli",
       "name": "Gemini CLI",
-      "observed_version": "0.32.1",
+      "observed_version": "0.32.1 and 0.72.0",
       "shipped_artifact": "hooks/hooks.json",
       "doc_anchor": "### Gemini CLI",
       "inbound": {
@@ -128,7 +128,7 @@
         "deny_channel": true,
         "deny_wire": "{\"decision\": \"deny\", \"reason\": \"...\"}",
         "runtime_certified": true,
-        "runtime_evidence": "Verified against Gemini CLI 0.32.1 for release 0.3.7; see README 'Gemini CLI extension'. Not re-exercised at runtime by this certification."
+        "runtime_evidence": "The release 0.3.7 integration ran on Gemini CLI 0.32.1. On macOS Gemini CLI 0.72.0, the v0.5.1 release missed screening when the installed path contained spaces. The quoted command in this source tree reached a loopback fixture in all four cases. Exercised pass and degraded allow each reached the mock model once. Rejected and degraded deny reached it zero times."
       },
       "outbound_tool_execution": {
         "host_deny_channel": true,
