@@ -164,7 +164,8 @@
         "OpenClaw documents before_agent_run for embedded and CLI runners, but `openclaw agent exec` bypassed plugin hooks in the verified runtime; use a path that dispatches this hook. It is not a Codex or Copilot input gate.",
         "Requires the operator to run the Little Canary loopback service. The plugin passes through when service checks fail or report degraded coverage.",
         "The service rejects HTTP request bodies over 64 KiB; this plugin passes those runs through unscreened.",
-        "The non-bundled plugin needs hooks.allowConversationAccess enabled for its entry."
+        "The non-bundled plugin needs hooks.allowConversationAccess enabled for its entry.",
+        "The staged OpenClaw 2026.12.3 archive passed the stock local install and a separate native-dispatcher replay with mock verdicts. The current-host Gateway and model-call path are outside that replay."
       ]
     },
     {

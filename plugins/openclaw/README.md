@@ -7,7 +7,7 @@ Canary 0.5.1 service on loopback. An explicit unsafe verdict blocks the run.
 
 ## Install
 
-Use OpenClaw 2026.9.5 or 2026.9.6 on a supported Node runtime. Install and
+This local compatibility candidate targets OpenClaw 2026.12.3 on a supported Node runtime. Install and
 start the Python service first:
 
 ```sh
@@ -17,10 +17,11 @@ little-canary serve --mode block --canary-model qwen2.5:1.5b
 ```
 
 Then install the OpenClaw package and grant the conversation hook access it
-needs:
+needs. The local archive install prompts you to review the source and the
+plugin's requested capabilities:
 
 ```sh
-openclaw plugins install clawhub:@hermes-labs-ai/little-canary-openclaw
+openclaw plugins install --no-enable ./hermes-labs-ai-little-canary-openclaw-0.5.1.tgz
 openclaw plugins enable little-canary-openclaw
 openclaw config set plugins.entries.little-canary-openclaw.hooks.allowConversationAccess true
 openclaw plugins inspect little-canary-openclaw --runtime
@@ -29,7 +30,7 @@ openclaw plugins inspect little-canary-openclaw --runtime
 Review the conversation-access grant before enabling it. The package includes
 only the OpenClaw adapter; it does not install or start the Python service.
 For a source checkout, use `openclaw plugins install ./plugins/openclaw`
-instead of the ClawHub locator.
+instead of the local package archive.
 
 ## Boundary and failure behavior
 

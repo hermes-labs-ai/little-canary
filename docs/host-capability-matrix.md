@@ -166,8 +166,10 @@ model, while pass, degraded, and unavailable-service controls reached it. In
 is outside tested coverage. Runtime
 certification covers hook dispatch and adapter behavior only. It does not
 certify the detector against a live model or establish prompt-injection
-detection efficacy. The package supports the tested OpenClaw 2026.9.5–2026.9.6
-range; later host versions need a separate compatibility check.
+detection efficacy. The published ClawHub 0.4.0 package declares the tested
+OpenClaw 2026.9.5–2026.9.6 range. A staged archive for OpenClaw 2026.12.3
+passed a stock local install and a separate native-dispatcher replay with mock
+verdicts. Current-host Gateway and model-call coverage remain unverified.
 
 ## GitHub Copilot CLI — certified as unable to refuse a prompt
 
