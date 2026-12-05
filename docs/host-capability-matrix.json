@@ -5,6 +5,33 @@
   "note": "Inbound prompt screening and outbound tool-execution blocking are separate host capabilities. A host that intercepts a prompt does not necessarily allow refusing it, and a host that can refuse a tool call does not necessarily expose the prompt. Each field below records what the named host version can do, not what Little Canary wishes it could do.",
   "hosts": [
     {
+      "id": "microsoft-agent-framework",
+      "name": "Microsoft Agent Framework",
+      "observed_version": "1.26.0",
+      "shipped_artifact": "examples/microsoft_agent_framework/middleware.py",
+      "doc_anchor": "### Microsoft Agent Framework",
+      "inbound": {
+        "shipped": true,
+        "event": "ChatMiddleware.process",
+        "interception_point": "user-message text before the next chat client call",
+        "deny_channel": true,
+        "deny_wire": "MiddlewareFailure",
+        "runtime_certified": false,
+        "runtime_evidence": "The standalone example test uses released Agent Framework Core 1.26.0 and Little Canary 0.5.1, with a local fake model. No remote model was used."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "FunctionMiddleware.process",
+        "shipped": false
+      },
+      "caveats": [
+        "Register this optional source example on a Python Agent Framework agent.",
+        "Only user-message text is checked. Non-text parts, other roles and model output are outside the example's coverage.",
+        "A safe degraded verdict or malformed coverage follows the configured unavailable-screening policy. An established unsafe verdict always stops the model call.",
+        "The adapter joins the request's user text for one check against Little Canary's configured length limit."
+      ]
+    },
+    {
       "id": "claude-code",
       "name": "Claude Code",
       "observed_version": "2.1.261",

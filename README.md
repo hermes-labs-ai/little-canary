@@ -263,6 +263,7 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | **OpenAI Agents SDK** | [Input guardrail](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/openai_agents_example.py) maps verdicts to the SDK tripwire | Yes — before the first agent starts |
 | **OpenClaw** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/openclaw), install below | Yes — current prompt only, not history or tool results |
 | **Hermes Agent** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) screens the user turn | No — a block removes downstream tool authority instead |
+| **Microsoft Agent Framework** | [Python middleware example](examples/microsoft_agent_framework/) screens user text before the model call | Yes — raises the framework’s middleware failure before the call |
 
 ### Gemini CLI install
 

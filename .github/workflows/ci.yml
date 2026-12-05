@@ -59,7 +59,8 @@ jobs:
         run: npm test
 
   test:
-    runs-on: ubuntu-latest
+    # setup-python has no Python 3.9 build for Ubuntu 26.04.
+    runs-on: ${{ matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       matrix:
         python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
@@ -91,6 +92,26 @@ jobs:
         with:
           name: coverage-report
           path: coverage.xml
+
+  microsoft-agent-framework-example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Replay the offline middleware example against released packages
+        run: |
+          python -m venv "$RUNNER_TEMP/little-canary-agent-framework"
+          runner="$RUNNER_TEMP/little-canary-agent-framework/bin/python"
+          "$runner" -m pip install agent-framework-core==1.26.0 little-canary==0.5.1 pytest==9.1.1
+          cd "$RUNNER_TEMP"
+          "$runner" -IB -m pytest -q -p no:cacheprovider "$GITHUB_WORKSPACE/examples/microsoft_agent_framework/test_middleware.py"
 
   package-smoke:
     runs-on: ubuntu-latest
