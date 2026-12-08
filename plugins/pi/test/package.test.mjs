@@ -17,8 +17,8 @@ test("Pi package version matches the core release", () => {
 
 test("README documents the working Git install, not the unpublished npm package", () => {
   const readme = readFileSync(resolve(root, "README.md"), "utf8");
-  assert.ok(readme.includes("pi install git:github.com/hermes-labs-ai/little-canary\n"));
-  assert.ok(!/pi install npm:\S+@/.test(readme));
+  assert.match(readme, /^pi install git:github\.com\/hermes-labs-ai\/little-canary@[0-9a-f]{40}$/m);
+  assert.doesNotMatch(readme, /^pi install npm:@hermes-labs\/little-canary-pi\b/m);
 });
 
 test("repository-root manifest exposes only the Pi extension to Git installs", () => {
