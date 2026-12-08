@@ -17,7 +17,8 @@ test("Pi package version matches the core release", () => {
 
 test("README documents the working Git install, not the unpublished npm package", () => {
   const readme = readFileSync(resolve(root, "README.md"), "utf8");
-  assert.match(readme, /^pi install git:github\.com\/hermes-labs-ai\/little-canary@[0-9a-f]{40}$/m);
+  const releaseCommit = "5587b5565e90057785c3f30a03f58337cfeadee6";
+  assert.ok(readme.includes(`pi install git:github.com/hermes-labs-ai/little-canary@${releaseCommit}\n`));
   assert.doesNotMatch(readme, /^pi install npm:@hermes-labs\/little-canary-pi\b/m);
 });
 

@@ -7,8 +7,17 @@ extension handles the input before Pi sends it to a model.
 
 ## Replay the analyzer
 
+Run the replay with [uv](https://docs.astral.sh/uv/).
+
 ```sh
 uvx --from little-canary==0.5.1 little-canary demo --replay
+```
+
+With Python and pip, install the same release and run the CLI.
+
+```sh
+python -m pip install little-canary==0.5.1
+little-canary demo --replay
 ```
 
 Expect `PASS` for the clean case, `BLOCK` for the recorded test case, and
