@@ -7,11 +7,13 @@ compatibility: Requires Python 3.9+ and little-canary 0.5.1; use the pinned uvx 
 
 # little-canary
 
-little-canary detects prompt injection by its effect on a sacrificial canary
-model, not just pattern matching: untrusted input hits a powerless model
-first, a behavioral check reads the residue, and it returns block, flag, or
-pass before your primary model acts. Inbound preflight sensor, not a
-guarantee.
+little-canary combines structural pattern checks with behavioral checks on
+a sacrificial canary model. The structural filter runs first; with the
+default `skip_canary_if_structural_blocks=True`, a structural block returns
+without probing the canary. When enabled and not skipped, the canary
+receives the untrusted input and an analyzer checks its response. Routing
+and exercised coverage are reported separately before the primary model
+acts. Inbound preflight sensor, not a guarantee.
 
 ## Use it for
 
@@ -54,7 +56,15 @@ Replay exercises the packaged analyzer with recorded canary output and
 zero model calls. `REPLAY UNAVAILABLE` means the build could not exercise a
 recording. Treat it as a coverage hold.
 
-Live contrast against a local Ollama backend:
+For the optional live contrast, install Ollama and start `ollama serve` in
+a separate terminal. The selected model must also be installed locally:
+
+```bash
+ollama pull qwen2.5:1.5b
+```
+
+The model download and live calls are separate from the offline replay.
+With Ollama running and the model present, run:
 
 ```bash
 uvx --from little-canary==0.5.1 little-canary demo --live --backend ollama --model qwen2.5:1.5b
