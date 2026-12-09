@@ -389,3 +389,47 @@ def test_huge_max_item_bytes_rejected_not_overflow(capsys):
     assert code == 2 and out.out == "" and "must not exceed" in out.err
     code, out = _run_cli(["screen", "--max-item-bytes", str(MAX_ITEM_BYTES_CEILING)], '"a"\n', capsys)
     assert code == 0
+
+@pytest.mark.parametrize("encoding", ["latin-1", "cp1252"])
+def test_cli_screen_utf8_stdin_matches_file(tmp_path, capsys, monkeypatch, encoding):
+    records = ["caf\u00e9", {"text": "\u4f60\u597d", "id": "d\u00e9mo"}]
+    data = ("\r\n".join(json.dumps(item, ensure_ascii=False) for item in records) + "\r\n").encode("utf-8")
+    path = tmp_path / "screen.jsonl"
+    path.write_bytes(data)
+    seen = []
+
+    class RecordingPipeline(FakePipeline):
+        def check(self, text):
+            seen.append(text)
+            return super().check(text)
+
+    with patch("little_canary.pipeline.SecurityPipeline", return_value=RecordingPipeline()):
+        assert main(["screen", str(path)]) == 0
+        file_receipt = json.loads(capsys.readouterr().out)
+        assert seen == ["caf\u00e9", "\u4f60\u597d"]
+        seen.clear()
+        with io.TextIOWrapper(io.BytesIO(data), encoding=encoding) as stdin:
+            monkeypatch.setattr("sys.stdin", stdin)
+            assert main(["screen", "-"]) == 0
+            assert not stdin.closed
+            assert not stdin.buffer.closed
+        assert seen == ["caf\u00e9", "\u4f60\u597d"]
+        assert json.loads(capsys.readouterr().out) == file_receipt
+
+
+def test_cli_screen_invalid_utf8_stdin_is_rejected_before_checks(capsys, monkeypatch):
+    class Never:
+        def check(self, text):
+            pytest.fail("invalid batch must not be screened")
+
+    with (
+        io.TextIOWrapper(io.BytesIO(b'"ok"\n"\xff bad"\n'), encoding="latin-1") as stdin,
+        patch("little_canary.pipeline.SecurityPipeline", return_value=Never()),
+    ):
+        monkeypatch.setattr("sys.stdin", stdin)
+        assert main(["screen", "-"]) == 2
+        assert not stdin.closed
+        assert not stdin.buffer.closed
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "utf-8" in captured.err.lower()

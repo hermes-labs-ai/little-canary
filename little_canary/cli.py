@@ -328,6 +328,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _run_screen(args) -> int:
     """Exit 2: empty/invalid input or any degraded/unexercised item (coverage hold wins);
     1: else any block/flag; 0: non-empty and all pass."""
+    import io
     import json
     import sys
 
@@ -363,7 +364,18 @@ def _run_screen(args) -> int:
         # stops reading at the first violation without allocating the excess.
         line_cap = max_line_chars(args.max_item_bytes)
         if args.input == "-":
-            result = screen_batch(pipeline, read_jsonl(sys.stdin, max_line=line_cap), **limits)
+            raw = getattr(sys.stdin, "buffer", None)
+            if raw is None:
+                # Text-only callers and test stand-ins are already decoded.
+                result = screen_batch(pipeline, read_jsonl(sys.stdin, max_line=line_cap), **limits)
+            else:
+                # Match the file input's strict UTF-8 and universal newline handling.
+                stream = io.TextIOWrapper(raw, encoding="utf-8", errors="strict")
+                try:
+                    result = screen_batch(pipeline, read_jsonl(stream, max_line=line_cap), **limits)
+                finally:
+                    # The temporary decoder must not close caller-owned stdin.
+                    stream.detach()
         else:
             with open(args.input, encoding="utf-8") as handle:
                 result = screen_batch(pipeline, read_jsonl(handle, max_line=line_cap), **limits)
