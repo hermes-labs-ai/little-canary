@@ -14,6 +14,7 @@ ingest  (Experimental) Admit or hold JSONL records; write a manifest and optiona
 from __future__ import annotations
 
 import argparse
+import math
 import os
 from collections.abc import Sequence
 
@@ -41,7 +42,7 @@ def _default_timeout() -> float:
         raise SystemExit(
             f"error: {TIMEOUT_ENV_VAR}={raw!r} is not a valid number of seconds"
         ) from None
-    if value <= 0:
+    if not math.isfinite(value) or value <= 0:
         raise SystemExit(
             f"error: {TIMEOUT_ENV_VAR} must be a positive number of seconds"
         )
@@ -56,7 +57,7 @@ def timeout_type(value: str) -> float:
         raise argparse.ArgumentTypeError(
             f"invalid timeout: {value!r} is not a number of seconds"
         ) from None
-    if timeout <= 0:
+    if not math.isfinite(timeout) or timeout <= 0:
         raise argparse.ArgumentTypeError(
             f"invalid timeout: {timeout} must be a positive number of seconds"
         )
