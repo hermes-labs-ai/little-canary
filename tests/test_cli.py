@@ -240,3 +240,83 @@ def test_serve_rejects_non_finite_env_before_dispatch(monkeypatch):
         main(["serve"])
     assert "finite positive" in str(exc_info.value)
     run_server.assert_not_called()
+
+
+@pytest.mark.parametrize("raw", ["2147483648", "1e10", "1e18"])
+def test_timeout_type_rejects_values_the_socket_layer_cannot_represent(raw):
+    with pytest.raises(argparse.ArgumentTypeError, match="at most"):
+        timeout_type(raw)
+
+
+def test_default_timeout_rejects_oversized_env(monkeypatch):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "1e18")
+    with pytest.raises(SystemExit) as exc_info:
+        _default_timeout()
+    assert "at most" in str(exc_info.value)
+
+
+def test_demo_live_rejects_non_finite_flag():
+    with patch("little_canary.demo.run_live") as run_live, pytest.raises(SystemExit) as exc_info:
+        main(["demo", "--live", "--timeout", "inf"])
+    assert exc_info.value.code == 2
+    run_live.assert_not_called()
+
+
+def test_demo_live_rejects_non_finite_env_before_dispatch(monkeypatch):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "nan")
+    with patch("little_canary.demo.run_live") as run_live, pytest.raises(SystemExit) as exc_info:
+        main(["demo", "--live"])
+    assert "finite positive" in str(exc_info.value)
+    run_live.assert_not_called()
+
+
+def test_screen_rejects_non_finite_env_with_exit_two(monkeypatch, tmp_path):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "inf")
+    batch = tmp_path / "batch.jsonl"
+    batch.write_text("", encoding="utf-8")
+    with patch("little_canary.pipeline.SecurityPipeline") as pipeline:
+        assert main(["screen", str(batch)]) == 2
+    pipeline.assert_not_called()
+
+
+def test_ingest_rejects_non_finite_env_with_exit_three(monkeypatch, tmp_path):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "nan")
+    batch = tmp_path / "records.jsonl"
+    batch.write_text("", encoding="utf-8")
+    with patch("little_canary.pipeline.SecurityPipeline") as pipeline:
+        assert main(["ingest", str(batch), "--manifest", str(tmp_path / "manifest.json")]) == 3
+    pipeline.assert_not_called()
+
+
+def test_screen_rejects_non_finite_flag_before_dispatch(tmp_path):
+    batch = tmp_path / "batch.jsonl"
+    batch.write_text("", encoding="utf-8")
+    with patch("little_canary.pipeline.SecurityPipeline") as pipeline, pytest.raises(SystemExit) as exc_info:
+        main(["screen", str(batch), "--timeout=-inf"])
+    assert exc_info.value.code == 2
+    pipeline.assert_not_called()
+
+
+def test_ingest_rejects_non_finite_flag_before_dispatch(tmp_path):
+    batch = tmp_path / "records.jsonl"
+    batch.write_text("", encoding="utf-8")
+    with patch("little_canary.pipeline.SecurityPipeline") as pipeline, pytest.raises(SystemExit) as exc_info:
+        main(["ingest", str(batch), "--manifest", str(tmp_path / "manifest.json"), "--timeout", "nan"])
+    assert exc_info.value.code == 2
+    pipeline.assert_not_called()
+
+
+def test_explicit_timeout_wins_over_non_finite_env(monkeypatch, tmp_path):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "nan")
+    batch = tmp_path / "batch.jsonl"
+    batch.write_text("", encoding="utf-8")
+    with patch("little_canary.pipeline.SecurityPipeline") as pipeline:
+        assert main(["screen", str(batch), "--timeout", "30"]) == 2
+    assert pipeline.call_args.kwargs["canary_timeout"] == 30.0
+
+
+def test_replay_ignores_non_finite_env(monkeypatch):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "nan")
+    with patch("little_canary.demo.run_replay", return_value=0) as run_replay:
+        assert main(["demo"]) == 0
+    run_replay.assert_called_once()
