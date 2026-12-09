@@ -11,8 +11,8 @@ GitHub CLI 2.97.0 or later can install this skill for a supported agent without
 enabling hidden-directory discovery. From a consumer Git repository:
 
 ```sh
-gh skill preview hermes-labs-ai/little-canary little-canary@80b32202403f82287dd80869a8b14286e9f66020
-gh skill install hermes-labs-ai/little-canary little-canary --pin 80b32202403f82287dd80869a8b14286e9f66020 --agent codex
+gh skill preview hermes-labs-ai/little-canary little-canary@07cf44a9ac28858169c4026b8d835e4106fdf44e
+gh skill install hermes-labs-ai/little-canary little-canary --pin 07cf44a9ac28858169c4026b8d835e4106fdf44e --agent codex
 ```
 
 For Claude Code, replace `--agent codex` with `--agent claude-code`. Review the
