@@ -29,27 +29,28 @@ guarantee.
 
 ## Quickstart
 
-```bash
-pip install little-canary
-little-canary demo --replay
-```
-
-Or without installing, via [uv](https://docs.astral.sh/uv/):
+With [uv](https://docs.astral.sh/uv/), run the offline analyzer replay:
 
 ```bash
-uvx little-canary demo --replay
+uvx --from little-canary==0.5.1 little-canary demo --replay
 ```
 
-Real output (no packaged replay fixture admitted in this environment):
+Or `pip install little-canary==0.5.1 && little-canary demo --replay`.
+
+Observed with little-canary 0.5.1 from PyPI (abridged):
 
 ```
 RUN_KIND   REPLAY
-MODEL_CALL no — recorded output
-CANARY     NOT EXERCISED THIS RUN
-EGRESS     none
-REPLAY     UNAVAILABLE
-DETAIL     no admitted replay fixture is packaged
+CASE       clean
+VERDICT    PASS
+CASE       c1-05
+VERDICT    BLOCK
+REPLAY     VERIFIED
 ```
+
+Replay exercises the packaged analyzer with recorded canary output and
+zero model calls. `REPLAY UNAVAILABLE` means the build could not exercise a
+recording. Treat it as a coverage hold.
 
 Live contrast against a local Ollama backend:
 
@@ -80,4 +81,7 @@ uvx little-canary demo --live --backend ollama --model qwen2.5:1.5b
 
 ## More
 
-Full docs and CLI reference: https://github.com/hermes-labs-ai/little-canary
+- [Docs and CLI reference](https://github.com/hermes-labs-ai/little-canary)
+- [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi)
+- [Report a reproducible bug](https://github.com/hermes-labs-ai/little-canary/issues)
+- [Describe your system and symptom for diagnosis help](https://hermes-labs.ai/#written-brief)
