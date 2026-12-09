@@ -11,9 +11,11 @@ screen  Pre-screen a JSONL batch of documents/messages, one verdict per item.
 ingest  (Experimental) Admit or hold JSONL records; write a manifest and optional export.
 """
 
+
 from __future__ import annotations
 
 import argparse
+import math
 import os
 from collections.abc import Sequence
 
@@ -31,36 +33,33 @@ DEFAULT_CANARY_TIMEOUT = 600.0
 TIMEOUT_ENV_VAR = "LITTLE_CANARY_TIMEOUT"
 
 
+def _parse_timeout(raw: str) -> float:
+    """Parse a timeout in seconds, rejecting anything not finite and positive.
+    ``float()`` accepts ``nan``, ``inf`` and ``infinity``, and ``nan <= 0`` is
+    false, so a plain sign check lets non-finite values through and hands them
+    to whatever deadline consumer takes the timeout.
+    """
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError("is not a number of seconds") from None
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError("must be a finite positive number of seconds")
+    return value
 def _default_timeout() -> float:
     raw = os.environ.get(TIMEOUT_ENV_VAR)
     if raw is None or not raw.strip():
         return DEFAULT_CANARY_TIMEOUT
     try:
-        value = float(raw)
-    except ValueError:
-        raise SystemExit(
-            f"error: {TIMEOUT_ENV_VAR}={raw!r} is not a valid number of seconds"
-        ) from None
-    if value <= 0:
-        raise SystemExit(
-            f"error: {TIMEOUT_ENV_VAR} must be a positive number of seconds"
-        )
-    return value
-
-
+        return _parse_timeout(raw)
+    except ValueError as exc:
+        raise SystemExit(f"error: {TIMEOUT_ENV_VAR}={raw!r} {exc}") from None
 def timeout_type(value: str) -> float:
-    """argparse type: a positive number of seconds."""
+    """argparse type: a finite positive number of seconds."""
     try:
-        timeout = float(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError(
-            f"invalid timeout: {value!r} is not a number of seconds"
-        ) from None
-    if timeout <= 0:
-        raise argparse.ArgumentTypeError(
-            f"invalid timeout: {timeout} must be a positive number of seconds"
-        )
-    return timeout
+        return _parse_timeout(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"invalid timeout: {value!r} {exc}") from None
 
 
 def port_type(value: str) -> int:

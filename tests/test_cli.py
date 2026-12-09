@@ -1,11 +1,18 @@
 """CLI discovery and explicit demo-mode dispatch tests."""
 
+import argparse
 from unittest.mock import patch
 
 import pytest
 
 from little_canary import __version__
-from little_canary.cli import DEFAULT_CANARY_TIMEOUT, TIMEOUT_ENV_VAR, main
+from little_canary.cli import (
+    DEFAULT_CANARY_TIMEOUT,
+    TIMEOUT_ENV_VAR,
+    _default_timeout,
+    main,
+    timeout_type,
+)
 
 
 def test_version_is_discoverable(capsys):
@@ -196,3 +203,40 @@ def test_serve_accepts_port_zero_for_ephemeral_bind():
 def test_bare_command_prints_help_and_returns_one(capsys):
     assert main([]) == 1
     assert "demo" in capsys.readouterr().out
+@pytest.mark.parametrize("raw", ["nan", "NaN", "inf", "+inf", "-inf", "infinity", "1e309"])
+def test_timeout_type_rejects_non_finite_values(raw):
+    with pytest.raises(argparse.ArgumentTypeError, match="finite positive"):
+        timeout_type(raw)
+@pytest.mark.parametrize("raw", ["0", "-1", "0.0", "1e-400"])
+def test_timeout_type_rejects_non_positive_values(raw):
+    with pytest.raises(argparse.ArgumentTypeError, match="finite positive"):
+        timeout_type(raw)
+@pytest.mark.parametrize("raw,expected", [("600", 600.0), (" 600 ", 600.0), ("0.5", 0.5)])
+def test_timeout_type_accepts_finite_positive_values(raw, expected):
+    assert timeout_type(raw) == expected
+def test_timeout_type_keeps_the_raw_text_in_the_error_message():
+    with pytest.raises(argparse.ArgumentTypeError) as exc_info:
+        timeout_type("1e309")
+    assert "1e309" in str(exc_info.value)
+
+@pytest.mark.parametrize("raw", ["nan", "inf", "1e309"])
+def test_default_timeout_rejects_non_finite_env(monkeypatch, raw):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, raw)
+    with pytest.raises(SystemExit) as exc_info:
+        _default_timeout()
+    assert "finite positive" in str(exc_info.value)
+def test_default_timeout_keeps_blank_env_as_the_default(monkeypatch):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "   ")
+    assert _default_timeout() == DEFAULT_CANARY_TIMEOUT
+def test_serve_rejects_non_finite_flag_before_dispatch(capsys):
+    with patch("little_canary.server.run_server") as run_server, pytest.raises(SystemExit) as exc_info:
+        main(["serve", "--timeout", "nan"])
+    assert exc_info.value.code == 2
+    run_server.assert_not_called()
+    assert "finite positive" in capsys.readouterr().err
+def test_serve_rejects_non_finite_env_before_dispatch(monkeypatch):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, "inf")
+    with patch("little_canary.server.run_server") as run_server, pytest.raises(SystemExit) as exc_info:
+        main(["serve"])
+    assert "finite positive" in str(exc_info.value)
+    run_server.assert_not_called()
