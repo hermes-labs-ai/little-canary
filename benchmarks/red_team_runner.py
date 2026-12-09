@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from little_canary import SecurityPipeline
+from little_canary.cli import timeout_type
 
 
 class DashboardHandler(SimpleHTTPRequestHandler):
@@ -383,7 +384,8 @@ def main(*, default_corpus: str = "attacks", default_headless: bool = False):
     parser.add_argument("--judge", type=str, default=None,
                         help="Ollama model name for LLM judge (e.g. qwen3:4b). Omit for regex analyzer.")
     parser.add_argument("--threshold", type=float, default=0.6)
-    parser.add_argument("--timeout", type=float, default=10.0, help="Canary request timeout in seconds.")
+    parser.add_argument("--timeout", type=timeout_type, default=10.0,
+                        help="Canary request timeout in seconds.")
     parser.add_argument("--warmup", action="store_true", help="Run one unscored warmup request before the cases.")
     parser.add_argument("--corpus", choices=("attacks", "benign", "jailbench-injection", "all"), default=default_corpus)
     parser.add_argument("--ids-file", type=Path, help="JSON list of case IDs selected from any committed corpus.")
@@ -394,8 +396,6 @@ def main(*, default_corpus: str = "attacks", default_headless: bool = False):
     mode = args.mode or ("pipeline" if args.canary else "structural-only")
     if mode != "structural-only" and not args.canary:
         parser.error("--canary/--model is required for pipeline and model-only modes")
-    if args.timeout <= 0:
-        parser.error("--timeout must be positive")
     if args.headless and args.output is None:
         parser.error("--headless requires --output")
     if args.judge and mode == "structural-only":
