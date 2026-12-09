@@ -2,23 +2,27 @@
 name: little-canary
 description: Use when you need to screen inbound untrusted text before it reaches a primary model — detecting prompt injection by its behavioral effect on a sacrificial canary model, not just pattern matching — and want a block/flag/pass routing decision plus explicit behavioral-coverage state. Inbound preflight sensor, not a guarantee.
 license: Apache-2.0
-compatibility: Requires Python 3.9+; installs via `pip install little-canary` or runs standalone via `uvx little-canary`. Live demo mode needs a local Ollama instance; replay mode needs no network.
+compatibility: Requires Python 3.9+ and little-canary 0.5.1; use the pinned uvx or pip commands below. Live demo mode needs a local Ollama instance; replay makes no network calls after the package is fetched.
 ---
 
 # little-canary
 
-little-canary detects prompt injection by its effect on a sacrificial canary
-model, not just pattern matching: untrusted input hits a powerless model
-first, a behavioral check reads the residue, and it returns block, flag, or
-pass before your primary model acts. Inbound preflight sensor, not a
-guarantee.
+little-canary combines structural pattern checks with behavioral checks on
+a sacrificial canary model. The structural filter runs first; with the
+default `skip_canary_if_structural_blocks=True`, a structural block returns
+without probing the canary. When enabled and not skipped, the canary
+receives the untrusted input and an analyzer checks its response. Routing
+and exercised coverage are reported separately before the primary model
+acts. Inbound preflight sensor, not a guarantee.
 
 ## Use it for
 
 - Screening inbound untrusted text before it reaches a main model
 - Combining structural pattern checks with sacrificial-canary behavior checks
-- Getting a routing decision (block/flag/pass) plus an explicit
-  behavioral-coverage state (`REPLAY`, `LIVE`, `MOCK`, `STATIC_ONLY`)
+- Getting a routing decision (block/flag/pass) separately from coverage:
+  inspect `degraded`, `canary_status` (demo: `run_canary_status`), and
+  `analysis_status`. Demo `run_kind` identifies replay or live mode;
+  a live attempt can still have failed or unavailable coverage.
 - Running a local HTTP detection server in front of an agent's input path
 
 ## Do not use it for
@@ -52,10 +56,18 @@ Replay exercises the packaged analyzer with recorded canary output and
 zero model calls. `REPLAY UNAVAILABLE` means the build could not exercise a
 recording. Treat it as a coverage hold.
 
-Live contrast against a local Ollama backend:
+For the optional live contrast, install Ollama and start `ollama serve` in
+a separate terminal. The selected model must also be installed locally:
 
 ```bash
-uvx little-canary demo --live --backend ollama --model qwen2.5:1.5b
+ollama pull qwen2.5:1.5b
+```
+
+The model download and live calls are separate from the offline replay.
+With Ollama running and the model present, run:
+
+```bash
+uvx --from little-canary==0.5.1 little-canary demo --live --backend ollama --model qwen2.5:1.5b
 ```
 
 ## Output shape

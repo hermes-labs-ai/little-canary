@@ -143,6 +143,16 @@ def test_current_project_license_metadata_is_spdx_consistent():
     } == {"Apache-2.0"}
 
 
+def test_portable_skill_compatibility_path_cannot_diverge():
+    canonical = ROOT / "skills/little-canary/SKILL.md"
+    compatibility = ROOT / ".agents/skills/little-canary/SKILL.md"
+    assert canonical.read_bytes() == compatibility.read_bytes(), (
+        "Update skills/little-canary/SKILL.md, then copy the same bytes to "
+        ".agents/skills/little-canary/SKILL.md to preserve existing clients."
+    )
+    assert (ROOT / "skills/little-canary/LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
+
+
 def test_changelog_top_entry_tracks_the_current_version():
     headings = re.findall(r"^## \[([^\]]+)\] - (.+)$", _read("CHANGELOG.md"), flags=re.MULTILINE)
 
