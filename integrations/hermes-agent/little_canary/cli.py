@@ -32,9 +32,17 @@ DEFAULT_CANARY_TIMEOUT = 600.0
 #: corresponding --timeout flag is not given.
 TIMEOUT_ENV_VAR = "LITTLE_CANARY_TIMEOUT"
 
+#: Largest per-call timeout the deadline consumer can represent. CPython raises
+#: ``OverflowError: timestamp too large to convert to C _PyTime_t`` from
+#: ``socket.settimeout()`` past this point, and ``requests`` raises the same
+#: error, so larger values are rejected while parsing instead of at the first
+#: canary call.
+MAX_TIMEOUT_SECONDS = 2**31 - 1
+
 
 def _parse_timeout(raw: str) -> float:
-    """Parse a timeout in seconds, rejecting anything not finite and positive.
+    """Parse a timeout in seconds, rejecting anything not finite, not positive,
+    or larger than the deadline consumer can represent.
     ``float()`` accepts ``nan``, ``inf`` and ``infinity``, and ``nan <= 0`` is
     false, so a plain sign check lets non-finite values through and hands them
     to whatever deadline consumer takes the timeout.
@@ -45,6 +53,8 @@ def _parse_timeout(raw: str) -> float:
         raise ValueError("is not a number of seconds") from None
     if not math.isfinite(value) or value <= 0:
         raise ValueError("must be a finite positive number of seconds")
+    if value > MAX_TIMEOUT_SECONDS:
+        raise ValueError(f"must be at most {MAX_TIMEOUT_SECONDS} seconds")
     return value
 def _default_timeout() -> float:
     raw = os.environ.get(TIMEOUT_ENV_VAR)
