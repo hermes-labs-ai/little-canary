@@ -1,0 +1,23 @@
+# Install the Little Canary skill
+
+GitHub CLI 2.97.0 or later can install this skill for a supported agent without
+enabling hidden-directory discovery. From a consumer Git repository:
+
+```sh
+gh skill preview hermes-labs-ai/little-canary little-canary@80b32202403f82287dd80869a8b14286e9f66020
+gh skill install hermes-labs-ai/little-canary little-canary --pin 80b32202403f82287dd80869a8b14286e9f66020 --agent codex
+```
+
+For Claude Code, replace `--agent codex` with `--agent claude-code`. Review the
+preview before installing. The commit pin selects the reviewed skill files;
+the skill's runner separately pins the Python package to `little-canary==0.5.1`.
+Installing the skill copies instructions and its license. It does not install
+the Python runner, start a service, or make a model call.
+
+Keep the commit pin: an unpinned GitHub CLI install selects the latest GitHub
+release, whose earlier snapshot does not contain this standard skill path.
+The Python release and its existing tags remain unchanged.
+
+Use the skill's offline replay to check the released analyzer. A replay result
+does not establish current live-model coverage. See [the skill](little-canary/SKILL.md)
+for coverage fields, setup requirements, and limits.
