@@ -1,11 +1,12 @@
 """CLI discovery and explicit demo-mode dispatch tests."""
 
+import argparse
 from unittest.mock import patch
 
 import pytest
 
 from little_canary import __version__
-from little_canary.cli import DEFAULT_CANARY_TIMEOUT, TIMEOUT_ENV_VAR, main
+from little_canary.cli import DEFAULT_CANARY_TIMEOUT, TIMEOUT_ENV_VAR, main, timeout_type
 
 
 def test_version_is_discoverable(capsys):
@@ -94,6 +95,20 @@ def test_demo_live_timeout_rejects_non_positive():
     with pytest.raises(SystemExit) as exc_info:
         main(["demo", "--live", "--timeout", "0"])
     assert exc_info.value.code == 2
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "1e309"])
+def test_timeout_type_rejects_non_finite(value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        timeout_type(value)
+
+
+@pytest.mark.parametrize("value", ["inf", "nan"])
+def test_demo_live_env_timeout_rejects_non_finite(monkeypatch, value):
+    monkeypatch.setenv(TIMEOUT_ENV_VAR, value)
+    with pytest.raises(SystemExit) as exc_info:
+        main(["demo", "--live"])
+    assert exc_info.value.code != 0
 
 
 def test_demo_live_timeout_from_env(monkeypatch):
