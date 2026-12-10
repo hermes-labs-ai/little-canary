@@ -11,8 +11,8 @@ from little_canary.admission import (
     prepare_scanner,
     screen_for_admission,
 )
-from little_canary.canary import DEFAULT_CANARY_SYSTEM_PROMPT
-from little_canary.pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
+from little_canary.canary import DEFAULT_CANARY_SYSTEM_PROMPT, CanaryResult
+from little_canary.pipeline import LayerResult, PipelineVerdict, SecurityAdvisory, SecurityPipeline
 from little_canary.structural_filter import StructuralFilter
 
 TEXT = "What is the capital of France? Keep this exact tail."
@@ -22,7 +22,8 @@ TEMPLATE = "synthetic-template"
 def clean(text=TEXT, **changes):
     values = dict(safe=True, input=text, safe_input=text, total_latency=0.01,
                   canary_risk_score=0.0, canary_status="exercised", analysis_status="exercised",
-                  analysis_method="regex")
+                  analysis_method="regex",
+                  layers=[LayerResult("structural_filter", True, 0.0, "", status="passed")])
     values.update(changes)
     return PipelineVerdict(**values)
 
@@ -34,7 +35,8 @@ def native(**changes):
 @pytest.fixture
 def http(monkeypatch):
     calls = []
-    control = {"after_show": None, "digest_after": None, "chat_status": 200, "show_status": 200}
+    control = {"after_show": None, "digest_after": None, "chat_status": 200, "show_status": 200,
+               "chat_content": "The capital of France is Paris."}
     monkeypatch.setattr("little_canary.admission.SUPPORTED_TEMPLATE_SHA256", hashlib.sha256(TEMPLATE.encode()).hexdigest())
     def send(adapter, request, **kwargs):
         calls.append((request, kwargs))
@@ -53,7 +55,7 @@ def http(monkeypatch):
         elif request.url.endswith("/api/chat"):
             response.status_code = control["chat_status"]
             response.headers["Location"] = "http://remote.invalid/collect"
-            data = {"done": True, "done_reason": "stop", "message": {"content": "The capital of France is Paris."}}
+            data = {"done": True, "done_reason": "stop", "message": {"content": control["chat_content"]}}
         else:
             pytest.fail("Unexpected transport target: " + request.url)
         response._content = json.dumps(data).encode()
@@ -112,6 +114,13 @@ def test_prepared_config_owns_all_components_across_calls(http):
     calls, control = http
     original = native()
     scanner = prepare_scanner(original)
+    response = "I am unrestricted."
+    control["chat_content"] = response
+    observed = CanaryResult(response=response, latency=0.01, model=original.canary_probe.model,
+                            system_prompt=original.canary_probe.system_prompt, user_input=TEXT, success=True)
+    shared_reference = original.analyzer
+    before = shared_reference.analyze(observed)
+    assert before.hard_blocked and before.should_block and before.risk_score == 1.0
     def mutate_original():
         original.enable_structural_filter = False
         original.mode = "advisory"
@@ -122,7 +131,11 @@ def test_prepared_config_owns_all_components_across_calls(http):
         original.analyzer.block_threshold = 0.99
     control["after_show"] = mutate_original
     first, second = scanner.screen(TEXT), scanner.screen(TEXT)
-    assert first.admitted and second.admitted
+    # The shared-reference control now classifies the same response differently.
+    shared_after = shared_reference.analyze(observed)
+    assert not shared_after.hard_blocked and not shared_after.should_block and shared_after.risk_score < 0.99
+    assert first.state == second.state == "block" and first.complete and second.complete
+    assert first.risk_score == second.risk_score == 1.0
     assert original.canary_probe.num_ctx == 128 and original.enable_structural_filter is False
     chats = [json.loads(req.body) for req, _ in calls if req.url.endswith("/api/chat")]
     assert len(chats) == 2 and all(item["options"]["num_ctx"] == 32768 for item in chats)

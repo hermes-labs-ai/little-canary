@@ -5,6 +5,7 @@ Ordinary CanaryProbe and SecurityPipeline transport defaults are unchanged.
 from __future__ import annotations
 
 import hashlib
+import logging
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -12,6 +13,8 @@ from urllib.parse import urlsplit
 import requests  # type: ignore[import-untyped]
 
 from .canary import CanaryProbe, CanaryResult
+
+logger = logging.getLogger(__name__)
 
 
 def literal_loopback_endpoint(endpoint: str) -> str:

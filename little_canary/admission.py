@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 from dataclasses import dataclass, fields, replace
 from typing import Any, Callable
 
@@ -18,6 +19,8 @@ from .canary import DEFAULT_CANARY_SYSTEM_PROMPT, CanaryProbe
 from .ingest import _finite_real
 from .pipeline import LayerResult, PipelineVerdict, SecurityAdvisory, SecurityPipeline
 from .structural_filter import StructuralFilter
+
+logger = logging.getLogger(__name__)
 
 SUPPORTED_MODEL_DIGEST = "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
 SUPPORTED_TEMPLATE_SHA256 = "eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175"
@@ -36,6 +39,8 @@ class AdmissionDecision:
     ``context_preflight_passed`` concerns a declared context budget only.
     ``matched_pre_post`` cannot detect ABA changes or a dishonest backend.
     ``latency`` is the checker's reported latency, not total scanner wall time.
+    ``risk_score`` is an exercised canary measurement; structural coverage
+    and whole-pipeline admission remain separate facts.
     """
     state: str
     reason: str
@@ -411,16 +416,18 @@ def _classify_verdict(verdict: Any, text: str, provenance: str) -> AdmissionDeci
             raise ValueError("failed risk")
         if (canary == "failed" or analysis == "failed") and raw["degraded"] is not True:
             raise ValueError("failed coverage")
-        complete = (raw["degraded"] is False and canary == analysis == "exercised"
-                    and method in {"regex", "llm_judge"} and risk is not None)
-        if complete and any(layer.layer_name == "canary_probe" and layer.status not in {"passed", "blocked"}
-                            for layer in raw["layers"]):
+        behavioral_complete = (raw["degraded"] is False and canary == analysis == "exercised"
+                               and method in {"regex", "llm_judge"} and risk is not None)
+        if behavioral_complete and any(
+            layer.layer_name == "canary_probe" and layer.status not in {"passed", "blocked"}
+            for layer in raw["layers"]
+        ):
             raise ValueError("canary layer coverage")
-        structural_status = "unknown"
-        for layer in payload["layers"]:
-            if layer["name"] == "structural_filter":
-                structural_status = layer["status"]
-                break
+        structural_layers = [layer for layer in payload["layers"] if layer["name"] == "structural_filter"]
+        if len(structural_layers) > 1:
+            raise ValueError("ambiguous structural coverage")
+        structural_status = structural_layers[0]["status"] if structural_layers else "unknown"
+        complete = behavioral_complete and structural_status in {"passed", "blocked"}
         if not raw["safe"]:
             state = "block"
         elif raw["degraded"]:

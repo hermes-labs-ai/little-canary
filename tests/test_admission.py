@@ -8,7 +8,7 @@ import pytest
 
 from little_canary.admission import prepare_scanner, screen_for_admission
 from little_canary.canary import CanaryProbe
-from little_canary.pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
+from little_canary.pipeline import LayerResult, PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 from .test_admission_owned import http as http
 from .test_admission_owned import native
@@ -18,7 +18,7 @@ def clean(text="text"):
     return PipelineVerdict(
         safe=True, input=text, safe_input=text, total_latency=0.01,
         canary_risk_score=0.0, canary_status="exercised", analysis_status="exercised",
-        analysis_method="regex",
+        analysis_method="regex", layers=[LayerResult("structural_filter", True, 0.0, "", status="passed")],
     )
 
 
@@ -29,7 +29,7 @@ def test_complete_clean_admits_without_exposing_content():
 
 
 @pytest.mark.parametrize("changes,state", [
-    ({"safe": False, "safe_input": "", "blocked_by": "structural_filter", "canary_status": "skipped_after_block", "analysis_status": "not_applicable", "analysis_method": "none", "canary_risk_score": None}, "block"),
+    ({"safe": False, "safe_input": "", "blocked_by": "structural_filter", "layers": [LayerResult("structural_filter", False, 0.0, "", status="blocked")], "canary_status": "skipped_after_block", "analysis_status": "not_applicable", "analysis_method": "none", "canary_risk_score": None}, "block"),
     ({"advisory": SecurityAdvisory(True, "low", [], "")}, "flag"),
     ({"canary_risk_score": 0.1}, "flag"),
     ({"degraded": True, "canary_status": "failed", "analysis_status": "failed", "canary_risk_score": None}, "degraded"),

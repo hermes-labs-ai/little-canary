@@ -15,7 +15,8 @@ The scanner rejects empty, invalid UTF-8 and over-64-KiB input before inspection
 A strict `pass` requires a canonical `PipelineVerdict` bound to the exact
 submitted text and safe input, finite nonnegative latency, `safe=True`,
 `degraded=False`, exercised canary and analysis, a recognized analysis method,
-zero finite measured risk and no advisory flag. Malformed or contradictory
+exactly one recognized structural-filter layer that passed, zero finite
+measured canary risk and no advisory flag. Malformed or contradictory
 results and checker errors hold. `flag`, `block`, `degraded`, `unexercised` and
 unsupported content hold; no partially selected item earns complete coverage.
 An advisory host policy may forward held content, but that override is not a
@@ -24,9 +25,10 @@ behavioral pass. Ordinary `SecurityPipeline` defaults remain unchanged.
 `AdmissionDecision.to_dict()` contains bounded disposition, coverage and
 provenance facts, without submitted text, model responses, URLs, source ids or
 content hashes. Stage fields distinguish `not_attempted` from `unknown` and
-actual exercised or failed coverage. `checker_status=partial` records a
-structural-only fallback. `latency` is the checker's reported latency; host
-examples separately measure wall time. Keep reports under the same access
+actual exercised or failed coverage. A measured canary risk can remain visible
+when structural coverage is missing or skipped; that partial result cannot admit. `checker_status=partial` records a
+structural-only fallback. `latency` is the checker's reported latency.
+Applications should measure scanner wall time separately. Keep reports under the same access
 controls as their source records: routing and timing can still be sensitive.
 
 ## Native local profile and trust boundary
@@ -45,7 +47,7 @@ regex analysis with threshold 0.6 and default hard-block categories, and Ollama
 credential-free literal HTTP loopback origin (`127.0.0.1` or `[::1]`), not a DNS
 name or remote URL. Metadata and inference use the same owned transport with
 proxy inheritance and redirects disabled. The scanner never pulls models or
-starts a service. Open WebUI imports this shared implementation from 0.6.0.
+starts a service. Consumers may import this shared API directly; host adapters follow separately.
 
 The backend-declared model digest must be
 `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`
@@ -69,16 +71,18 @@ authentication.
 
 Arbitrary callables and bound methods are instead explicitly trusted custom
 checkers. They must honor their complete-text contract; their internals are not
-cloned or authenticated. They report `checker_provenance=trusted_checker`,
+cloned or authenticated. Their canonical verdict must include one `LayerResult`
+named `structural_filter`; absent, skipped or disabled structural coverage holds
+admission even when the canary ran. Formatting an attestation does not prove
+that a checker actually executed its declared work. They report `checker_provenance=trusted_checker`,
 `context_preflight_passed=null` and `backend_observation=not_observed`, even if a
 caller attaches a `__self__` attribute. Metadata cannot grant native provenance
-to custom code. Trusted host transformations after a host adapter's handoff
-remain outside that adapter's control.
+to custom code. Consumers' host transformations after the scanner handoff remain outside its control.
 
 ## Reproduce and interpret evidence
 
-[`fixtures.json`](fixtures.json) freezes synthetic inputs shared across the
-examples. Controlled checker results test host routing without a model or a
+[`fixtures.json`](fixtures.json) freezes synthetic inputs for admission checks.
+Controlled checker results test decision routing without a model or a
 network call. Run the offline tests with:
 
 ```sh
@@ -86,8 +90,9 @@ python -m pip install -e '.[dev]'
 python -m pytest -q
 ```
 
-The live commands in each example use an already installed local model. Do not
-interpret a mock result, replay, structural block, skipped check, timeout or
+No host adapter or live host recipe is shipped in this scope; those follow in
+separate changes. Consumers may import the API directly from this source checkout.
+Do not interpret a mock result, replay, structural block, skipped check, timeout or
 unavailable backend as a current behavioral pass. A live receipt must name the
 backend, model digest, configuration, timestamp, latency and observed outcome.
 
@@ -99,7 +104,8 @@ backend, model digest, configuration, timestamp, latency and observed outcome.
 | `unavailable_canary`, `timeout_canary`, `invalid_result` | Controlled operational holds; never inspected-safe |
 | `mixed_content` | Unsupported non-text remainder; hold the entire item |
 
-These are host-boundary examples, not a detection benchmark. They do not prove
+These synthetic controls test admission contracts, not detection accuracy.
+They do not prove
 source authenticity, universal prevention or protection of other host paths.
-Tool-result screening runs after the tool has acted and cannot undo that action.
+Screening after an action cannot undo that action.
 Use host permissions and runtime containment for authority over tools.
