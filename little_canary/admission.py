@@ -65,12 +65,12 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
     """
     if not isinstance(text, str) or not text.strip():
         return AdmissionDecision("unexercised", "No complete non-empty text to inspect.")
-    check = getattr(checker, "check", None)
-    if not callable(check):
-        check = checker if callable(checker) else None
-    if check is None:
-        return _failure("Checker is not callable.")
     try:
+        check = getattr(checker, "check", None)
+        if not callable(check):
+            check = checker if callable(checker) else None
+        if check is None:
+            return _failure("Checker is not callable.")
         verdict = check(text)
     except Exception:
         return _failure("Checker raised; inspection did not complete.")

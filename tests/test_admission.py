@@ -68,6 +68,14 @@ def test_timeout_and_exception_hold():
     assert "private backend" not in str(result.to_dict())
 
 
+def test_raising_checker_property_is_contained():
+    class Broken:
+        @property
+        def check(self):
+            raise RuntimeError("private details")
+    assert screen_for_admission(Broken(), "text").state == "degraded"
+
+
 def test_empty_or_unsupported_text_never_calls_checker():
     def never(_):
         pytest.fail("unsupported input was screened")
