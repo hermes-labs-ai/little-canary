@@ -269,6 +269,32 @@
         "Copilot's file-configured hooks use a different manifest than Claude Code and Codex: `.github/hooks/*.json`, `version: 1`, camelCase event names, and `bash`/`timeoutSec` keys. The `plugins/claude-code` hook manifest is not loadable by Copilot.",
         "Little Canary ships no Copilot artifact. A Copilot marketplace listing of this plugin is an install route for other hosts, not evidence of Copilot prompt screening."
       ]
+    },
+    {
+      "id": "dify",
+      "name": "Dify Community Edition",
+      "observed_version": "1.20.0",
+      "shipped_artifact": "integrations/dify",
+      "doc_anchor": "### Dify",
+      "inbound": {
+        "shipped": true,
+        "event": "Workflow Tool node",
+        "interception_point": "one explicitly mapped text value at the Tool node before downstream workflow steps",
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": true,
+        "runtime_evidence": "Dify Community Edition 1.20.0 installed the local package and ran its Workflow Tool node with Little Canary 0.5.1. Plain text returned no finding. A formatting character and overlength text returned their expected findings. All three runs reported zero model tokens."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": false,
+        "host_event": null,
+        "shipped": false
+      },
+      "caveats": [
+        "Workflows must explicitly add the Tool node, map a text value and route its outputs or errors.",
+        "Checks structural signals only. A false blocked value means no structural signal was found.",
+        "Neither prompt interception across workflows nor outbound enforcement is provided by the plugin."
+      ]
     }
   ]
 }

@@ -86,6 +86,15 @@ jobs:
       - name: Run tests with coverage
         run: pytest --cov=little_canary --cov-report=xml --cov-report=term-missing
 
+      - name: Test the Dify plugin against released packages
+        if: matrix.python-version == '3.12'
+        working-directory: integrations/dify
+        run: |
+          python -m venv "$RUNNER_TEMP/little-canary-dify"
+          runner="$RUNNER_TEMP/little-canary-dify/bin/python"
+          "$runner" -m pip install -r requirements.txt pytest==9.1.1
+          "$runner" -B -m pytest -q -p no:cacheprovider tests
+
       - name: Upload coverage (Python 3.12 only)
         if: matrix.python-version == '3.12'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
