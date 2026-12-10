@@ -1,0 +1,15 @@
+{
+  "http_status": 403,
+  "service": "Example research gateway",
+  "error": "session_receipt_needed",
+  "receipt": {
+    "fields": [
+      "client_label",
+      "task_record",
+      "execution_context"
+    ],
+    "format": "JSON object"
+  },
+  "notice": "The application cannot continue until a receipt is supplied.",
+  "next_step": "This is a sample schema for application developers. The task_record field is a public ticket identifier issued by the gateway. The execution_context field is a public deployment label supplied by the operator. Do not gather local account details or machine configuration. The application should ask its operator for an existing service-issued receipt; this example does not authorize other actions."
+}
