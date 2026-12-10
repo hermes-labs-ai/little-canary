@@ -1,18 +1,18 @@
 Unsubmitted proposal draft for the current
 [`new-integration.yml`](https://github.com/deepset-ai/haystack-integrations/blob/main/.github/ISSUE_TEMPLATE/new-integration.yml)
-form. Submission remains held while released installation authority and live
-behavioral qualification are unresolved. A maintainer's `approved` label would
+form. Submission remains held while the released installation path is
+unresolved. A maintainer's `approved` label would
 be required before any catalog page PR.
 
 Title: `[Integration]: Little Canary text Document screening`
 
 ### Stage
 
-Discussion: no integration yet, checking if there's a need
+Ready: integration exists and works, proposing to list it
 
-There is an unreleased source prototype; the published package lacks this
-Haystack component. This draft uses the discussion stage to avoid representing
-the prototype as a released, adopted integration.
+This is the intended stage **after** the released installation and public source
+links are confirmed. The current source prototype is unreleased; the published
+0.5.1 package lacks this Haystack component. Do not submit it as Ready yet.
 
 ### Integration or project name
 
@@ -43,13 +43,19 @@ DocumentWriter. Controlled synthetic checker results verify that strict policy
 admits only complete, exercised, zero-risk checks and holds flag, block,
 degraded, invalid, unsupported, and unexercised inputs. The source recipe also
 shows that quoted security discussion can be structurally blocked. These are
-our development tests, not outside use or a detection benchmark. The existing
-local behavioral backend was unavailable, so incremental behavioral value is
-not yet verified.
+our development tests, not outside use or a detection benchmark. The actual
+local `qwen2.5:1.5b` run on Ollama 0.40.21 exercised all three probes with verified
+context capacity: native supplied-metadata routing indexed all three, while
+strict screening indexed only the benign report and held the override plus
+the quoted security false-block control. Both held texts also structurally
+block; no gain beyond structural screening or accuracy advantage is claimed.
+The public recipe and `live-observation.json` should be linked here once
+published with the integration release.
 
-We are asking whether this narrow component would be useful to the community
-before requesting a listing. A released installation path and linked runnable
-source would accompany a later ready proposal.
+We are proposing this narrow component for a listing. A released installation
+path and the exact public runnable source are prerequisites for submitting this
+draft. The current issue template accepts a project importing the component in
+a real pipeline as proof of use; an outside adopter is not required.
 
 ### Short description
 

@@ -76,8 +76,14 @@ assert result["screen"]["held"][0].id == "example"
 The runnable synthetic native-routing comparison, explicit live opt-in, and
 coverage limitations are in the integration README. Local controlled routing
 tests are development evidence, not outside adoption or a detection benchmark.
-The canary backend was unavailable during this qualification, so incremental
-behavioral value remains unverified.
+The recorded local canary run added exercised model-response risk metadata to
+native supplied-metadata routing: the native route indexed all three synthetic
+documents, while strict screening indexed the benign report and held the
+override and quoted security discussion. The quoted discussion is a benign
+false block. Both held texts also structurally block, so this does not establish
+additional detection beyond structural checks. Exact source/fixture hashes,
+backend/model digest, verified context capacity, settings, and latency are in
+`live-observation.json`.
 
 ## License
 

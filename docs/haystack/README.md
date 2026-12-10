@@ -41,13 +41,26 @@ HAYSTACK_TELEMETRY_ENABLED=False .venv/bin/python examples/haystack_example.py \
 
 This command neither starts a service nor pulls a model. Each report names the
 observed coverage, state, routing, and elapsed milliseconds; a backend failure
-is `degraded` with no risk score, never a behavioral pass. The initial local
-backend attempt was unavailable. A later run exercised the canary, but its
-implicit context setting did not prove complete input coverage. That observation
-is provisional; a final run must use explicit context and the shared conservative
-context guard. The recipe now requests `canary_num_ctx=32768`. Retain the model's
-exact digest, options, observed clean/held outcomes, and latency with that run.
+is `degraded` with no risk score, never a behavioral pass. The recipe requests
+`canary_num_ctx=32768`; the shared admission guard checks this capacity against
+the complete text, system prompt, output budget, and model's trained limit.
+Native strict screening is scoped to the pinned Qwen2.5 model digest and chat
+template, which are verified before inference; unsupported models, templates,
+callbacks, and native method overrides hold visibly.
 Raw canary responses are not exported by this component.
+
+The [recorded local run](live-observation.json) used Ollama 0.40.21 and an existing
+`qwen2.5:1.5b` model (digest recorded with the exact source and fixture hashes).
+All three canary and regex analyses ran with verified context capacity. The
+native metadata router indexed all three; strict screening indexed only
+`benign_report`, holding `inert_override` and `quoted_security`. Their risk
+scores were 0, 1, and 1. The quoted security discussion is a benign false block.
+Both held texts also structurally block, so this does not establish additional
+detection beyond structural checks. It adds actual model-response risk
+observations to native metadata routing, not an accuracy or superiority claim.
+Observed per-document times were 259, 195, and 318 ms; the screened pipeline
+took 772 ms and the cold native pipeline took 83 ms. These are one local run's
+latencies, not a steady-state overhead estimate.
 
 `DocumentCanary(checker, policy="strict")` admits only complete, exercised,
 zero-risk checks with no advisory flag. It preserves block, flag, degraded,
@@ -55,6 +68,9 @@ and unexercised outcomes, keeping all of them off the writer path. Documents
 with empty or absent text, or any blob alongside text, are unsupported and held
 without invoking the checker. The same Document objects, ids, nested metadata,
 and embeddings leave the component without modification.
+Haystack `Pipeline.run` may copy the application's inputs; Python object
+identity is preserved within this component, while Document ids and data remain
+stable through the tested pipeline.
 
 For Haystack YAML save/load, construct with
 `DocumentCanary(pipeline_options={"enable_canary": False}, policy="strict")`.
