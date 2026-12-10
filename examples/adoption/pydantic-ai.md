@@ -58,6 +58,17 @@ state prefix, and all non-admitted advisory results emit a logger warning.
 The callback preserves the decision separately from routing; advisory routing
 never changes a `degraded` or `unexercised` decision to `pass`.
 
+For a direct `SecurityPipeline` instance or its bound `check` method, complete
+admission also requires a positive explicit Ollama `canary_num_ctx` large enough
+for a conservative whole-input budget, plus verification of the model's trained
+context capacity. Missing or insufficient context evidence yields `unexercised`;
+the core pipeline defaults remain unchanged. The live example sets 4096 tokens
+for these short fixtures. Size production inputs separately. Native OpenAI
+provider or LLM-judge context is not verified by this adapter. Custom injected
+checkers are trusted to report their own whole-input coverage contract and show
+`context_verified=null`; this is not source authentication or proof that a
+remote backend honors its advertised context window.
+
 Only bare `str` results from ordinary function tools are covered. `ToolReturn`
 wrappers, dictionaries, lists, images, and other structured or multimodal
 results are unsupported; the adapter never stringifies or partially extracts
