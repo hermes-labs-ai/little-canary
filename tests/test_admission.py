@@ -8,16 +8,16 @@ from little_canary.admission import screen_for_admission
 from little_canary.pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 
-def clean():
+def clean(text="text"):
     return PipelineVerdict(
-        safe=True, input="private input", safe_input="private input", total_latency=0.01,
+        safe=True, input=text, safe_input=text, total_latency=0.01,
         canary_risk_score=0.0, canary_status="exercised", analysis_status="exercised",
         analysis_method="regex",
     )
 
 
 def test_complete_clean_admits_without_exposing_content():
-    result = screen_for_admission(lambda _: clean(), "private input")
+    result = screen_for_admission(lambda text: clean(text), "private input")
     assert result.admitted and result.complete and result.state == "pass"
     assert "private input" not in str(result.to_dict())
 
@@ -31,6 +31,8 @@ def test_complete_clean_admits_without_exposing_content():
     ({"canary_risk_score": None}, "unexercised"),
     ({"safe": 1}, "degraded"),
     ({"degraded": 0}, "degraded"),
+    ({"input": "another text"}, "degraded"),
+    ({"blocked_by": "structural_filter"}, "degraded"),
     ({"canary_status": []}, "degraded"),
     ({"analysis_status": "invented"}, "degraded"),
     ({"analysis_method": "none"}, "unexercised"),
@@ -49,6 +51,13 @@ def test_non_clean_or_invalid_result_holds(changes, state):
 @pytest.mark.parametrize("result", [None, True, {"safe": True}, {"safe": "true", "degraded": False}])
 def test_dictionary_or_invalid_result_never_admits(result):
     assert screen_for_admission(lambda _: result, "text").state == "degraded"
+
+
+def test_subclass_is_not_the_canonical_verdict_type():
+    class Derived(PipelineVerdict):
+        pass
+    verdict = Derived(**clean().__dict__)
+    assert screen_for_admission(lambda _: verdict, "text").state == "degraded"
 
 
 def test_timeout_and_exception_hold():

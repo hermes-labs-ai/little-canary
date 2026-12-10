@@ -74,10 +74,21 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
         verdict = check(text)
     except Exception:
         return _failure("Checker raised; inspection did not complete.")
-    if not isinstance(verdict, PipelineVerdict):
+    try:
+        return _classify_verdict(verdict, text)
+    except Exception:
+        return _failure("Checker returned malformed verdict fields.")
+
+
+def _classify_verdict(verdict: Any, text: str) -> AdmissionDecision:
+    if type(verdict) is not PipelineVerdict:
         return _failure("Checker returned an invalid verdict type.")
+    if type(verdict.input) is not str or verdict.input != text:
+        return _failure("Checker verdict does not cover the submitted text.")
     if type(verdict.safe) is not bool or type(verdict.degraded) is not bool:
         return _failure("Checker returned invalid routing or coverage booleans.")
+    if verdict.safe and verdict.blocked_by is not None:
+        return _failure("Checker returned contradictory routing fields.")
     if (
         type(verdict.canary_status) is not str
         or verdict.canary_status not in {"exercised", "failed", "disabled", "skipped_after_block"}
