@@ -2,7 +2,9 @@
 audit_logger.py - JSONL Audit Logging for the Security Pipeline
 
 Writes structured audit records to canary-audit.jsonl (all events) and
-canary-alerts.jsonl (blocked/flagged events only).
+canary-alerts.jsonl (blocked, flagged, degraded, structural_only and
+unscreened events). The latter three describe coverage limitations and
+do not by themselves establish an attack.
 
 Log format (compatible with forensic_report.py):
   timestamp  — ISO8601 UTC
@@ -33,7 +35,11 @@ class AuditLogger:
 
     Files created in log_dir:
         canary-audit.jsonl   — every event
-        canary-alerts.jsonl  — blocked and flagged events only
+        canary-alerts.jsonl  — blocked, flagged, degraded, structural_only
+                              and unscreened events
+
+    Degraded, structural_only and unscreened describe coverage limitations,
+    not confirmed attacks.
     """
 
     def __init__(self, log_dir: str):
