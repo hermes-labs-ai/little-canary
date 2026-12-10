@@ -273,6 +273,9 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
 
+
+The [owned strict admission API](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/adoption/README.md) provides an opt-in source policy with explicit native/custom provenance and coverage holds. Ordinary pipeline fail-open defaults are unchanged.
+
 ### Gemini CLI install
 
 Start the local service above in blocking mode, then install this repository as a Gemini CLI extension:
