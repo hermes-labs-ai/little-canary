@@ -1,56 +1,79 @@
-# Strict Haystack document admission
+# Owned strict admission
 
-This opt-in source example places Little Canary before document indexing:
+This opt-in source API admits complete checked text under an explicit strict
+application policy. It leaves ordinary runtime fail-open defaults unchanged.
+The API is absent from the published 0.5.1 wheel. During source review, install
+this checkout with `python -m pip install -e .`. A versioned package release is
+a separate delivery step.
 
-| Host | Boundary | Native alternative | Example |
-| --- | --- | --- | --- |
-| Haystack 3.6.0 | Documents before `DocumentWriter` | metadata routing | [Document admission](../haystack_example.py) |
+`little_canary.admission.prepare_scanner(checker)` captures a run's inspection
+configuration without backend I/O. Call it at the host entry before reading or
+copying caller-owned data, then call `scanner.screen(text)` for each complete
+plain string. `screen_for_admission(checker, text)` is the one-shot equivalent.
+The scanner rejects empty, invalid UTF-8 and over-64-KiB input before inspection.
 
-The core package supports Python 3.9+. This source adapter requires Python 3.11+ and Haystack 3.6.0. It is absent from the published 0.5.1 wheel. From this checkout:
+A strict `pass` requires a canonical `PipelineVerdict` bound to the exact
+submitted text and safe input, finite nonnegative latency, `safe=True`,
+`degraded=False`, exercised canary and analysis, a recognized analysis method,
+zero finite measured risk and no advisory flag. Malformed or contradictory
+results and checker errors hold. `flag`, `block`, `degraded`, `unexercised` and
+unsupported content hold; no partially selected item earns complete coverage.
+An advisory host policy may forward held content, but that override is not a
+behavioral pass. Ordinary `SecurityPipeline` defaults remain unchanged.
 
-```sh
-python -m pip install -e '.[haystack]'
-HAYSTACK_TELEMETRY_ENABLED=False python examples/haystack_example.py
-```
+`AdmissionDecision.to_dict()` contains bounded disposition, coverage and
+provenance facts, without submitted text, model responses, URLs, source ids or
+content hashes. Stage fields distinguish `not_attempted` from `unknown` and
+actual exercised or failed coverage. `checker_status=partial` records a
+structural-only fallback. `latency` is the checker's reported latency; host
+examples separately measure wall time. Keep reports under the same access
+controls as their source records: routing and timing can still be sensitive.
 
-A public versioned package release remains a separate delivery step.
+## Native local profile and trust boundary
 
-`little_canary.admission.screen_for_admission` implements the shared strict
-policy. A `pass` requires a canonical `PipelineVerdict` for the exact submitted
-text, `safe=True`, `degraded=False`, exercised canary and analysis, an identified
-analysis method, zero finite measured risk and no flagged advisory. `flag`,
-`block`, `degraded` and `unexercised` hold. Invalid results and checker exceptions
-hold as `degraded`. Unsupported content must be held before partial text can be
-screened. The helper never changes `SecurityPipeline`'s default fail-open routing.
+Pass an actual `SecurityPipeline` object for the owned native path. The scanner
+copies its probe, structural filter (including custom patterns), analyzer and
+configuration, then executes the canonical pipeline without callbacks or audit
+side effects. Each check owns separate execution state. Native subclasses,
+instance method overrides, custom prompts, callbacks and unsupported detector
+configurations hold. Both structural and behavioral layers must be enabled for
+complete native admission. A disabled canary remains visibly unexercised.
 
-`AdmissionDecision.to_dict()` omits input and model-response text. Its `state`
-records the primary disposition; `advisory_flagged`, `safe`, `degraded` and the
-coverage fields remain available together. An advisory host policy may forward
-held content, but that is a policy override and never a behavioral pass.
+The qualified profile uses the standard probe and default canary system prompt,
+regex analysis with threshold 0.6 and default hard-block categories, and Ollama
+`qwen2.5:1.5b` with temperature 0, seed 42 and 256 output tokens. Use a
+credential-free literal HTTP loopback origin (`127.0.0.1` or `[::1]`), not a DNS
+name or remote URL. Metadata and inference use the same owned transport with
+proxy inheritance and redirects disabled. The scanner never pulls models or
+starts a service. Open WebUI imports this shared implementation from 0.6.0.
 
-For a native `SecurityPipeline`, strict admission supports the pinned
-`qwen2.5:1.5b` Ollama model with regex analysis, an explicit `canary_num_ctx`, and a trained context window read
-from the backend large enough for `4 × input characters + 4 × system-prompt
-characters + max_tokens + 64`. The preflight also checks the backend-declared
-model digest `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`
-and template SHA-256 `eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175`.
-For this template, the system and user content each render once, with fixed role
-delimiters and no tools; the 64-token reserve applies to this pinned shape.
-Unknown templates/models, native subclasses, callbacks, method overrides,
-native providers and judge contexts hold. Configuration is captured before
-inference and compared afterward. Core `check()` makes no new metadata calls;
-the optional admission preflight reads `/api/show` and `/api/tags`.
-The default also requires the exact standard `CanaryProbe` class. A reviewed
-host transport can explicitly name one exact `trusted_probe_type`; its code is
-trusted to send the full input. Subclasses do not inherit this trust. Backend
-model metadata does not authenticate a probe implementation.
-If that preflight holds, an owned structural-only check preserves an established
-block or advisory flag without invoking the unverified canary. Risk remains unset
-and behavioral coverage stays incomplete; a clean structural check never admits.
-`context_verified` records this bounded check; injected custom checkers are trusted
-to implement their own coverage contract and report `null` for this field.
-Backend declarations do not authenticate content or prove that the backend
-honors its advertised window.
+The backend-declared model digest must be
+`65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`
+and its template SHA-256 must be
+`eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175`.
+Both explicit `canary_num_ctx` and declared trained capacity must cover
+`4 × input characters + 4 × system-prompt characters + 256 + 64`.
+For this pinned template, system and user content each render once with fixed
+role delimiters and no tools. The reserve applies only to this reviewed shape.
+Unknown or insufficient metadata holds before behavioral inference; an owned
+structural-only check retains established blocks and flags with risk unset.
+
+`checker_provenance=native_owned`, `context_preflight_passed` and
+`backend_observation` describe this bounded execution. A completed clean result
+requires matching metadata observations before and after inspection. This
+assumes trusted library/host Python and a genuine, stable operator-controlled
+local backend. Matching declarations do not authenticate the served weights,
+prove that the backend honors its context window, or detect changes away and
+back between observations. It is not atomic served-model identity or source
+authentication.
+
+Arbitrary callables and bound methods are instead explicitly trusted custom
+checkers. They must honor their complete-text contract; their internals are not
+cloned or authenticated. They report `checker_provenance=trusted_checker`,
+`context_preflight_passed=null` and `backend_observation=not_observed`, even if a
+caller attaches a `__self__` attribute. Metadata cannot grant native provenance
+to custom code. Trusted host transformations after a host adapter's handoff
+remain outside that adapter's control.
 
 ## Reproduce and interpret evidence
 

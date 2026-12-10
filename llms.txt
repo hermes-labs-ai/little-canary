@@ -16,7 +16,6 @@ Use this repo when you need to:
 - return a routing decision plus explicit behavioral-coverage state
 
 Primary entry points:
-- opt-in strict Haystack document admission source example: examples/adoption/README.md (not in the 0.5.1 wheel)
 - Python API via `SecurityPipeline`
 - offline replay demo via `little-canary demo` (no model, no network; ships a packaged recorded capture)
 - no-model structural screening via `StructuralFilter().check(text)` (`blocked`, `reasons`, `input_sanitized`) or `SecurityPipeline(enable_canary=False)`; pattern matching only, so a clean result is not a behavioral PASS and the canary reports `disabled`

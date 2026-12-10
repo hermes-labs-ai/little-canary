@@ -13,5 +13,4 @@ Every output below is one of: **recorded** (captured earlier from a live model, 
 
 `tests/test_public_examples.py` checks each quoted input against its source file and re-runs the offline commands (`demo --json`, the structural filter, `screen`), asserting that the key outputs stated in the examples (verdicts, states, counts, exit status, quoted strings, matrix flags) match what they produce. Prose beyond those values is not machine-checked. The recorded capture itself is not re-run; that is why it is labelled recorded.
 
-For a source-installable native host example with synthetic controls, see
-[strict Haystack document admission](../../examples/adoption/README.md).
+The [owned strict admission guide](../../examples/adoption/README.md) describes the opt-in source API and frozen synthetic controls.
