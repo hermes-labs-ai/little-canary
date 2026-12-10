@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from .analyzer import BehavioralAnalyzer
+from .canary import CanaryProbe
 from .pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 SUPPORTED_MODEL_DIGEST = "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
@@ -64,12 +65,19 @@ def _failure(reason: str) -> AdmissionDecision:
     )
 
 
-def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
+def screen_for_admission(
+    checker: Any, text: str, *, trusted_probe_type: type | None = None,
+) -> AdmissionDecision:
     """Screen one fully extracted text; checker errors and invalid results hold.
 
     ``checker`` exposes ``check(text)`` or is callable. Unlike pipeline routing,
     this explicitly selected policy also holds flags and incomplete coverage.
     Result metadata contains neither the input nor a model response.
+
+    Native pipelines require the exact standard probe. A reviewed host may
+    explicitly supply one exact ``trusted_probe_type`` for its own transport;
+    that implementation is trusted to send the whole input. Subclasses do not
+    inherit that trust, and model metadata does not authenticate probe code.
     """
     if not isinstance(text, str) or not text.strip():
         return AdmissionDecision("unexercised", "No complete non-empty text to inspect.")
@@ -85,6 +93,14 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
         native = type(pipeline) is SecurityPipeline
         snapshot = None
         if native:
+            probe_type = type(pipeline.canary_probe)
+            if probe_type is not CanaryProbe and (
+                trusted_probe_type is None or probe_type is not trusted_probe_type
+            ):
+                return AdmissionDecision(
+                    "unexercised", "Native strict admission requires an exact reviewed probe type.",
+                    context_verified=False,
+                )
             snapshot = _native_snapshot(pipeline)
             if any(value is not None for value in snapshot[-1]):
                 return AdmissionDecision("unexercised", "Native strict admission does not support callbacks.", context_verified=False)

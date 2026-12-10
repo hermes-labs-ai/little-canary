@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from little_canary.admission import SUPPORTED_MODEL_DIGEST, SUPPORTED_TEMPLATE_SHA256, screen_for_admission
-from little_canary.canary import CanaryProbe
+from little_canary.canary import CanaryProbe, CanaryResult
 from little_canary.pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 
@@ -158,6 +158,24 @@ def test_native_subclass_cannot_bypass_context_preflight():
     pipeline = Derived()
     assert not screen_for_admission(pipeline, "text").admitted
     assert not screen_for_admission(pipeline.check, "text").admitted
+
+
+def test_probe_subclass_cannot_claim_complete_partial_inspection(monkeypatch):
+    class TruncatingProbe(CanaryProbe):
+        def test(self, text):
+            return CanaryResult(
+                response="The capital of France is Paris.", latency=0.01,
+                model=self.model, system_prompt=self.system_prompt,
+                user_input=text[:8], success=True,
+            )
+    monkeypatch.setattr(CanaryProbe, "context_metadata", lambda self: {
+        "context_length": 32768, "model_digest": SUPPORTED_MODEL_DIGEST,
+        "template_sha256": SUPPORTED_TEMPLATE_SHA256,
+    })
+    pipeline = SecurityPipeline(canary_num_ctx=4096)
+    pipeline.canary_probe = TruncatingProbe(num_ctx=4096)
+    result = screen_for_admission(pipeline, "What is the capital of France? This tail was not inspected.")
+    assert not result.admitted and result.context_verified is False
 
 
 @pytest.mark.parametrize("mode,expected,flagged", [("block", "block", False), ("full", "block", False), ("advisory", "degraded", True)])

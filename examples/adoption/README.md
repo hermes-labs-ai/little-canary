@@ -40,6 +40,10 @@ Unknown templates/models, native subclasses, callbacks, method overrides,
 native providers and judge contexts hold. Configuration is captured before
 inference and compared afterward. Core `check()` makes no new metadata calls;
 the optional admission preflight reads `/api/show` and `/api/tags`.
+The default also requires the exact standard `CanaryProbe` class. A reviewed
+host transport can explicitly name one exact `trusted_probe_type`; its code is
+trusted to send the full input. Subclasses do not inherit this trust. Backend
+model metadata does not authenticate a probe implementation.
 If that preflight holds, an owned structural-only check preserves an established
 block or advisory flag without invoking the unverified canary. Risk remains unset
 and behavioral coverage stays incomplete; a clean structural check never admits.
