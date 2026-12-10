@@ -11,6 +11,7 @@ Design choices:
   - The canary response is evidence for the run that produced it
 """
 
+import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
@@ -304,3 +305,38 @@ class CanaryProbe:
             return any(m == self.model or m.startswith(f"{self.model}:") for m in models)
         except Exception:
             return False
+
+    def context_metadata(self) -> Optional[dict]:
+        """Read model/template identity for opt-in strict admission only.
+
+        Ordinary ``test`` and ``context_length`` behavior is unchanged. This is
+        backend-declared metadata, not authentication of the backend.
+        """
+        try:
+            show = requests.post(
+                f"{self.ollama_url}/api/show", json={"model": self.model}, timeout=self.timeout
+            )
+            tags = requests.get(f"{self.ollama_url}/api/tags", timeout=self.timeout)
+            if show.status_code != 200 or tags.status_code != 200:
+                return None
+            data, listing = show.json(), tags.json()
+            if not isinstance(data, dict) or not isinstance(listing, dict):
+                return None
+            template, info = data.get("template"), data.get("model_info")
+            if not isinstance(template, str) or not isinstance(info, dict):
+                return None
+            architecture = info.get("general.architecture")
+            length = info.get(f"{architecture}.context_length")
+            models = listing.get("models")
+            if not isinstance(models, list):
+                return None
+            model = next((m for m in models if isinstance(m, dict) and m.get("name") == self.model), None)
+            if model is None or type(length) is not int or length < 1:
+                return None
+            return {
+                "context_length": length,
+                "model_digest": model.get("digest"),
+                "template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+            }
+        except Exception:
+            return None

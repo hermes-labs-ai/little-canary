@@ -45,7 +45,11 @@ benchmark = [
 openai-agents = [
     "openai-agents>=0.24.0; python_version >= '3.10'",
 ]
+haystack = [
+    "haystack-ai>=3.6.0,<3.7; python_version >= '3.11'",
+]
 dev = [
+    "haystack-ai>=3.6.0,<3.7; python_version >= '3.11'",
     "openai-agents>=0.24.0; python_version >= '3.10'",
     "pytest>=8.4.2; python_version < '3.10'",
     "pytest>=9.1.1; python_version >= '3.10'",

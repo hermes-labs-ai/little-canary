@@ -270,6 +270,9 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | **OpenClaw** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/openclaw), install below | Yes — current prompt only, not history or tool results |
 | **Hermes Agent** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) screens the user turn | No — a block removes downstream tool authority instead |
 | **Microsoft Agent Framework** | [Python middleware example](examples/microsoft_agent_framework/) screens user text before the model call | Yes — raises the framework’s middleware failure before the call |
+| **Haystack** | [Document admission](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/haystack/README.md) before `DocumentWriter` | Holds documents under an explicit strict policy |
+
+The [strict document admission example](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/adoption/README.md) is source-installable and holds incomplete coverage. Controlled host routing is separate from current live-model evidence.
 
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
 

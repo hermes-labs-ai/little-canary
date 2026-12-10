@@ -9,6 +9,11 @@ Benchmark and latency figures in entries before `0.3.3` are historical release n
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in strict host admission with pinned native context preflight, response-free coverage decisions and shared synthetic controls. Core fail-open defaults are unchanged.
+- Optional Haystack text-document admission before DocumentWriter, with strict/advisory routes, native host tests and source-installable examples. A public package release remains separate.
+
 ## [0.5.1] - 2026-10-20
 
 ### Fixed

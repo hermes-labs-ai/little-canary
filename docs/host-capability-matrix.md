@@ -13,7 +13,7 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks ten host surfaces;
+A host can have one without the other. The matrix also records a separate document-admission boundary;
 Little Canary ships an outbound tool gate for exactly one.
 OpenCode also has a separate text tool-result boundary described below: it
 runs after tool execution and before the next model request.
@@ -36,6 +36,7 @@ The machine-readable source of truth for this page is
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
+| Haystack | 3.6.0 | none shipped | no prompt adapter | document admission below | no |
 
 ### Gemini CLI
 
@@ -45,6 +46,22 @@ this source tree reached a loopback verdict fixture on each of four trials
 with the same prompt. Exercised pass and degraded allow each reached the
 mock model once. Rejected and degraded deny reached it zero times. These
 mock trials measured prompt dispatch and made no external model calls.
+
+### Haystack
+
+The [text Document component](haystack/README.md) runs immediately before an
+in-memory `DocumentWriter`. Actual Haystack 3.6.0 pipeline tests count indexed
+and held original Documents. The native metadata-routing baseline and the
+screened route remain separate observations. Controlled checker verdicts prove
+routing; live local-model observations are recorded separately.
+
+Only nonempty `Document.content` without a blob is covered. Metadata,
+embeddings and other pipeline branches are excluded. The strict `documents`
+output alone belongs on the index path; advisory mode forwards all documents
+with visible reports. Declarative local options round-trip through native
+pipeline serialization with an explicit trusted-module allowance; injected
+checkers remain runtime-only. The new optional adapter is absent from the
+0.5.1 wheel and targets the 0.6.0 source tree.
 
 ### Microsoft Agent Framework
 
