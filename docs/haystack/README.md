@@ -18,6 +18,9 @@ HAYSTACK_TELEMETRY_ENABLED=False .venv/bin/python examples/haystack_example.py
 
 This is a real, synthetic Haystack `Pipeline` and in-memory `DocumentWriter`,
 with no generator, credentials, model download, or network dependency by default.
+The recipe opts out of Haystack telemetry for its own process before SDK import;
+the library adapter preserves the operator's existing settings. The test suite
+also disables SDK telemetry before collection and retains its network guard.
 The native `MetadataRouter` indexes all three documents because their supplied
 metadata matches. The strict component holds benign text as `unexercised`, and
 structurally blocks both the inert override and the benign quoted security

@@ -10,20 +10,24 @@ import argparse
 import importlib.metadata
 import json
 import math
+import os
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from haystack import Document, Pipeline
-from haystack.components.routers import MetadataRouter
-from haystack.components.writers import DocumentWriter
-from haystack.document_stores.in_memory import InMemoryDocumentStore
+if TYPE_CHECKING:
+    from haystack import Document
 
-from little_canary.haystack import DocumentCanary
+# This local-only recipe opts out for its own process before any SDK import.
+# Importing the library adapter does not change an operator's telemetry choice.
+os.environ["HAYSTACK_TELEMETRY_ENABLED"] = "False"
 
 
 def synthetic_documents() -> list[Document]:
     """Matched-provenance texts; the native router has no sensor verdict."""
+    from haystack import Document
+
     fixture_path = Path(__file__).parent / "adoption" / "fixtures.json"
     fixtures = json.loads(fixture_path.read_text(encoding="utf-8"))
     return [Document(id=case["id"], content=case["text"],
@@ -33,6 +37,13 @@ def synthetic_documents() -> list[Document]:
 
 
 def run_comparison(*, pipeline_options, policy="strict") -> dict:
+    from haystack import Pipeline
+    from haystack.components.routers import MetadataRouter
+    from haystack.components.writers import DocumentWriter
+    from haystack.document_stores.in_memory import InMemoryDocumentStore
+
+    from little_canary.haystack import DocumentCanary
+
     documents = synthetic_documents()
     native_store = InMemoryDocumentStore()
     native = Pipeline()

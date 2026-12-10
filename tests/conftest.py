@@ -1,8 +1,14 @@
 """Shared test fixtures for little-canary."""
 
+import os
+
 import pytest
 
 from little_canary.canary import DEFAULT_CANARY_SYSTEM_PROMPT, CanaryResult
+
+# Opt out before collection imports the optional Haystack SDK. Its background
+# telemetry must not escape the suite's per-test no_network enforcement.
+os.environ["HAYSTACK_TELEMETRY_ENABLED"] = "False"
 
 
 @pytest.fixture
