@@ -295,13 +295,13 @@
         "event": "AbstractCapability.after_tool_execute",
         "can_withhold_text": true,
         "runtime_certified": true,
-        "runtime_evidence": "Installed pydantic-ai-slim2.80.0 TestModel and FunctionModel tests exercised strict and advisory routing, counted model requests and a later tool call, and held unsupported wrappers whole. Controlled checker verdicts establish host routing only; live Canary observations are recorded separately. Callback ModelRetry and ordinary exceptions abort through a sanitized capability error rather than initiating a tool retry."
+        "runtime_evidence": "Installed pydantic-ai-slim 2.80.0 TestModel and FunctionModel tests exercised strict and advisory routing, counted model requests and a later tool call, and held unsupported wrappers whole. Controlled checker verdicts establish host routing only; live Canary observations are recorded separately. Callback ModelRetry and ordinary exceptions abort through a sanitized capability error rather than initiating a tool retry."
       },
       "caveats": [
         "Only bare string ordinary function-tool results are screened. ToolReturn wrappers and structured or multimodal results are unsupported and held whole under strict policy.",
         "The originating tool has already executed; sibling tools may already be running. This does not undo side effects or provide outbound tool-execution enforcement.",
         "No coverage is claimed for prompts, history, native provider tools, output tools, tool arguments, streamed parts or final outputs. Later capability replacement or bypass requires separate qualification.",
-        "The new package adapter is in the0.6.0 source tree and absent from the released0.5.1 wheel."
+        "The new package adapter is in the 0.6.0 source tree and absent from the released 0.5.1 wheel."
       ]
     },
     {
@@ -329,13 +329,13 @@
         "event": "DocumentCanary.run -> DocumentWriter",
         "can_withhold_text": true,
         "runtime_certified": true,
-        "runtime_evidence": "Haystack3.6.0 native Pipeline and in-memory DocumentWriter tests count indexed and held original Documents with controlled checker results. A native MetadataRouter baseline indexes all supplied-metadata matches. YAML serialization round-trips declarative local options with explicit allowed_modules; injected checkers remain runtime-only. Live local Canary results are recorded separately."
+        "runtime_evidence": "Haystack 3.6.0 native Pipeline and in-memory DocumentWriter tests count indexed and held original Documents with controlled checker results. A native MetadataRouter baseline indexes all supplied-metadata matches. YAML serialization round-trips declarative local options with explicit allowed_modules; injected checkers remain runtime-only. Live local Canary results are recorded separately."
       },
       "caveats": [
         "Only nonempty Document.content with no blob is screened. Metadata, embeddings, retrieval results after indexing, generator messages and other branches are outside this boundary.",
         "Connect only the documents output to DocumentWriter. Reconnecting held output bypasses the strict policy. Advisory mode forwards all Documents with reports.",
         "Native strict behavioral admission requires an explicit context window and verified trained capacity. Structural-only or unavailable checks never earn behavioral pass.",
-        "New optional adapter targets0.6.0 source; absent from released0.5.1 wheel. Python3.11+ and haystack-ai3.6.0 were observed."
+        "New optional adapter targets 0.6.0 source; absent from released 0.5.1 wheel. Python 3.11+ and haystack-ai 3.6.0 were observed."
       ]
     },
     {
@@ -351,7 +351,7 @@
         "deny_channel": true,
         "deny_wire": "ValueError raised from Filter.request",
         "runtime_certified": true,
-        "runtime_evidence": "Open WebUI0.14.0 native Function loader, isolated SQLite activation/model scoping and request dispatcher exercised18 controlled strict/advisory matrix rows, tool-string dispatch and a genuinely unavailable owned loopback endpoint. Provider handoffs were synthetic counters, not main-model calls. Separate local Qwen Canary observations are bound to the final portable policy and approved model/template."
+        "runtime_evidence": "Open WebUI 0.14.0 native Function loader, isolated SQLite activation/model scoping and request dispatcher exercised 18 controlled strict/advisory matrix rows, tool-string dispatch and a genuinely unavailable owned loopback endpoint. Provider handoffs were synthetic counters, not main-model calls. Separate local Qwen Canary observations are bound to the final portable policy and approved model/template."
       },
       "outbound_tool_execution": {
         "host_deny_channel": false,
@@ -369,7 +369,7 @@
         "Admin-only optional Function, inactive by default and explicitly attached to selected models; no global activation. Native component proof does not certify browser/full-server or every provider connection path.",
         "Only selected plain-string user and tool messages are screened. Unsupported/mixed selected content and recognized attachment fields hold whole under strict policy; other roles, tool arguments, final output and tool execution are outside coverage.",
         "Literal loopback Ollama only; proxy inheritance and redirects disabled. No service start, model pull or remote endpoint valve. Strict native admission pins the approved Qwen digest/template with explicit context preflight.",
-        "Single-file source includes equivalent generated admission policy for released Little Canary0.5.1; it is not included in that wheel. No community post, account creation, terms acceptance or external adoption is claimed."
+        "Single-file source includes equivalent generated admission policy for released Little Canary 0.5.1; it is not included in that wheel. No community post, account creation, terms acceptance or external adoption is claimed."
       ]
     }
   ]
