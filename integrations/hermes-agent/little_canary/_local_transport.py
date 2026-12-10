@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import time
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,6 +31,24 @@ def literal_loopback_endpoint(endpoint: str) -> str:
     if port is not None and not 1 <= port <= 65535:
         raise ValueError("Strict native admission requires a valid loopback port")
     return endpoint.rstrip("/")
+
+
+def _validated_context_limit(info: dict[str, Any]) -> int | None:
+    """Select the declared architecture's capacity without borrowing another."""
+    if "general.architecture" in info:
+        architecture = info["general.architecture"]
+        if type(architecture) is not str or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", architecture) is None:
+            return None
+        value = info.get(f"{architecture}.context_length")
+    else:
+        candidates = [(key, value) for key, value in info.items()
+                      if type(key) is str and key.endswith(".context_length")]
+        if len(candidates) != 1:
+            return None
+        key, value = candidates[0]
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*\.context_length", key) is None:
+            return None
+    return value if type(value) is int and value > 0 else None
 
 
 class StrictLocalProbe(CanaryProbe):
@@ -58,11 +77,10 @@ class StrictLocalProbe(CanaryProbe):
                 info = data.get("model_info") if isinstance(data, dict) else None
                 if not isinstance(info, dict):
                     return None
-                limits = [value for key, value in info.items() if isinstance(key, str)
-                          and key.endswith(".context_length") and type(value) is int and value > 0]
-                if not limits:
+                limit = _validated_context_limit(info)
+                if limit is None:
                     return None
-                metadata: dict[str, Any] = {"context_length": min(limits)}
+                metadata: dict[str, Any] = {"context_length": limit}
                 if include_identity:
                     template = data.get("template")
                     if not isinstance(template, str) or not template:
