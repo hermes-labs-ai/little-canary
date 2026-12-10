@@ -13,7 +13,8 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks ten host surfaces;
+A host can have one without the other. Additional document and tool-result boundaries
+are recorded separately below;
 Little Canary ships an outbound tool gate for exactly one.
 OpenCode also has a separate text tool-result boundary described below: it
 runs after tool execution and before the next model request.
@@ -36,6 +37,22 @@ The machine-readable source of truth for this page is
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
+| Pydantic AI | 2.80.0 | none shipped | no prompt adapter | tool-result capability below | no |
+
+### Pydantic AI
+
+The [plain-text tool-result capability](../examples/adoption/pydantic-ai.md)
+uses `AbstractCapability.after_tool_execute` in pydantic-ai-slim 2.80.0.
+Installed `TestModel` and `FunctionModel` routing tests count model requests and
+a later tool call. A strict hold aborts before the next model request; advisory
+routing preserves a visible state warning. Controlled checker results establish
+that host boundary and do not establish live Canary effectiveness.
+
+Only bare string function-tool results are supported. Wrappers and mixed content
+are held whole under strict policy. The originating tool has already acted, and
+sibling tools may already be executing. Prompt screening, tool-execution vetoes,
+streaming and other capability compositions are outside this claim. This new
+package adapter is in the 0.6.0 source tree and absent from the 0.5.1 wheel.
 
 ### Gemini CLI
 

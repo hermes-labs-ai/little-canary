@@ -1,6 +1,6 @@
 {
   "schema": "little-canary-host-capability-matrix/v1",
-  "little_canary_version": "0.5.1",
+  "little_canary_version": "0.6.0",
   "certified_on": "2026-09-27",
   "note": "Inbound prompt screening and outbound tool-execution blocking are separate host capabilities. A host that intercepts a prompt does not necessarily allow refusing it, and a host that can refuse a tool call does not necessarily expose the prompt. Each field below records what the named host version can do, not what Little Canary wishes it could do.",
   "hosts": [
@@ -268,6 +268,40 @@
         "Copilot cannot refuse an inbound prompt at any hook. A userPromptSubmitted hook can rewrite or annotate the prompt; the prompt still reaches the model.",
         "Copilot's file-configured hooks use a different manifest than Claude Code and Codex: `.github/hooks/*.json`, `version: 1`, camelCase event names, and `bash`/`timeoutSec` keys. The `plugins/claude-code` hook manifest is not loadable by Copilot.",
         "Little Canary ships no Copilot artifact. A Copilot marketplace listing of this plugin is an install route for other hosts, not evidence of Copilot prompt screening."
+      ]
+    },
+    {
+      "id": "pydantic-ai",
+      "name": "Pydantic AI",
+      "observed_version": "2.80.0",
+      "shipped_artifact": "little_canary/pydantic_ai.py",
+      "doc_anchor": "### Pydantic AI",
+      "inbound": {
+        "shipped": false,
+        "event": null,
+        "interception_point": "No prompt hook shipped by this capability.",
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": false,
+        "runtime_evidence": "This capability covers plain-text function-tool results, not inbound prompts."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "before_tool_execute",
+        "shipped": false
+      },
+      "tool_result": {
+        "shipped": true,
+        "event": "AbstractCapability.after_tool_execute",
+        "can_withhold_text": true,
+        "runtime_certified": true,
+        "runtime_evidence": "Installed pydantic-ai-slim2.80.0 TestModel and FunctionModel tests exercised strict and advisory routing, counted model requests and a later tool call, and held unsupported wrappers whole. Controlled checker verdicts establish host routing only; live Canary observations are recorded separately."
+      },
+      "caveats": [
+        "Only bare string ordinary function-tool results are screened. ToolReturn wrappers and structured or multimodal results are unsupported and held whole under strict policy.",
+        "The originating tool has already executed; sibling tools may already be running. This does not undo side effects or provide outbound tool-execution enforcement.",
+        "No coverage is claimed for prompts, history, native provider tools, output tools, tool arguments, streamed parts or final outputs. Later capability replacement or bypass requires separate qualification.",
+        "The new package adapter is in the0.6.0 source tree and absent from the released0.5.1 wheel."
       ]
     }
   ]
