@@ -13,13 +13,17 @@ import pytest
 
 pytest.importorskip("pydantic_ai", reason="optional Pydantic AI host is not installed")
 
-from pydantic_ai import Agent  # noqa: E402
+from pydantic_ai import Agent, ModelRetry  # noqa: E402
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturn  # noqa: E402
 from pydantic_ai.models.function import FunctionModel  # noqa: E402
 from pydantic_ai.models.test import TestModel  # noqa: E402
 
 from little_canary.pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline  # noqa: E402
-from little_canary.pydantic_ai import CanaryToolResultHeld, LittleCanaryCapability  # noqa: E402
+from little_canary.pydantic_ai import (  # noqa: E402
+    CanaryScreeningCallbackError,
+    CanaryToolResultHeld,
+    LittleCanaryCapability,
+)
 
 
 def _verdict(text: str, **changes: Any) -> PipelineVerdict:
@@ -209,6 +213,33 @@ def test_held_result_prevents_downstream_tool_dispatch(clean):
 def test_invalid_policy_fails_before_run():
     with pytest.raises(ValueError, match="policy"):
         LittleCanaryCapability(lambda text: _verdict(text), policy="unknown")
+
+
+@pytest.mark.parametrize("safe", [False, True])
+@pytest.mark.parametrize("failure", [ModelRetry, ValueError])
+def test_observer_cannot_turn_hold_into_host_retry_or_leak_failure(safe, failure):
+    model = CountingTestModel()
+    calls = []
+
+    def retrieve() -> str:
+        """Read synthetic text."""
+        calls.append("retrieve")
+        return "Synthetic report"
+
+    def observer(screening):
+        raise failure("synthetic private callback detail")
+
+    agent = Agent(
+        model,
+        tools=[retrieve],
+        capabilities=[LittleCanaryCapability(lambda text: _verdict(text, safe=safe), on_result=observer)],
+    )
+    with pytest.raises(CanaryScreeningCallbackError) as caught:
+        agent.run_sync("Retrieve")
+    assert model.request_count == 1
+    assert calls == ["retrieve"]
+    assert "synthetic private callback detail" not in str(caught.value)
+    assert caught.value.__suppress_context__ is True
 
 
 _FIXTURES = json.loads((Path(__file__).parents[1] / "examples/adoption/fixtures.json").read_text())["cases"]

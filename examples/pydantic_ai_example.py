@@ -34,7 +34,9 @@ def main() -> None:
         counters["source_tool"] += 1
         return text
 
-    pipeline = SecurityPipeline(enable_canary=args.live, mode="block")
+    # Sized for these short frozen fixtures. Production inputs need a budget
+    # that covers their whole text, system prompt, template, and reply.
+    pipeline = SecurityPipeline(enable_canary=args.live, canary_num_ctx=4096 if args.live else None, mode="block")
     agent = Agent(
         TestModel(call_tools=["retrieve"], custom_output_text="Synthetic downstream output"),
         tools=[retrieve],

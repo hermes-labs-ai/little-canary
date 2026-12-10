@@ -40,6 +40,9 @@ agent = Agent(
 contract. `on_result` is an optional synchronous callback receiving response-free
 metadata. `CanaryToolResultHeld` carries the same screening record; let it abort
 or handle it as a hold. Do not retry the run without this capability.
+Observer failures raise `CanaryScreeningCallbackError`, with a response-free
+message, and abort the run. An observer's host retry or deferral exception cannot
+cause another model request or repeat the originating tool.
 
 | Decision | Strict (default) | Explicit `policy="advisory"` |
 | --- | --- | --- |

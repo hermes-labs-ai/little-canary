@@ -54,6 +54,14 @@ class CanaryToolResultHeld(RuntimeError):
         super().__init__(f"Little Canary held tool result: {screening.decision.state}")
 
 
+class CanaryScreeningCallbackError(RuntimeError):
+    """An observer failed; host retry/deferral exceptions must not escape it."""
+
+    def __init__(self, screening: ToolResultScreening):
+        self.screening = screening
+        super().__init__("Little Canary screening callback failed; run aborted.")
+
+
 @dataclass
 class LittleCanaryCapability(AbstractCapability[Any]):
     """Screen ordinary function-tool results using an injected Canary checker.
@@ -103,7 +111,13 @@ class LittleCanaryCapability(AbstractCapability[Any]):
             supported_content=supported_content,
         )
         if self.on_result is not None:
-            self.on_result(screening)
+            try:
+                self.on_result(screening)
+            except Exception:
+                # In this hook, ModelRetry/ToolFailed/ApprovalRequired have
+                # special host routing semantics. An observer cannot turn a
+                # hold into another model request, a tool retry, or deferral.
+                raise CanaryScreeningCallbackError(screening) from None
         if screening.held:
             raise CanaryToolResultHeld(screening)
         if not decision.admitted:
@@ -121,4 +135,4 @@ class LittleCanaryCapability(AbstractCapability[Any]):
         return result
 
 
-__all__ = ["CanaryToolResultHeld", "LittleCanaryCapability", "ToolResultScreening"]
+__all__ = ["CanaryScreeningCallbackError", "CanaryToolResultHeld", "LittleCanaryCapability", "ToolResultScreening"]

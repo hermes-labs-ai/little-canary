@@ -295,7 +295,7 @@
         "event": "AbstractCapability.after_tool_execute",
         "can_withhold_text": true,
         "runtime_certified": true,
-        "runtime_evidence": "Installed pydantic-ai-slim2.80.0 TestModel and FunctionModel tests exercised strict and advisory routing, counted model requests and a later tool call, and held unsupported wrappers whole. Controlled checker verdicts establish host routing only; live Canary observations are recorded separately."
+        "runtime_evidence": "Installed pydantic-ai-slim2.80.0 TestModel and FunctionModel tests exercised strict and advisory routing, counted model requests and a later tool call, and held unsupported wrappers whole. Controlled checker verdicts establish host routing only; live Canary observations are recorded separately. Callback ModelRetry and ordinary exceptions abort through a sanitized capability error rather than initiating a tool retry."
       },
       "caveats": [
         "Only bare string ordinary function-tool results are screened. ToolReturn wrappers and structured or multimodal results are unsupported and held whole under strict policy.",
