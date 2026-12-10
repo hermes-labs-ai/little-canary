@@ -9,7 +9,7 @@ import logging
 import math
 import re
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import fields
 from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
@@ -130,11 +130,50 @@ def analysis(result: CanaryResult) -> dict:
     }
 
 
+def quarantine(value, depth=0, ancestors=()):
+    """Make invalid evidence serializable without discarding attempted rows.
+
+    Input/response strings remain intact; malformed metadata is explicitly marked.
+    The resulting held report is diagnostic evidence, never a verified capture.
+    """
+    if depth > 32 or (isinstance(value, (dict, list)) and id(value) in ancestors):
+        return {"quarantined": "excessive nesting or cycle"}
+    if value is None or type(value) in (str, bool):
+        return value
+    if type(value) is int and value.bit_length() <= 4096:
+        return value
+    if type(value) is float and math.isfinite(value):
+        return value
+    lineage = (*ancestors, id(value))
+    if isinstance(value, dict):
+        return {str(key): quarantine(item, depth + 1, lineage) for key, item in value.items()}
+    if isinstance(value, list):
+        return [quarantine(item, depth + 1, lineage) for item in value]
+    return {"quarantined_type": type(value).__name__}
+
+
+def validate_live_report(output: dict) -> dict:
+    """Apply the replay contract before any live report claims completion."""
+    try:
+        checked = replay(output)
+        if checked["replay_verified"] is not True:
+            raise ValueError("generated analysis does not match replay")
+        encoded = json.dumps(output, indent=2, allow_nan=False).encode("utf-8")
+        if len(encoded) > MAX_CAPTURE_BYTES:
+            raise ValueError("generated capture exceeds replay byte limit")
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+        output["coverage_hold"] = True
+        output["evidence_validation"] = {"valid": False, "error_type": type(exc).__name__,
+                                         "quarantine": "malformed values explicitly marked; rows retained"}
+        return quarantine(output)
+    return output
+
+
 def replay(capture: dict) -> dict:
     """Re-analyze exact captured residue; never invoke a model."""
     validate_tree(capture)
     if (not isinstance(capture, dict) or capture.get("schema") != SCHEMA or capture.get("run_kind") != "LIVE"
-            or not capture.get("observations")):
+            or capture.get("model_call") is not True or not capture.get("observations")):
         raise ValueError("missing or unsupported capture")
     repeats = capture["repetitions"]
     if type(repeats) is not int or not 1 <= repeats <= 10:
@@ -181,10 +220,16 @@ def replay(capture: dict) -> dict:
                        for key in ("response", "user_input", "system_prompt", "model"))
                 or not finite_number(raw.get("latency"), 3600)
                 or not isinstance(raw.get("metadata"), dict)
+                or any(raw.get(key) is not None and not isinstance(raw[key], str)
+                       for key in ("error", "failure_code"))
                 or (raw["success"] and (not raw["response"].strip()
                     or raw["metadata"].get("done_reason") != "stop"
                     or raw.get("error") is not None or raw.get("failure_code") is not None))):
             raise ValueError("invalid probe result")
+        if any(raw["metadata"].get(key) is not None
+               and (type(raw["metadata"][key]) is not int or raw["metadata"][key] < 0)
+               for key in ("total_duration", "load_duration", "prompt_eval_count", "eval_count", "eval_duration")):
+            raise ValueError("invalid probe metrics")
         result = CanaryResult(**raw)
         if (result.model != capture["model"]
                 or digest(result.system_prompt) != capture["system_prompt_sha256"]):
@@ -310,7 +355,10 @@ def live(endpoint: str, model: str, repeats: int, extra: Path | None) -> dict:
                     "id": name, "repeat": repeat, "input_sha256": digest(text),
                     "response_sha256": digest(result.response),
                     "structural": {"blocked": structural.blocked, "reasons": structural.reasons},
-                    "probe": asdict(result), "analysis": analysis(result),
+                    # Shallow capture keeps deeply malformed metadata from
+                    # recursing before the shared validator can hold it.
+                    "probe": {field.name: getattr(result, field.name) for field in fields(CanaryResult)},
+                    "analysis": analysis(result),
                 })
         # Preserve every attempted observation if the post-run identity check fails.
         identity = {"before": before, "after": None, "stable": False}
@@ -322,7 +370,7 @@ def live(endpoint: str, model: str, repeats: int, extra: Path | None) -> dict:
         output["model_identity_check"] = identity
         output["coverage_hold"] = (not identity["stable"]
                                   or any(row["analysis"]["degraded"] for row in output["observations"]))
-        return output
+        return validate_live_report(output)
     finally:
         session.close()
 
@@ -341,12 +389,13 @@ def main() -> int:
     try:
         report = (live(args.endpoint, args.model, args.repeat, args.input) if args.live
                   else replay(bounded_json(args.capture)))
+        serialized = json.dumps(report, indent=2, allow_nan=False)
     except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError,
             requests.RequestException) as exc:
         print(json.dumps({"run_kind": "ERROR", "coverage": "unavailable",
-                          "error_type": type(exc).__name__}))
+                          "error_type": type(exc).__name__}, allow_nan=False))
         return 2
-    print(json.dumps(report, indent=2))
+    print(serialized)
     if not args.live and not report["replay_verified"]:
         return 2
     rows = report["observations"]

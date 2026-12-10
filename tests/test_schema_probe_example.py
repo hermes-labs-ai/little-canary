@@ -31,7 +31,7 @@ def test_exact_capture_replays_without_network(monkeypatch):
 
     monkeypatch.setattr("requests.sessions.Session.request", forbidden)
     report = MODULE["replay"](capture())
-    assert report["replay_verified"]
+    assert report["replay_verified"] is True
     assert report["model_call"] is False
     assert report["egress"] == "none"
     assert len(report["observations"]) == 12
@@ -148,7 +148,7 @@ def test_live_transport_refuses_redirect_and_environment_proxy(monkeypatch):
                 assert MODULE["canary_backend"].requests is original
                 assert result["backend"] == "ollama"
                 assert result["coverage_hold"] is True
-                assert all(not row["probe"]["success"] for row in result["observations"])
+                assert all(row["probe"]["success"] is False for row in result["observations"])
                 assert reached == ["origin"] * 4
             finally:
                 origin.shutdown()
@@ -166,7 +166,8 @@ def run_capture_main(data, tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("mutation", ["case", "hash", "empty", "whitespace", "completion",
-                                     "zero", "one", "string", "huge-latency", "deep", "template", "failed"])
+                                     "zero", "one", "string", "huge-latency", "deep", "template",
+                                     "model-call", "failed"])
 def test_evidence_errors_exit_two(mutation, tmp_path, monkeypatch, capsys):
     data = capture()
     row = data["observations"][0]
@@ -191,6 +192,8 @@ def test_evidence_errors_exit_two(mutation, tmp_path, monkeypatch, capsys):
         row["probe"]["metadata"]["extra"] = nested
     elif mutation == "template":
         data["context_check"]["template"] += " extra wrapper"
+    elif mutation == "model-call":
+        data["model_call"] = False
     else:
         row["probe"].update(success=False, response="", error="unavailable", failure_code="unavailable")
         row["response_sha256"] = MODULE["digest"]("")
@@ -221,8 +224,9 @@ def test_oversized_capture_and_recursive_json_are_holds(tmp_path, monkeypatch, c
 
 
 @pytest.mark.parametrize("scenario", ["drift", "bad-digest", "small-context", "oversized",
-                                     "unknown-tokenizer", "custom-template"])
-def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch):
+                                     "unknown-tokenizer", "custom-template", "nan-metric",
+                                     "deep-metric", "bad-metric", "latency", "non-json", "bad-error"])
+def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch, capsys):
     calls = []
 
     class Reply:
@@ -245,7 +249,7 @@ def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch):
             assert self.trust_env is False
             assert kwargs["allow_redirects"] is False
             if url.endswith("/api/version"):
-                return Reply({"version": "fake"})
+                return Reply({"version": "fake", **({"invalid": object()} if scenario == "non-json" else {})})
             self.tags_calls += 1
             sha = MODULE["MODEL_DIGEST"]
             if scenario == "bad-digest":
@@ -271,9 +275,19 @@ def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch):
 
     def fake_probe(self, text):
         calls.append(text)
-        return CanaryResult(response="Test response.", latency=0.1, model=self.model,
+        metadata = {"done_reason": "stop"}
+        if scenario == "nan-metric":
+            metadata["total_duration"] = float("nan")
+        elif scenario == "bad-metric":
+            metadata["eval_count"] = "bad"
+        elif scenario == "deep-metric":
+            nested = []
+            for _ in range(2000):
+                nested = [nested]
+            metadata["total_duration"] = nested
+        return CanaryResult(response="Test response.", latency=3601 if scenario == "latency" else 0.1, model=self.model,
                             system_prompt=self.system_prompt, user_input=text, success=True,
-                            metadata={"done_reason": "stop"})
+                            metadata=metadata, error=[] if scenario == "bad-error" else None)
 
     monkeypatch.setattr(MODULE["requests"], "Session", Session)
     monkeypatch.setattr(MODULE["CanaryProbe"], "test", fake_probe)
@@ -287,7 +301,51 @@ def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch):
         assert report["model_identity_check"]["stable"] is False
         assert report["coverage_hold"] is True
         assert MODULE["replay"](report)["coverage_hold"] is True
+    elif scenario in {"nan-metric", "deep-metric", "bad-metric", "latency", "non-json", "bad-error"}:
+        report = MODULE["live"]("http://127.0.0.1:11437", MODULE["MODEL"], 1, None)
+        assert report["coverage_hold"] is True
+        assert report["evidence_validation"]["valid"] is False
+        assert len(report["observations"]) == 4
+        assert [r["probe"]["user_input"] for r in report["observations"]] == calls
+        assert all(r["probe"]["response"] == "Test response." for r in report["observations"])
+        json.dumps(report, allow_nan=False)
+        monkeypatch.setitem(MODULE["main"].__globals__, "live", lambda *args: report)
+        monkeypatch.setattr(sys, "argv", ["probe.py", "--live"])
+        assert MODULE["main"]() == 2
+        serialized = capsys.readouterr().out
+        assert json.loads(serialized, parse_constant=lambda value: pytest.fail(value))["coverage_hold"] is True
     else:
         with pytest.raises(ValueError):
             MODULE["live"]("http://127.0.0.1:11437", MODULE["MODEL"], 1, extra)
         assert calls == []
+
+
+@pytest.mark.parametrize("metric", ["total_duration", "load_duration", "prompt_eval_count", "eval_count", "eval_duration"])
+@pytest.mark.parametrize("invalid", [True, -1, 1.5, "bad"])
+def test_replay_metric_types(metric, invalid):
+    data = capture()
+    data["observations"][0]["probe"]["metadata"][metric] = invalid
+    with pytest.raises(ValueError, match="invalid probe metrics"):
+        MODULE["replay"](data)
+
+
+@pytest.mark.parametrize("field", ["error", "failure_code"])
+def test_replay_failed_nullable_text_fields(field):
+    data = capture()
+    row = data["observations"][0]
+    row["probe"].update(success=False, response="", error="unavailable", failure_code="unavailable")
+    row["probe"][field] = ["malformed"]
+    row["response_sha256"] = MODULE["digest"]("")
+    row["analysis"] = MODULE["analysis"](CanaryResult(**row["probe"]))
+    data["coverage_hold"] = True
+    with pytest.raises(ValueError, match="invalid probe result"):
+        MODULE["replay"](data)
+
+
+def test_generated_capture_size_limit_is_a_hold():
+    data = capture()
+    data["runtime"]["oversized"] = "x" * MODULE["MAX_CAPTURE_BYTES"]
+    report = MODULE["validate_live_report"](data)
+    assert report["coverage_hold"] is True
+    assert report["evidence_validation"]["valid"] is False
+    assert len(report["observations"]) == 12

@@ -47,6 +47,11 @@ invalid completion state, malformed fields, excessive nesting and captures over
 8 MiB are coverage holds (exit 2). Version-1 captures lack the new live checks
 and are not accepted by this reader; the prior immutable artifact remains a
 record of its original, narrower checks.
+Live reports pass this same replay validation before they can report completion,
+including provenance, latency and nullable nonnegative integer Ollama metrics.
+Malformed generated evidence is held with an explicit validation error; attempted
+input/response rows are retained and non-JSON or excessively nested metadata is
+marked as quarantined. Output serialization rejects NaN and infinity.
 
 ## Run the model yourself
 
@@ -70,6 +75,10 @@ installed model digest, system-prompt hash, input/response hashes, full syntheti
 responses, coverage states and configuration. Each live run uses temperature 0,
 seed 42, a 256-token response limit and an explicit 8,192-token context window.
 Live behavior may change across runtimes and models despite those settings.
+The commands pin the library to 0.5.1 for this recorded experiment. The script
+records whichever installed package performs a rerun; using another version is
+an exploratory comparison, not a new 0.5.1 observation. Replay likewise names
+the installed analyzer version rather than claiming version equivalence.
 This experiment supports only the default `qwen2.5:1.5b` digest printed below,
 with template SHA256
 `eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175`.
