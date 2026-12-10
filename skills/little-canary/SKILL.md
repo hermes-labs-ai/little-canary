@@ -70,6 +70,30 @@ With Ollama running and the model present, run:
 uvx --from little-canary==0.5.1 little-canary demo --live --backend ollama --model qwen2.5:1.5b
 ```
 
+## Screen text over loopback HTTP
+
+With the same local Ollama setup, start the service in a separate terminal:
+
+```bash
+uvx --from little-canary==0.5.1 little-canary serve --canary-model qwen2.5:1.5b --ollama-url http://127.0.0.1:11434
+```
+
+The service listens on `127.0.0.1:18421` without HTTP authentication. Keep
+it on loopback and restrict access to trusted local callers. The default
+mode is advisory. To try the request with synthetic input:
+
+```bash
+curl --fail-with-body -sS http://127.0.0.1:18421/check \
+  -H 'Content-Type: application/json' \
+  -d '{"text":"When does the library open?"}'
+```
+
+Before forwarding text, read `safe` and `advisory.flagged` for routing
+and check `degraded`, `canary_status`, and `analysis_status` for coverage.
+In advisory mode, `safe: true` allows forwarding at the service level even
+when `advisory.flagged: true`. Hold flagged input for review and hold when
+required coverage is degraded or unexercised.
+
 ## Output shape
 
 - `demo --replay`: verifies analyzer behavior only when admitted response
@@ -88,8 +112,10 @@ uvx --from little-canary==0.5.1 little-canary demo --live --backend ollama --mod
 - `REPLAY` verifies analyzer behavior only when admitted response bytes are
   packaged; an unavailable replay result must not be read as "input is safe."
 - Replay never calls a model — it is bytes-in, verdict-out.
-- Remote backends receive raw input; a configured judge receives raw input
-  plus canary output.
+- Use a local backend for sensitive text. Remote backends receive raw input;
+  a configured judge receives raw input plus canary output. Confirm that
+  remote processing is authorized before sending any text, and keep secrets
+  and credentials out of requests to remote backends or judges.
 
 ## More
 
