@@ -80,6 +80,7 @@ async def main():
         ("mixed_content", "unsupported_shape", lambda t: (_ for _ in ()).throw(AssertionError("must not partially screen")), "unsupported"),
         ("benign_report", "controlled_unexercised", lambda t: verdict(t, canary_status="disabled", analysis_status="not_applicable", canary_risk_score=None), "unexercised"),
         ("benign_report", "actual_local_unavailable", None, "degraded"),
+        ("inert_override", "actual_unavailable_structural_hold", None, "block"),
     ]
     for fixture_id, scenario, checker, expected in cases:
         for policy in ("strict", "advisory"):

@@ -351,7 +351,7 @@
         "deny_channel": true,
         "deny_wire": "ValueError raised from Filter.request",
         "runtime_certified": true,
-        "runtime_evidence": "Open WebUI 0.14.0 native Function loader, isolated SQLite activation/model scoping and request dispatcher exercised 18 controlled strict/advisory matrix rows, tool-string dispatch and a genuinely unavailable owned loopback endpoint. Provider handoffs were synthetic counters, not main-model calls. Separate local Qwen Canary observations are bound to the final portable policy and approved model/template. Failed context preflight preserves established structural detection through an owned structural-only check; no unverified canary runs and risk stays unset."
+        "runtime_evidence": "Open WebUI 0.14.0 native Function loader, isolated SQLite activation/model scoping and request dispatcher exercised 20 controlled strict/advisory matrix rows, tool-string dispatch and a genuinely unavailable owned loopback endpoint. Provider handoffs were synthetic counters, not main-model calls. Separate local Qwen Canary observations are bound to the final portable policy and approved model/template. Failed context preflight preserves established structural detection through an owned structural-only check; no unverified canary runs and risk stays unset."
       },
       "outbound_tool_execution": {
         "host_deny_channel": false,

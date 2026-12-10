@@ -46,7 +46,7 @@ The machine-readable source of truth for this page is
 The [single-file Filter](../plugins/openwebui/README.md) is inactive by default
 and attaches to explicitly selected models. Native Open WebUI 0.14.0 Function
 loading, isolated SQLite activation/model scope and request dispatch exercised
-18 controlled strict/advisory cases, a tool-string request and an unavailable
+20 controlled strict/advisory cases, a tool-string request and an unavailable
 owned endpoint. Provider handoffs are synthetic counters, with no main-model
 calls. This is component evidence, not browser/full-server acceptance.
 
