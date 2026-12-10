@@ -109,6 +109,12 @@ REPLAY     VERIFIED
 
 The offline replay verifies the analyzer against a packaged recorded capture — it makes no model call and no network call.
 
+For a fresh recorded contrast with an explicit miss, see the
+[schema probe example](examples/schema_probe/README.md): the behavioral layer
+detected one attack that structural filtering missed, while both layers missed
+an original schema-shaped attack. It includes all three repeats, clean controls,
+offline replay and a command to run the local model yourself.
+
 ### Screen in code without a model
 
 `StructuralFilter` checks text for known suspicious patterns in-process: no model, no Ollama, no network call.
