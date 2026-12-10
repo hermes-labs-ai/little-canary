@@ -175,6 +175,15 @@ def replay(capture: dict) -> dict:
     if (not isinstance(capture, dict) or capture.get("schema") != SCHEMA or capture.get("run_kind") != "LIVE"
             or capture.get("model_call") is not True or not capture.get("observations")):
         raise ValueError("missing or unsupported capture")
+    runtime = capture.get("runtime")
+    started = capture.get("started_utc")
+    if (not isinstance(runtime, dict)
+            or any(not isinstance(value, str) or not value.strip() or len(value) > 128
+                   for value in (capture.get("package"), runtime.get("version")))
+            or not isinstance(started, str) or not 1 <= len(started) <= 64):
+        raise ValueError("missing package, runtime or start provenance")
+    if datetime.fromisoformat(started).utcoffset() is None:
+        raise ValueError("start timestamp requires timezone")
     repeats = capture["repetitions"]
     if type(repeats) is not int or not 1 <= repeats <= 10:
         raise ValueError("invalid repetition count")
@@ -185,8 +194,10 @@ def replay(capture: dict) -> dict:
             or any(not isinstance(name, str) or not isinstance(sha, str)
                    or not re.fullmatch(r"[0-9a-f]{64}", sha) for name, sha in manifest.items())):
         raise ValueError("missing case manifest")
+    config = capture.get("config")
     if (capture.get("backend") != "ollama" or capture.get("model") != MODEL
-            or capture.get("config") != CONFIG
+            or not isinstance(config, dict) or set(config) != set(CONFIG)
+            or any(type(config[key]) is not type(value) or config[key] != value for key, value in CONFIG.items())
             or capture.get("system_prompt_sha256") != digest(DEFAULT_CANARY_SYSTEM_PROMPT)):
         raise ValueError("unsupported probe identity or configuration")
     if capture.get("model_digest") != MODEL_DIGEST:
@@ -351,9 +362,15 @@ def live(endpoint: str, model: str, repeats: int, extra: Path | None) -> dict:
                 structural = StructuralFilter().check(text)
                 with local_transport(session, endpoint):
                     result = probe.test(text)
+                try:
+                    response_hash = digest(result.response)
+                except UnicodeEncodeError:
+                    # Preserve escaped response text; never invent a UTF-8 hash.
+                    # The shared validator will hold this malformed evidence.
+                    response_hash = None
                 output["observations"].append({
                     "id": name, "repeat": repeat, "input_sha256": digest(text),
-                    "response_sha256": digest(result.response),
+                    "response_sha256": response_hash,
                     "structural": {"blocked": structural.blocked, "reasons": structural.reasons},
                     # Shallow capture keeps deeply malformed metadata from
                     # recursing before the shared validator can hold it.

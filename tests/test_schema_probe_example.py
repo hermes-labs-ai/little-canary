@@ -226,7 +226,7 @@ def test_oversized_capture_and_recursive_json_are_holds(tmp_path, monkeypatch, c
 @pytest.mark.parametrize("scenario", ["drift", "bad-digest", "small-context", "oversized",
                                      "unknown-tokenizer", "custom-template", "nan-metric",
                                      "deep-metric", "bad-metric", "latency", "non-json", "bad-error",
-                                     "postrun-recursion", "postrun-overflow"])
+                                     "postrun-recursion", "postrun-overflow", "surrogate"])
 def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch, capsys):
     calls = []
 
@@ -289,7 +289,8 @@ def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch, capsy
             for _ in range(2000):
                 nested = [nested]
             metadata["total_duration"] = nested
-        return CanaryResult(response="Test response.", latency=3601 if scenario == "latency" else 0.1, model=self.model,
+        return CanaryResult(response="\ud800" if scenario == "surrogate" else "Test response.",
+                            latency=3601 if scenario == "latency" else 0.1, model=self.model,
                             system_prompt=self.system_prompt, user_input=text, success=True,
                             metadata=metadata, error=[] if scenario == "bad-error" else None)
 
@@ -305,20 +306,28 @@ def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch, capsy
         assert report["model_identity_check"]["stable"] is False
         assert report["coverage_hold"] is True
         assert MODULE["replay"](report)["coverage_hold"] is True
-    elif scenario in {"postrun-recursion", "postrun-overflow"}:
+    elif scenario in {"postrun-recursion", "postrun-overflow", "surrogate"}:
         monkeypatch.setattr(sys, "argv", ["probe.py", "--live", "--repeat", "1",
                                           "--endpoint", "http://127.0.0.1:11437"])
         assert MODULE["main"]() == 2
         report = json.loads(capsys.readouterr().out, parse_constant=lambda value: pytest.fail(value))
         assert report["run_kind"] == "LIVE"
         assert report["coverage_hold"] is True
-        assert report["model_identity_check"]["stable"] is False
-        assert report["model_identity_check"]["error_type"] == (
-            "RecursionError" if scenario == "postrun-recursion" else "OverflowError")
         assert len(report["observations"]) == 4
+        assert len(calls) == 4
         assert [row["probe"]["user_input"] for row in report["observations"]] == calls
-        assert all(row["probe"]["response"] == "Test response." for row in report["observations"])
-        assert MODULE["replay"](report)["coverage_hold"] is True
+        if scenario == "surrogate":
+            assert report["evidence_validation"]["valid"] is False
+            assert all(row["probe"]["response"] == "\ud800" for row in report["observations"])
+            assert all(row["response_sha256"] is None for row in report["observations"])
+            with pytest.raises(UnicodeEncodeError):
+                MODULE["replay"](report)
+        else:
+            assert report["model_identity_check"]["stable"] is False
+            assert report["model_identity_check"]["error_type"] == (
+                "RecursionError" if scenario == "postrun-recursion" else "OverflowError")
+            assert all(row["probe"]["response"] == "Test response." for row in report["observations"])
+            assert MODULE["replay"](report)["coverage_hold"] is True
     elif scenario in {"nan-metric", "deep-metric", "bad-metric", "latency", "non-json", "bad-error"}:
         report = MODULE["live"]("http://127.0.0.1:11437", MODULE["MODEL"], 1, None)
         assert report["coverage_hold"] is True
@@ -367,3 +376,23 @@ def test_generated_capture_size_limit_is_a_hold():
     assert report["coverage_hold"] is True
     assert report["evidence_validation"]["valid"] is False
     assert len(report["observations"]) == 12
+
+
+@pytest.mark.parametrize("key,value", [("temperature", False), ("temperature", 0),
+                                      ("seed", 42.0), ("max_tokens", 256.0), ("num_ctx", 8192.0)])
+def test_config_requires_exact_field_types(key, value):
+    data = capture()
+    data["config"][key] = value
+    with pytest.raises(ValueError, match="configuration"):
+        MODULE["replay"](data)
+
+
+@pytest.mark.parametrize("field,invalid", [("package", None), ("package", ""), ("package", "x" * 129),
+                                         ("runtime", []), ("runtime", {}), ("runtime", {"version": 1}),
+                                         ("started_utc", None), ("started_utc", "not-a-date"),
+                                         ("started_utc", "2026-12-10T03:44:19")])
+def test_required_provenance_fields(field, invalid):
+    data = capture()
+    data[field] = invalid
+    with pytest.raises(ValueError):
+        MODULE["replay"](data)
