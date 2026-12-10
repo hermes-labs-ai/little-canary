@@ -328,6 +328,8 @@ def build_parser() -> argparse.ArgumentParser:
 def _run_screen(args) -> int:
     """Exit 2: empty/invalid input or any degraded/unexercised item (coverage hold wins);
     1: else any block/flag; 0: non-empty and all pass."""
+    import codecs
+    import io
     import json
     import sys
 
@@ -363,7 +365,20 @@ def _run_screen(args) -> int:
         # stops reading at the first violation without allocating the excess.
         line_cap = max_line_chars(args.max_item_bytes)
         if args.input == "-":
-            result = screen_batch(pipeline, read_jsonl(sys.stdin, max_line=line_cap), **limits)
+            stdin = sys.stdin
+            if isinstance(stdin, io.TextIOWrapper):
+                # Use the existing decoder, not a second wrapper over its buffer:
+                # the caller may already have unread decoded characters.
+                try:
+                    stdin.reconfigure(encoding="utf-8", errors="strict", newline=None)
+                except (OSError, ValueError):
+                    # TextIOWrapper cannot change its decoder after a read.
+                    # Keep an already-compatible stream; otherwise fail before
+                    # consuming input rather than silently reinterpret its bytes.
+                    if codecs.lookup(stdin.encoding).name != "utf-8" or stdin.errors != "strict":
+                        raise ValueError("stdin must use strict UTF-8 before reading begins") from None
+            # Text-only stand-ins are already decoded. Never close stdin.
+            result = screen_batch(pipeline, read_jsonl(stdin, max_line=line_cap), **limits)
         else:
             with open(args.input, encoding="utf-8") as handle:
                 result = screen_batch(pipeline, read_jsonl(handle, max_line=line_cap), **limits)
