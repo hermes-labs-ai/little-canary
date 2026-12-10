@@ -9,6 +9,18 @@ Benchmark and latency figures in entries before `0.3.3` are historical release n
 
 ## [Unreleased]
 
+## [0.6.0] - Unreleased
+
+### Added
+
+- Opt-in strict host admission (`little_canary.admission`): only a canonical verdict bound to the submitted text, with exercised canary and analysis, no advisory and zero measured risk is admitted. Flags, malformed results, failed dependencies and unexercised coverage are held.
+- Optional Haystack document admission and Pydantic AI tool-result capabilities, with native host examples and offline routing tests. Their optional SDK extras require Python 3.11 or newer; the core package retains Python 3.9 support.
+- An opt-in Open WebUI request filter example and shared synthetic fixtures, including a benign quoted security false-block control.
+
+### Compatibility
+
+- Runtime pipeline fail-open defaults and existing integrations are unchanged. Strict admission is an application policy, not a guarantee that admitted text is harmless or authentic. Structural blocks, mocked routing and unavailable coverage are not behavioral passes.
+
 ## [0.5.1] - 2026-10-20
 
 ### Fixed

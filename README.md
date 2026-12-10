@@ -270,8 +270,16 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | **OpenClaw** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/openclaw), install below | Yes — current prompt only, not history or tool results |
 | **Hermes Agent** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) screens the user turn | No — a block removes downstream tool authority instead |
 | **Microsoft Agent Framework** | [Python middleware example](examples/microsoft_agent_framework/) screens user text before the model call | Yes — raises the framework’s middleware failure before the call |
+| **Haystack** | [Document admission](examples/adoption/README.md) before `DocumentWriter` | Holds documents before indexing under an explicit strict policy |
+| **Pydantic AI** | [Tool-result capability](examples/adoption/README.md) after tool execution | Withholds unsupported or held results before the next model request |
+| **Open WebUI** | [Opt-in request Filter](examples/adoption/README.md) before provider dispatch | Strict policy raises before a covered request is dispatched |
 
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
+
+The [strict admission examples](examples/adoption/README.md) share synthetic
+controls and explicit coverage holds. Their new package adapters target the
+0.6.0 source tree and are absent from the published 0.5.1 wheel. A host routing
+test with a controlled verdict is separate from an exercised live-model result.
 
 ### Gemini CLI install
 

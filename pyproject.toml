@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "little-canary"
-version = "0.5.1"
+version = "0.6.0"
 description = "Prompt-injection risk sensor using sacrificial canary-model probes and structural preflight checks; experimental Ingest admission with explicit coverage evidence"
 readme = "README.md"
 license = "Apache-2.0"
@@ -45,7 +45,15 @@ benchmark = [
 openai-agents = [
     "openai-agents>=0.24.0; python_version >= '3.10'",
 ]
+haystack = [
+    "haystack-ai>=3.6.0,<3.7; python_version >= '3.11'",
+]
+pydantic-ai = [
+    "pydantic-ai-slim>=2.80.0,<2.81; python_version >= '3.11'",
+]
 dev = [
+    "haystack-ai>=3.6.0,<3.7; python_version >= '3.11'",
+    "pydantic-ai-slim>=2.80.0,<2.81; python_version >= '3.11'",
     "openai-agents>=0.24.0; python_version >= '3.10'",
     "pytest>=8.4.2; python_version < '3.10'",
     "pytest>=9.1.1; python_version >= '3.10'",
