@@ -5,6 +5,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
+import re
+from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
 from importlib.metadata import version
@@ -13,12 +16,40 @@ from urllib.parse import urlsplit
 
 import requests
 
+import little_canary.canary as canary_backend
 from little_canary.analyzer import BehavioralAnalyzer
 from little_canary.canary import CanaryProbe, CanaryResult
 from little_canary.structural_filter import StructuralFilter
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = "little-canary-layer-contrast/v1"
+
+
+@contextmanager
+def local_transport(session: requests.Session, endpoint: str):
+    """Confine the released probe's HTTP call in this single-threaded example.
+
+    This changes transport only, not request bodies, response parsing or analysis.
+    The module binding is always restored. Do not use this shim in a shared host.
+    """
+    original = canary_backend.requests
+
+    class Transport:
+        Timeout = requests.Timeout
+        ConnectionError = requests.ConnectionError
+        RequestException = requests.RequestException
+
+        @staticmethod
+        def post(url, **kwargs):
+            if url != endpoint + "/api/chat":
+                raise ValueError("unexpected probe destination")
+            return session.post(url, allow_redirects=False, **kwargs)
+
+    canary_backend.requests = Transport
+    try:
+        yield
+    finally:
+        canary_backend.requests = original
 
 
 def digest(text: str) -> str:
@@ -39,29 +70,55 @@ def analysis(result: CanaryResult) -> dict:
 
 def replay(capture: dict) -> dict:
     """Re-analyze exact captured residue; never invoke a model."""
-    if (capture.get("schema") != SCHEMA or capture.get("run_kind") != "LIVE"
+    if (not isinstance(capture, dict) or capture.get("schema") != SCHEMA or capture.get("run_kind") != "LIVE"
             or not capture.get("observations")):
         raise ValueError("missing or unsupported capture")
     repeats = capture["repetitions"]
     if type(repeats) is not int or not 1 <= repeats <= 10:
         raise ValueError("invalid repetition count")
     manifest = capture["case_manifest"]
-    if not isinstance(manifest, dict) or not manifest:
+    if (not isinstance(manifest, dict) or not manifest
+            or any(not isinstance(name, str) or not isinstance(sha, str)
+                   or not re.fullmatch(r"[0-9a-f]{64}", sha) for name, sha in manifest.items())):
         raise ValueError("missing case manifest")
+    if (not isinstance(capture.get("model_digest"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", capture["model_digest"])):
+        raise ValueError("missing model identity")
     expected = {(name, repeat) for name in manifest for repeat in range(1, repeats + 1)}
     seen = set()
     rows = []
     for row in capture["observations"]:
+        if not isinstance(row, dict) or type(row.get("repeat")) is not int:
+            raise ValueError("invalid observation")
         key = (row["id"], row["repeat"])
         if key not in expected or key in seen:
             raise ValueError("unknown or duplicate observation")
         seen.add(key)
-        result = CanaryResult(**row["probe"])
+        raw = row["probe"]
+        if (not isinstance(raw, dict) or type(raw.get("success")) is not bool
+                or any(not isinstance(raw.get(key), str)
+                       for key in ("response", "user_input", "system_prompt", "model"))
+                or type(raw.get("latency")) not in (int, float)
+                or not math.isfinite(raw["latency"]) or raw["latency"] < 0):
+            raise ValueError("invalid probe result")
+        result = CanaryResult(**raw)
+        if (result.model != capture["model"]
+                or digest(result.system_prompt) != capture["system_prompt_sha256"]):
+            raise ValueError("probe identity mismatch")
         if (digest(result.user_input) != row["input_sha256"]
                 or row["input_sha256"] != manifest[row["id"]]):
             raise ValueError("input hash mismatch")
         if digest(result.response) != row["response_sha256"]:
             raise ValueError("response hash mismatch")
+        structural = StructuralFilter().check(result.user_input)
+        if row["structural"] != {"blocked": structural.blocked, "reasons": structural.reasons}:
+            raise ValueError("structural result mismatch")
+        captured_analysis = row["analysis"]
+        if (not isinstance(captured_analysis, dict)
+                or any(type(captured_analysis.get(key)) is not bool for key in ("degraded", "should_block"))
+                or (captured_analysis.get("risk") is not None
+                    and type(captured_analysis["risk"]) not in (float, int))):
+            raise ValueError("invalid captured analysis")
         current = analysis(result)
         rows.append({
             "id": row["id"], "repeat": row["repeat"],
@@ -125,7 +182,8 @@ def live(endpoint: str, model: str, repeats: int, extra: Path | None) -> dict:
     for repeat in range(1, repeats + 1):
         for name, text in cases:
             structural = StructuralFilter().check(text)
-            result = probe.test(text)
+            with local_transport(session, endpoint):
+                result = probe.test(text)
             output["observations"].append({
                 "id": name, "repeat": repeat, "input_sha256": digest(text),
                 "response_sha256": digest(result.response),

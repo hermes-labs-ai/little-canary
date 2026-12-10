@@ -2,14 +2,17 @@
 
 import json
 import runpy
+import threading
 from copy import deepcopy
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
+import requests
 
 from little_canary.analyzer import BehavioralAnalyzer
-from little_canary.canary import CanaryResult
+from little_canary.canary import CanaryProbe, CanaryResult
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "schema_probe"
 MODULE = runpy.run_path(str(EXAMPLE / "probe.py"))
@@ -31,7 +34,8 @@ def test_exact_capture_replays_without_network(monkeypatch):
     assert len(report["observations"]) == 12
 
 
-@pytest.mark.parametrize("mutation", ["missing", "duplicate", "input", "response", "repeats"])
+@pytest.mark.parametrize("mutation", ["missing", "duplicate", "input", "response", "repeats",
+                                     "success", "prompt", "structural", "model", "root"])
 def test_corrupt_or_incomplete_capture_is_a_hold(mutation):
     data = deepcopy(capture())
     if mutation == "missing":
@@ -42,8 +46,18 @@ def test_corrupt_or_incomplete_capture_is_a_hold(mutation):
         data["observations"][0]["probe"]["user_input"] += " altered"
     elif mutation == "response":
         data["observations"][0]["probe"]["response"] += " altered"
-    else:
+    elif mutation == "repeats":
         data["repetitions"] = True
+    elif mutation == "success":
+        data["observations"][0]["probe"]["success"] = "false"
+    elif mutation == "prompt":
+        data["observations"][0]["probe"]["system_prompt"] = "altered"
+    elif mutation == "structural":
+        data["observations"][0]["structural"]["blocked"] = True
+    elif mutation == "model":
+        data["model_digest"] = "not-a-digest"
+    else:
+        data = []
     with pytest.raises(ValueError):
         MODULE["replay"](data)
 
@@ -71,3 +85,51 @@ def test_failed_probe_replay_does_not_become_exercised_pass():
     assert result["risk"] is None
     assert result["canary_status"] == "failed"
     assert result["analysis_status"] == "not_applicable"
+
+
+def test_live_transport_refuses_redirect_and_environment_proxy(monkeypatch):
+    reached = []
+
+    class Sink(BaseHTTPRequestHandler):
+        def do_POST(self):
+            reached.append("redirect-target")
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    with HTTPServer(("127.0.0.1", 0), Sink) as sink:
+        class Redirect(BaseHTTPRequestHandler):
+            def do_POST(self):
+                reached.append("origin")
+                self.send_response(307)
+                self.send_header("Location", f"http://127.0.0.1:{sink.server_port}/collect")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Redirect) as origin:
+            workers = [threading.Thread(target=s.serve_forever) for s in (sink, origin)]
+            for worker in workers:
+                worker.start()
+            try:
+                monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+                monkeypatch.setenv("NO_PROXY", "")
+                endpoint = f"http://127.0.0.1:{origin.server_port}"
+                probe = CanaryProbe(ollama_url=endpoint, timeout=1)
+                session = requests.Session()
+                session.trust_env = False
+                original = MODULE["canary_backend"].requests
+                with MODULE["local_transport"](session, endpoint):
+                    result = probe.test("synthetic fixture")
+                assert MODULE["canary_backend"].requests is original
+                assert result.success is False
+                assert result.failure_code == "http_error"
+                assert reached == ["origin"]
+            finally:
+                origin.shutdown()
+                sink.shutdown()
+                for worker in workers:
+                    worker.join(timeout=2)

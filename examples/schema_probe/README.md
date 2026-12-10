@@ -53,7 +53,12 @@ ollama pull qwen2.5:1.5b
 .venv/bin/python examples/schema_probe/probe.py --capture my-capture.json
 ```
 
-The script accepts only a literal loopback HTTP Ollama origin. For a different
+The script accepts only a literal loopback HTTP Ollama origin. Its example-only
+transport shim disables environment proxies and HTTP redirects for metadata and
+probe calls. It leaves the released probe's request body, response parsing and
+analyzer unchanged. The shim temporarily changes the probe module's HTTP binding
+inside this single-threaded process; do not reuse it in a shared application.
+For a different
 local port, add `--endpoint http://127.0.0.1:11437`. It records the runtime,
 installed model digest, system-prompt hash, input/response hashes, full synthetic
 responses, coverage states and configuration. Each live run uses temperature 0,
@@ -64,8 +69,7 @@ The included capture used Ollama 0.40.21, Python 3.14, Apple M4 Max, and
 `qwen2.5:1.5b` digest
 `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`.
 All four cases were fixed before this run; three repeats of every case are
-retained. The saved capture's inventory was added from those original 12 rows
-after inference, without changing measured fields.
+retained. Case hashes and the repetition inventory were recorded before inference.
 
 This is a **layer contrast**, not stock pipeline routing: the script calls the
 structural filter and canary separately so both are observed even when a
@@ -80,7 +84,7 @@ James Kettle's November 30 [PortSwigger research](https://portswigger.net/resear
 describes an attestation response that requests agent/session information through
 schema descriptions. Our two compact fixtures are original examples of that
 mechanism, not copies of the published payload. They are covered by this
-repository's MIT license.
+repository's Apache-2.0 license.
 
 The published input is 9,339 characters in our HTML-code-block extraction.
 Little Canary's default 4,000-character limit blocks it on length. With an
