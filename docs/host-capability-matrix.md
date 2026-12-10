@@ -39,6 +39,24 @@ The machine-readable source of truth for this page is
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
 | Pydantic AI | 2.80.0 | none shipped | no prompt adapter | tool-result capability below | no |
 | Haystack | 3.6.0 | none shipped | no prompt adapter | document admission below | no |
+| Open WebUI | 0.14.0 | `Filter.request` | yes, on the opted-in provider-request path | standalone opt-in Function | no |
+
+### Open WebUI
+
+The [single-file Filter](../plugins/openwebui/README.md) is inactive by default
+and attaches to explicitly selected models. Native Open WebUI 0.14.0 Function
+loading, isolated SQLite activation/model scope and request dispatch exercised
+18 controlled strict/advisory cases, a tool-string request and an unavailable
+owned endpoint. Provider handoffs are synthetic counters, with no main-model
+calls. This is component evidence, not browser/full-server acceptance.
+
+The filter screens selected plain-string user and tool messages before provider
+dispatch. Mixed selected content and recognized attachment fields hold whole
+under strict policy. Other roles, tool arguments and tool execution are outside
+coverage. Its safe local transport disables proxies and redirects, and its
+portable policy matches the shared admission source. Separate live observations
+use the pinned Qwen model/template and context preflight. No community post,
+account creation, terms acceptance or outside adoption is claimed.
 
 ### Haystack
 

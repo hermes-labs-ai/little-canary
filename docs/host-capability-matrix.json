@@ -337,6 +337,40 @@
         "Native strict behavioral admission requires an explicit context window and verified trained capacity. Structural-only or unavailable checks never earn behavioral pass.",
         "New optional adapter targets0.6.0 source; absent from released0.5.1 wheel. Python3.11+ and haystack-ai3.6.0 were observed."
       ]
+    },
+    {
+      "id": "open-webui",
+      "name": "Open WebUI",
+      "observed_version": "0.14.0",
+      "shipped_artifact": "plugins/openwebui/little_canary_filter.py",
+      "doc_anchor": "### Open WebUI",
+      "inbound": {
+        "shipped": true,
+        "event": "Filter.request",
+        "interception_point": "Selected plain-string user/tool messages before a provider request on the opted-in model path.",
+        "deny_channel": true,
+        "deny_wire": "ValueError raised from Filter.request",
+        "runtime_certified": true,
+        "runtime_evidence": "Open WebUI0.14.0 native Function loader, isolated SQLite activation/model scoping and request dispatcher exercised18 controlled strict/advisory matrix rows, tool-string dispatch and a genuinely unavailable owned loopback endpoint. Provider handoffs were synthetic counters, not main-model calls. Separate local Qwen Canary observations are bound to the final portable policy and approved model/template."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": false,
+        "host_event": null,
+        "shipped": false
+      },
+      "tool_result": {
+        "shipped": true,
+        "event": "Filter.request on later tool-loop provider request",
+        "can_withhold_text": true,
+        "runtime_certified": true,
+        "runtime_evidence": "Native dispatcher exercised a plain-string tool-message request. The originating tool had already run; this is provider-input withholding, not tool execution veto."
+      },
+      "caveats": [
+        "Admin-only optional Function, inactive by default and explicitly attached to selected models; no global activation. Native component proof does not certify browser/full-server or every provider connection path.",
+        "Only selected plain-string user and tool messages are screened. Unsupported/mixed selected content and recognized attachment fields hold whole under strict policy; other roles, tool arguments, final output and tool execution are outside coverage.",
+        "Literal loopback Ollama only; proxy inheritance and redirects disabled. No service start, model pull or remote endpoint valve. Strict native admission pins the approved Qwen digest/template with explicit context preflight.",
+        "Single-file source includes equivalent generated admission policy for released Little Canary0.5.1; it is not included in that wheel. No community post, account creation, terms acceptance or external adoption is claimed."
+      ]
     }
   ]
 }
