@@ -98,20 +98,27 @@ def _owned_pipeline(source: SecurityPipeline) -> SecurityPipeline:
     return owned
 
 
+def _has_instance_method_shadow(component: Any) -> bool:
+    """Reject configured method shadows, without authenticating host Python."""
+    configured = vars(component)
+    return any(
+        name in configured and callable(getattr(type(component), name, None))
+        for cls in type(component).__mro__ for name in vars(cls)
+    )
+
+
 def _native_shape_issue(source: SecurityPipeline) -> str | None:
     if any(getattr(source, name) is not None for name in _CALLBACKS):
         return "Native strict admission does not support pipeline callbacks."
     if source._audit_logger is not None:
         return "Native strict admission does not support pipeline-owned audit side effects."
-    if any(name in vars(source) for name in ("check", "_run_check", "_fire_callbacks")):
+    if _has_instance_method_shadow(source):
         return "Native strict admission requires the canonical pipeline entry point."
-    if type(source.canary_probe) is not CanaryProbe or any(
-        name in vars(source.canary_probe) for name in ("test", "context_length", "context_metadata")
-    ):
+    if type(source.canary_probe) is not CanaryProbe or _has_instance_method_shadow(source.canary_probe):
         return "Native strict admission requires the standard probe configuration."
-    if type(source.structural_filter) is not StructuralFilter or "check" in vars(source.structural_filter):
+    if type(source.structural_filter) is not StructuralFilter or _has_instance_method_shadow(source.structural_filter):
         return "Native strict admission requires the standard structural filter configuration."
-    if type(source.analyzer) is not BehavioralAnalyzer or "analyze" in vars(source.analyzer):
+    if type(source.analyzer) is not BehavioralAnalyzer or _has_instance_method_shadow(source.analyzer):
         return "Native strict admission requires the standard regex analyzer configuration."
     return None
 
@@ -250,7 +257,8 @@ def _structural_hold(pipeline: SecurityPipeline, text: str, reason: str, *, degr
     except Exception:
         return AdmissionDecision(
             "degraded", "Structural inspection failed before behavioral inspection.", degraded=True,
-            checker_status="error", checker_provenance="native_owned", trust_assumptions=_NATIVE_TRUST,
+            checker_status="error", checker_provenance="native_owned", structural_status="unknown",
+            context_preflight_passed=preflight, backend_observation=observation, trust_assumptions=_NATIVE_TRUST,
         )
     return AdmissionDecision(
         "block" if blocked else ("degraded" if degraded else "unexercised"), reason,
