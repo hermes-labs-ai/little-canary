@@ -79,7 +79,7 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
             check = checker if callable(checker) else None
         if check is None:
             return _failure("Checker is not callable.")
-        pipeline = checker if isinstance(checker, SecurityPipeline) else getattr(checker, "__self__", None)
+        pipeline: Any = checker if isinstance(checker, SecurityPipeline) else getattr(checker, "__self__", None)
         if isinstance(pipeline, SecurityPipeline) and type(pipeline) is not SecurityPipeline:
             return AdmissionDecision("unexercised", "Native strict admission does not support pipeline subclasses.", context_verified=False)
         native = type(pipeline) is SecurityPipeline
@@ -97,12 +97,7 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
             if pipeline.enable_canary:
                 issue = _native_context_issue(pipeline, text)
                 if issue:
-                    failed = "unavailable" in issue
-                    return AdmissionDecision(
-                        "degraded" if failed else "unexercised", issue,
-                        degraded=failed, canary_status="failed" if failed else "disabled",
-                        context_verified=False,
-                    )
+                    return _native_context_hold(pipeline, text, issue)
         verdict = check(text)
     except Exception:
         return _failure("Checker raised; inspection did not complete.")
@@ -132,6 +127,25 @@ def _native_snapshot(pipeline: SecurityPipeline) -> tuple[Any, ...]:
         tuple(getattr(pipeline, name) for name in (
             "_on_block", "_on_flag", "_on_pass", "_on_degraded", "_on_unexercised"
         )),
+    )
+
+
+def _native_context_hold(pipeline: SecurityPipeline, text: str, issue: str) -> AdmissionDecision:
+    """Preserve structural detection without running an unverified canary."""
+    structural = SecurityPipeline(
+        enable_canary=False, enable_structural_filter=pipeline.enable_structural_filter,
+        mode=pipeline.mode, max_input_length=pipeline.structural_filter.max_input_length,
+        block_threshold=pipeline.block_threshold,
+    ).check(text)
+    failed = "unavailable" in issue
+    flagged = structural.advisory is not None and structural.advisory.flagged
+    blocked = structural.safe is False
+    return AdmissionDecision(
+        "block" if blocked else ("degraded" if failed else "unexercised"),
+        issue + (" Structural screening also refused routing." if blocked else ""),
+        safe=False if blocked else (True if flagged else None),
+        degraded=failed, canary_status="failed" if failed else "disabled",
+        advisory_flagged=flagged, context_verified=False,
     )
 
 

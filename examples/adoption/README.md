@@ -45,6 +45,9 @@ Unknown templates/models, native subclasses, callbacks, method overrides,
 native providers and judge contexts hold. Configuration is captured before
 inference and compared afterward. Core `check()` makes no new metadata calls;
 the optional admission preflight reads `/api/show` and `/api/tags`.
+If that preflight holds, an owned structural-only check preserves an established
+block or advisory flag without invoking the unverified canary. Risk remains unset
+and behavioral coverage stays incomplete; a clean structural check never admits.
 `context_verified` records this bounded check; injected custom checkers are trusted
 to implement their own coverage contract and report `null` for this field.
 Backend declarations do not authenticate content or prove that the backend
