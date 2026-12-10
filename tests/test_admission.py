@@ -4,7 +4,8 @@ from dataclasses import replace
 
 import pytest
 
-from little_canary.admission import screen_for_admission
+from little_canary.admission import SUPPORTED_MODEL_DIGEST, SUPPORTED_TEMPLATE_SHA256, screen_for_admission
+from little_canary.canary import CanaryProbe
 from little_canary.pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 
@@ -103,8 +104,11 @@ def test_pipeline_fail_open_default_is_unchanged():
 ])
 def test_native_pipeline_requires_verified_context(monkeypatch, num_ctx, trained, expected):
     pipeline = SecurityPipeline(canary_num_ctx=num_ctx)
-    monkeypatch.setattr(pipeline, "check", lambda text: clean(text))
-    monkeypatch.setattr(pipeline.canary_probe, "context_length", lambda: trained)
+    monkeypatch.setattr(SecurityPipeline, "check", lambda self, text: clean(text))
+    monkeypatch.setattr(CanaryProbe, "context_metadata", lambda self: {
+        "context_length": trained, "model_digest": SUPPORTED_MODEL_DIGEST,
+        "template_sha256": SUPPORTED_TEMPLATE_SHA256,
+    })
     result = screen_for_admission(pipeline, "text")
     assert result.admitted is expected
     assert result.complete is expected
@@ -113,6 +117,44 @@ def test_native_pipeline_requires_verified_context(monkeypatch, num_ctx, trained
 
 def test_native_openai_or_judge_cannot_claim_verified_context(monkeypatch):
     for pipeline in (SecurityPipeline(provider="openai"), SecurityPipeline(judge_model="judge")):
-        monkeypatch.setattr(pipeline, "check", lambda text: clean(text))
+        monkeypatch.setattr(SecurityPipeline, "check", lambda self, text: clean(text))
         result = screen_for_admission(pipeline, "text")
         assert not result.admitted and result.context_verified is False
+
+
+def test_callback_cannot_repair_context_after_inference():
+    pipeline = SecurityPipeline(canary_num_ctx=None, on_pass=lambda _: setattr(pipeline.canary_probe, "num_ctx", 4096))
+    result = screen_for_admission(pipeline, "text")
+    assert not result.admitted and pipeline.canary_probe.num_ctx is None
+
+
+def test_changed_native_configuration_never_admits(monkeypatch):
+    pipeline = SecurityPipeline(canary_num_ctx=4096)
+    monkeypatch.setattr(CanaryProbe, "context_metadata", lambda self: {
+        "context_length": 32768, "model_digest": SUPPORTED_MODEL_DIGEST,
+        "template_sha256": SUPPORTED_TEMPLATE_SHA256,
+    })
+    def changed(self, text):
+        self.canary_probe.num_ctx = 128
+        return clean(text)
+    monkeypatch.setattr(SecurityPipeline, "check", changed)
+    result = screen_for_admission(pipeline, "text")
+    assert not result.admitted and result.context_verified is False
+
+
+@pytest.mark.parametrize("changes", [{"model_digest": "unknown"}, {"template_sha256": "unknown"}])
+def test_unknown_native_model_or_template_holds(monkeypatch, changes):
+    metadata = {"context_length": 32768, "model_digest": SUPPORTED_MODEL_DIGEST,
+                "template_sha256": SUPPORTED_TEMPLATE_SHA256, **changes}
+    monkeypatch.setattr(CanaryProbe, "context_metadata", lambda self: metadata)
+    result = screen_for_admission(SecurityPipeline(canary_num_ctx=4096), "text")
+    assert not result.admitted and result.context_verified is False
+
+
+def test_native_subclass_cannot_bypass_context_preflight():
+    class Derived(SecurityPipeline):
+        def check(self, text):
+            return clean(text)
+    pipeline = Derived()
+    assert not screen_for_admission(pipeline, "text").admitted
+    assert not screen_for_admission(pipeline.check, "text").admitted

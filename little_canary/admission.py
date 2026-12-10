@@ -11,7 +11,11 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any
 
+from .analyzer import BehavioralAnalyzer
 from .pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
+
+SUPPORTED_MODEL_DIGEST = "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"
+SUPPORTED_TEMPLATE_SHA256 = "eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175"
 
 
 @dataclass(frozen=True)
@@ -75,23 +79,60 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
             check = checker if callable(checker) else None
         if check is None:
             return _failure("Checker is not callable.")
+        pipeline = checker if isinstance(checker, SecurityPipeline) else getattr(checker, "__self__", None)
+        if isinstance(pipeline, SecurityPipeline) and type(pipeline) is not SecurityPipeline:
+            return AdmissionDecision("unexercised", "Native strict admission does not support pipeline subclasses.")
+        native = type(pipeline) is SecurityPipeline
+        snapshot = None
+        if native:
+            snapshot = _native_snapshot(pipeline)
+            if any(value is not None for value in snapshot[-1]):
+                return AdmissionDecision("unexercised", "Native strict admission does not support callbacks.")
+            if any(name in pipeline.__dict__ for name in ("check", "_run_check", "_fire_callbacks")):
+                return AdmissionDecision("unexercised", "Native strict admission does not support method overrides.")
+            if any(name in pipeline.canary_probe.__dict__ for name in ("test", "context_length", "context_metadata")):
+                return AdmissionDecision("unexercised", "Native strict admission does not support probe method overrides.")
+            if type(pipeline.analyzer) is not BehavioralAnalyzer or "analyze" in pipeline.analyzer.__dict__:
+                return AdmissionDecision("unexercised", "Native strict admission requires the unmodified regex analyzer.")
+            if pipeline.enable_canary:
+                issue = _native_context_issue(pipeline, text)
+                if issue:
+                    failed = "unavailable" in issue
+                    return AdmissionDecision(
+                        "degraded" if failed else "unexercised", issue,
+                        degraded=failed, canary_status="failed" if failed else "disabled",
+                        context_verified=False,
+                    )
         verdict = check(text)
     except Exception:
         return _failure("Checker raised; inspection did not complete.")
     try:
         decision = _classify_verdict(verdict, text)
-        pipeline = checker if type(checker) is SecurityPipeline else getattr(checker, "__self__", None)
-        if type(pipeline) is SecurityPipeline and decision.complete:
-            issue = _native_context_issue(pipeline, text)
-            if issue:
+        if native and decision.complete:
+            if snapshot != _native_snapshot(pipeline):
                 return replace(
-                    decision, state="block" if decision.state == "block" else "unexercised",
-                    reason=issue, complete=False, context_verified=False,
+                    decision, state="block" if decision.state == "block" else "degraded",
+                    reason="Native configuration changed during inspection.", complete=False, context_verified=False,
+                    risk_score=None, degraded=True, canary_status="failed", analysis_status="failed",
                 )
             return replace(decision, context_verified=True)
         return decision
     except Exception:
         return _failure("Checker returned malformed verdict fields.")
+
+
+def _native_snapshot(pipeline: SecurityPipeline) -> tuple[Any, ...]:
+    probe = pipeline.canary_probe
+    return (
+        pipeline.provider, pipeline.use_judge, pipeline.enable_canary,
+        id(probe), id(pipeline.analyzer), probe.model, probe.system_prompt,
+        probe.max_tokens, getattr(probe, "num_ctx", None),
+        getattr(probe, "ollama_url", None), getattr(probe, "port", None),
+        getattr(probe, "temperature", 0.0), getattr(probe, "seed", 42),
+        tuple(getattr(pipeline, name) for name in (
+            "_on_block", "_on_flag", "_on_pass", "_on_degraded", "_on_unexercised"
+        )),
+    )
 
 
 def _native_context_issue(pipeline: SecurityPipeline, text: str) -> str | None:
@@ -103,7 +144,7 @@ def _native_context_issue(pipeline: SecurityPipeline, text: str) -> str | None:
     """
     if pipeline.provider != "ollama" or pipeline.use_judge:
         return "Native context verification supports Ollama with regex analysis only."
-    probe = pipeline.canary_probe
+    probe: Any = pipeline.canary_probe
     if (
         type(probe.system_prompt) is not str
         or type(probe.max_tokens) is not int or probe.max_tokens < 1
@@ -113,7 +154,14 @@ def _native_context_issue(pipeline: SecurityPipeline, text: str) -> str | None:
     required = 4 * len(text) + 4 * len(probe.system_prompt) + probe.max_tokens + 64
     if probe.num_ctx < required:
         return "Configured native canary context cannot cover the conservative input budget."
-    trained = probe.context_length()
+    metadata = probe.context_metadata()
+    if not isinstance(metadata, dict):
+        return "Native canary context metadata is unavailable."
+    if (probe.model != "qwen2.5:1.5b"
+            or metadata.get("model_digest") != SUPPORTED_MODEL_DIGEST
+            or metadata.get("template_sha256") != SUPPORTED_TEMPLATE_SHA256):
+        return "Native strict admission supports only the pinned Qwen2.5 model and template."
+    trained = metadata.get("context_length")
     if type(trained) is not int or trained < required:
         return "Native canary trained context is unavailable or too small for the input budget."
     return None
