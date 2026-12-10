@@ -38,6 +38,23 @@ The machine-readable source of truth for this page is
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
 | Pydantic AI | 2.80.0 | none shipped | no prompt adapter | tool-result capability below | no |
+| Haystack | 3.6.0 | none shipped | no prompt adapter | document admission below | no |
+
+### Haystack
+
+The [text Document component](haystack/README.md) runs immediately before an
+in-memory `DocumentWriter`. Actual Haystack 3.6.0 pipeline tests count indexed
+and held original Documents. The native metadata-routing baseline and the
+screened route remain separate observations. Controlled checker verdicts prove
+routing; live local-model observations are recorded separately.
+
+Only nonempty `Document.content` without a blob is covered. Metadata,
+embeddings and other pipeline branches are excluded. The strict `documents`
+output alone belongs on the index path; advisory mode forwards all documents
+with visible reports. Declarative local options round-trip through native
+pipeline serialization with an explicit trusted-module allowance; injected
+checkers remain runtime-only. The new optional adapter is absent from the
+0.5.1 wheel and targets the 0.6.0 source tree.
 
 ### Pydantic AI
 

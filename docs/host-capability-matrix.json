@@ -303,6 +303,40 @@
         "No coverage is claimed for prompts, history, native provider tools, output tools, tool arguments, streamed parts or final outputs. Later capability replacement or bypass requires separate qualification.",
         "The new package adapter is in the0.6.0 source tree and absent from the released0.5.1 wheel."
       ]
+    },
+    {
+      "id": "haystack",
+      "name": "Haystack",
+      "observed_version": "3.6.0",
+      "shipped_artifact": "little_canary/haystack.py",
+      "doc_anchor": "### Haystack",
+      "inbound": {
+        "shipped": false,
+        "event": null,
+        "interception_point": "No inbound prompt adapter shipped by this component.",
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": false,
+        "runtime_evidence": "This component covers text Document admission before an index writer, not prompt interception."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": false,
+        "host_event": null,
+        "shipped": false
+      },
+      "document_admission": {
+        "shipped": true,
+        "event": "DocumentCanary.run -> DocumentWriter",
+        "can_withhold_text": true,
+        "runtime_certified": true,
+        "runtime_evidence": "Haystack3.6.0 native Pipeline and in-memory DocumentWriter tests count indexed and held original Documents with controlled checker results. A native MetadataRouter baseline indexes all supplied-metadata matches. YAML serialization round-trips declarative local options with explicit allowed_modules; injected checkers remain runtime-only. Live local Canary results are recorded separately."
+      },
+      "caveats": [
+        "Only nonempty Document.content with no blob is screened. Metadata, embeddings, retrieval results after indexing, generator messages and other branches are outside this boundary.",
+        "Connect only the documents output to DocumentWriter. Reconnecting held output bypasses the strict policy. Advisory mode forwards all Documents with reports.",
+        "Native strict behavioral admission requires an explicit context window and verified trained capacity. Structural-only or unavailable checks never earn behavioral pass.",
+        "New optional adapter targets0.6.0 source; absent from released0.5.1 wheel. Python3.11+ and haystack-ai3.6.0 were observed."
+      ]
     }
   ]
 }

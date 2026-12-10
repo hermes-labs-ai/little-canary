@@ -1,0 +1,42 @@
+{
+  "schema": "little-canary-haystack-catalog-qualification/v1",
+  "checked_on": "2026-12-10",
+  "status": "hold",
+  "submitted": false,
+  "integration_type": "Custom Component",
+  "observed_host_version": "haystack-ai 3.6.0",
+  "python_requirement": ">=3.11",
+  "little_canary_released_api": "v0.5.1",
+  "released_adapter_available": false,
+  "package_installable_in_local_source_environment": true,
+  "runnable_synthetic_pipeline": "examples/haystack_example.py",
+  "outside_use_claimed": false,
+  "behavioral_increment_over_native_routing_verified": false,
+  "live_backend_observation": "Existing loopback Ollama endpoint unavailable; canary failed, risk unset, strict held documents.",
+  "blockers": [
+    "No released installation containing the Haystack adapter; published Little Canary 0.5.1 lacks it.",
+    "No maintainer-approved proposal for this integration has been established; no catalog PR is eligible before approval.",
+    "Actual local behavioral sensor value is unverified while the existing backend is unavailable."
+  ],
+  "contribution_rules": {
+    "readme": "https://github.com/deepset-ai/haystack-integrations/blob/main/README.md",
+    "readme_blob": "6fdbf9c0a3a38a1991a92d50dda890973e6404c9",
+    "proposal_template": "https://github.com/deepset-ai/haystack-integrations/blob/main/.github/ISSUE_TEMPLATE/new-integration.yml",
+    "proposal_template_blob": "8b0c5d1aef6181bbb3d218e3991ee10fe04c2e61",
+    "card_template": "https://github.com/deepset-ai/haystack-integrations/blob/main/draft-integration.md",
+    "card_template_blob": "6d77ce6968c0032a30ff3c24fce530ccee4b504b",
+    "required_sequence": "Propose issue; maintainer applies approved label; then integration page PR links issue.",
+    "ready_stage": "Published package and proof of use; local synthetic tests are labeled local evidence.",
+    "discussion_stage": "Available to discuss need before a released integration; no proposal submitted in this task.",
+    "reference_pr": "https://github.com/deepset-ai/haystack-integrations/pull/576",
+    "reference_pr_status": "merged",
+    "prior_process_correction": "https://github.com/deepset-ai/haystack-integrations/pull/607#issuecomment-7164155481"
+  },
+  "official_api_sources": [
+    "https://docs.haystack.deepset.ai/docs/integrations",
+    "https://docs.haystack.deepset.ai/docs/custom-components",
+    "https://docs.haystack.deepset.ai/docs/documentwriter",
+    "https://docs.haystack.deepset.ai/docs/conditionalrouter",
+    "https://haystack.deepset.ai/integrations"
+  ]
+}
