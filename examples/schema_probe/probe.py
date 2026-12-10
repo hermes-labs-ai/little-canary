@@ -365,7 +365,7 @@ def live(endpoint: str, model: str, repeats: int, extra: Path | None) -> dict:
         try:
             identity["after"] = installed_digest(session, endpoint, model)
             identity["stable"] = identity["after"] == before
-        except (requests.RequestException, ValueError, TypeError, KeyError) as exc:
+        except (requests.RequestException, ValueError, TypeError, KeyError, RecursionError, OverflowError) as exc:
             identity["error_type"] = type(exc).__name__
         output["model_identity_check"] = identity
         output["coverage_hold"] = (not identity["stable"]

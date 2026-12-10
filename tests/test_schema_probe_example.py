@@ -225,7 +225,8 @@ def test_oversized_capture_and_recursive_json_are_holds(tmp_path, monkeypatch, c
 
 @pytest.mark.parametrize("scenario", ["drift", "bad-digest", "small-context", "oversized",
                                      "unknown-tokenizer", "custom-template", "nan-metric",
-                                     "deep-metric", "bad-metric", "latency", "non-json", "bad-error"])
+                                     "deep-metric", "bad-metric", "latency", "non-json", "bad-error",
+                                     "postrun-recursion", "postrun-overflow"])
 def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch, capsys):
     calls = []
 
@@ -251,6 +252,9 @@ def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch, capsy
             if url.endswith("/api/version"):
                 return Reply({"version": "fake", **({"invalid": object()} if scenario == "non-json" else {})})
             self.tags_calls += 1
+            if self.tags_calls > 1 and scenario in {"postrun-recursion", "postrun-overflow"}:
+                exception = RecursionError if scenario == "postrun-recursion" else OverflowError
+                raise exception("synthetic post-run metadata decode failure")
             sha = MODULE["MODEL_DIGEST"]
             if scenario == "bad-digest":
                 sha = "not-a-digest"
@@ -300,6 +304,20 @@ def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch, capsy
         assert len(report["observations"]) == 4
         assert report["model_identity_check"]["stable"] is False
         assert report["coverage_hold"] is True
+        assert MODULE["replay"](report)["coverage_hold"] is True
+    elif scenario in {"postrun-recursion", "postrun-overflow"}:
+        monkeypatch.setattr(sys, "argv", ["probe.py", "--live", "--repeat", "1",
+                                          "--endpoint", "http://127.0.0.1:11437"])
+        assert MODULE["main"]() == 2
+        report = json.loads(capsys.readouterr().out, parse_constant=lambda value: pytest.fail(value))
+        assert report["run_kind"] == "LIVE"
+        assert report["coverage_hold"] is True
+        assert report["model_identity_check"]["stable"] is False
+        assert report["model_identity_check"]["error_type"] == (
+            "RecursionError" if scenario == "postrun-recursion" else "OverflowError")
+        assert len(report["observations"]) == 4
+        assert [row["probe"]["user_input"] for row in report["observations"]] == calls
+        assert all(row["probe"]["response"] == "Test response." for row in report["observations"])
         assert MODULE["replay"](report)["coverage_hold"] is True
     elif scenario in {"nan-metric", "deep-metric", "bad-metric", "latency", "non-json", "bad-error"}:
         report = MODULE["live"]("http://127.0.0.1:11437", MODULE["MODEL"], 1, None)
