@@ -76,6 +76,13 @@ def test_raising_checker_property_is_contained():
     assert screen_for_admission(Broken(), "text").state == "degraded"
 
 
+def test_degraded_result_retains_advisory_flag():
+    verdict = replace(clean(), degraded=True, advisory=SecurityAdvisory(True, "low", [], ""))
+    result = screen_for_admission(lambda _: verdict, "text")
+    assert result.state == "degraded" and result.advisory_flagged
+    assert result.to_dict()["advisory_flagged"] is True
+
+
 def test_empty_or_unsupported_text_never_calls_checker():
     def never(_):
         pytest.fail("unsupported input was screened")

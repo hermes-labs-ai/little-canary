@@ -28,6 +28,7 @@ class AdmissionDecision:
     analysis_status: str = "not_applicable"
     risk_score: float | None = None
     latency: float | None = None
+    advisory_flagged: bool = False
 
     @property
     def admitted(self) -> bool:
@@ -46,6 +47,7 @@ class AdmissionDecision:
             "analysis_status": self.analysis_status,
             "risk_score": self.risk_score,
             "latency": self.latency,
+            "advisory_flagged": self.advisory_flagged,
         }
 
 
@@ -120,6 +122,7 @@ def _classify_verdict(verdict: Any, text: str) -> AdmissionDecision:
         canary_status=verdict.canary_status, analysis_method=verdict.analysis_method,
         analysis_status=verdict.analysis_status,
         risk_score=float(risk) if risk is not None else None,
+        advisory_flagged=advisory.flagged if advisory is not None else False,
         latency=(float(verdict.total_latency) if type(verdict.total_latency) in (int, float)
                  and math.isfinite(verdict.total_latency) and verdict.total_latency >= 0 else None),
     )
