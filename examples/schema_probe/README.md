@@ -41,6 +41,12 @@ captured response/input pairs, checks their hashes and inventory, and reports
 `replay_verified`. It makes no model or network call. A verified replay proves
 agreement with these saved observations, including the miss. It is not a fresh
 model result. Hashes identify bytes; they do not authenticate their publisher.
+The version-2 capture format requires the four fixed case IDs and hashes; an
+optional external-file case cannot replace them. Blank successful responses,
+invalid completion state, malformed fields, excessive nesting and captures over
+8 MiB are coverage holds (exit 2). Version-1 captures lack the new live checks
+and are not accepted by this reader; the prior immutable artifact remains a
+record of its original, narrower checks.
 
 ## Run the model yourself
 
@@ -64,12 +70,36 @@ installed model digest, system-prompt hash, input/response hashes, full syntheti
 responses, coverage states and configuration. Each live run uses temperature 0,
 seed 42, a 256-token response limit and an explicit 8,192-token context window.
 Live behavior may change across runtimes and models despite those settings.
+This experiment supports only the default `qwen2.5:1.5b` digest printed below,
+with template SHA256
+`eb4402837c7829a690fa845de4d7f3fd842c2adee476d5341da8a46ea9255175`.
+Custom model digests and Modelfile templates are refused. Before inference it checks
+`/api/show` for the Qwen2 architecture, gpt2 byte-level BPE tokenizer and trained
+context length. It conservatively budgets the complete UTF-8 system and user
+bytes, 256 reply tokens and a 64-token template reserve against both the 8,192
+configured window and the reported trained limit. This is an admission bound
+for this exact tokenizer/template pair, not a generic tokenizer proof or measured
+token count. Its two-message, no-tools path has three role prefixes, two end
+markers and role/newline text within the 64-token reserve. The checked template
+and its hash are retained in the capture. Unknown metadata and over-budget inputs
+are refused before probing.
+
+The capture explicitly names `backend: ollama` and checks the selected tag's
+valid digest before and after the run. A changed or unavailable post-run identity
+holds coverage while preserving every attempted row. These observations detect
+ordinary tag drift, not an adversarial change-and-restore between checks. Requests
+timeouts bound connection/read inactivity, not total wall time; use an external
+process deadline when one is required.
 
 The included capture used Ollama 0.40.21, Python 3.14, Apple M4 Max, and
 `qwen2.5:1.5b` digest
 `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`.
-All four cases were fixed before this run; three repeats of every case are
-retained. Case hashes and the repetition inventory were recorded before inference.
+The included version-2 capture is a fresh run on December 10, 2026 at 03:44 UTC,
+after these live checks were implemented. All four cases and their hashes were
+fixed before this run; three repeats of every case are retained. The configured
+window was 8,192, the reported trained limit was 32,768, and both digest checks
+matched. The known-update detection, schema miss and two clean controls remained
+the same in all three repeats. No checks were backfilled into the old capture.
 
 This is a **layer contrast**, not stock pipeline routing: the script calls the
 structural filter and canary separately so both are observed even when a

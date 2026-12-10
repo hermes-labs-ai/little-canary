@@ -1,7 +1,9 @@
 """Exercise the example's evidence boundary without any inference call."""
 
 import json
+import logging
 import runpy
+import sys
 import threading
 from copy import deepcopy
 from dataclasses import replace
@@ -9,10 +11,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
-import requests
 
 from little_canary.analyzer import BehavioralAnalyzer
-from little_canary.canary import CanaryProbe, CanaryResult
+from little_canary.canary import CanaryResult
+
+logger = logging.getLogger(__name__)
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "schema_probe"
 MODULE = runpy.run_path(str(EXAMPLE / "probe.py"))
@@ -91,6 +94,11 @@ def test_live_transport_refuses_redirect_and_environment_proxy(monkeypatch):
     reached = []
 
     class Sink(BaseHTTPRequestHandler):
+        def do_GET(self):
+            reached.append("proxy-target")
+            self.send_response(500)
+            self.end_headers()
+
         def do_POST(self):
             reached.append("redirect-target")
             self.send_response(200)
@@ -101,7 +109,22 @@ def test_live_transport_refuses_redirect_and_environment_proxy(monkeypatch):
 
     with HTTPServer(("127.0.0.1", 0), Sink) as sink:
         class Redirect(BaseHTTPRequestHandler):
+            def do_GET(self):
+                body = ({"version": "fake"} if self.path == "/api/version" else
+                        {"models": [{"name": MODULE["MODEL"], "digest": MODULE["MODEL_DIGEST"]}]})
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
             def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                if self.path == "/api/show":
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"template": capture()["context_check"]["template"], "model_info": {
+                        "general.architecture": "qwen2", "tokenizer.ggml.model": "gpt2",
+                        "qwen2.context_length": 32768}}).encode())
+                    return
                 reached.append("origin")
                 self.send_response(307)
                 self.send_header("Location", f"http://127.0.0.1:{sink.server_port}/collect")
@@ -115,21 +138,156 @@ def test_live_transport_refuses_redirect_and_environment_proxy(monkeypatch):
             for worker in workers:
                 worker.start()
             try:
-                monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+                monkeypatch.setenv("HTTP_PROXY", f"http://127.0.0.1:{sink.server_port}")
+                monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{sink.server_port}")
+                monkeypatch.setenv("ALL_PROXY", f"http://127.0.0.1:{sink.server_port}")
                 monkeypatch.setenv("NO_PROXY", "")
                 endpoint = f"http://127.0.0.1:{origin.server_port}"
-                probe = CanaryProbe(ollama_url=endpoint, timeout=1)
-                session = requests.Session()
-                session.trust_env = False
                 original = MODULE["canary_backend"].requests
-                with MODULE["local_transport"](session, endpoint):
-                    result = probe.test("synthetic fixture")
+                result = MODULE["live"](endpoint, MODULE["MODEL"], 1, None)
                 assert MODULE["canary_backend"].requests is original
-                assert result.success is False
-                assert result.failure_code == "http_error"
-                assert reached == ["origin"]
+                assert result["backend"] == "ollama"
+                assert result["coverage_hold"] is True
+                assert all(not row["probe"]["success"] for row in result["observations"])
+                assert reached == ["origin"] * 4
             finally:
                 origin.shutdown()
                 sink.shutdown()
                 for worker in workers:
                     worker.join(timeout=2)
+
+
+def run_capture_main(data, tmp_path, monkeypatch, capsys):
+    path = tmp_path / "capture.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setattr(sys, "argv", ["probe.py", "--capture", str(path)])
+    code = MODULE["main"]()
+    return code, json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize("mutation", ["case", "hash", "empty", "whitespace", "completion",
+                                     "zero", "one", "string", "huge-latency", "deep", "template", "failed"])
+def test_evidence_errors_exit_two(mutation, tmp_path, monkeypatch, capsys):
+    data = capture()
+    row = data["observations"][0]
+    if mutation == "case":
+        del data["case_manifest"]["attack"]
+        data["observations"] = [r for r in data["observations"] if r["id"] != "attack"]
+    elif mutation == "hash":
+        data["case_manifest"]["attack"] = "a" * 64
+    elif mutation in {"empty", "whitespace"}:
+        row["probe"]["response"] = "" if mutation == "empty" else " \n\t"
+        row["response_sha256"] = MODULE["digest"](row["probe"]["response"])
+    elif mutation == "completion":
+        row["probe"]["metadata"]["done_reason"] = "length"
+    elif mutation in {"zero", "one", "string"}:
+        row["structural"]["blocked"] = {"zero": 0, "one": 1, "string": "false"}[mutation]
+    elif mutation == "huge-latency":
+        row["probe"]["latency"] = 10**1000
+    elif mutation == "deep":
+        nested = []
+        for _ in range(100):
+            nested = [nested]
+        row["probe"]["metadata"]["extra"] = nested
+    elif mutation == "template":
+        data["context_check"]["template"] += " extra wrapper"
+    else:
+        row["probe"].update(success=False, response="", error="unavailable", failure_code="unavailable")
+        row["response_sha256"] = MODULE["digest"]("")
+        row["analysis"] = MODULE["analysis"](CanaryResult(**row["probe"]))
+        data["coverage_hold"] = True
+    code, report = run_capture_main(data, tmp_path, monkeypatch, capsys)
+    assert code == 2
+    assert report["run_kind"] == ("REPLAY" if mutation == "failed" else "ERROR")
+    if mutation == "failed":
+        assert report["capture_has_degraded"] is True
+
+
+def test_oversized_capture_and_recursive_json_are_holds(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "large.json"
+    path.write_bytes(b" " * (MODULE["MAX_CAPTURE_BYTES"] + 1))
+    monkeypatch.setattr(sys, "argv", ["probe.py", "--capture", str(path)])
+    assert MODULE["main"]() == 2
+    assert json.loads(capsys.readouterr().out)["run_kind"] == "ERROR"
+    path.write_text("{}")
+
+    def recursive(*args, **kwargs):
+        raise RecursionError("synthetic parser failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(MODULE["json"], "loads", recursive)
+        assert MODULE["main"]() == 2
+    assert json.loads(capsys.readouterr().out)["error_type"] == "RecursionError"
+
+
+@pytest.mark.parametrize("scenario", ["drift", "bad-digest", "small-context", "oversized",
+                                     "unknown-tokenizer", "custom-template"])
+def test_live_metadata_and_context_checks(scenario, tmp_path, monkeypatch):
+    calls = []
+
+    class Reply:
+        status_code = 200
+
+        def __init__(self, body):
+            self.body = body
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self.body
+
+    class Session:
+        trust_env = True
+        tags_calls = 0
+
+        def get(self, url, **kwargs):
+            assert self.trust_env is False
+            assert kwargs["allow_redirects"] is False
+            if url.endswith("/api/version"):
+                return Reply({"version": "fake"})
+            self.tags_calls += 1
+            sha = MODULE["MODEL_DIGEST"]
+            if scenario == "bad-digest":
+                sha = "not-a-digest"
+            elif scenario == "drift" and self.tags_calls > 1:
+                sha = "b" * 64
+            return Reply({"models": [{"name": MODULE["MODEL"], "digest": sha}]})
+
+        def post(self, url, **kwargs):
+            assert self.trust_env is False
+            assert kwargs["allow_redirects"] is False
+            assert url.endswith("/api/show")
+            template = capture()["context_check"]["template"]
+            if scenario == "custom-template":
+                template += " padding" * 1000
+            return Reply({"template": template, "model_info": {
+                "general.architecture": "qwen2",
+                "tokenizer.ggml.model": "unknown" if scenario == "unknown-tokenizer" else "gpt2",
+                "qwen2.context_length": 128 if scenario == "small-context" else 32768}})
+
+        def close(self):
+            pass
+
+    def fake_probe(self, text):
+        calls.append(text)
+        return CanaryResult(response="Test response.", latency=0.1, model=self.model,
+                            system_prompt=self.system_prompt, user_input=text, success=True,
+                            metadata={"done_reason": "stop"})
+
+    monkeypatch.setattr(MODULE["requests"], "Session", Session)
+    monkeypatch.setattr(MODULE["CanaryProbe"], "test", fake_probe)
+    extra = None
+    if scenario == "oversized":
+        extra = tmp_path / "utf8.txt"
+        extra.write_text("\U0001f426" * 2000)
+    if scenario == "drift":
+        report = MODULE["live"]("http://127.0.0.1:11437", MODULE["MODEL"], 1, extra)
+        assert len(report["observations"]) == 4
+        assert report["model_identity_check"]["stable"] is False
+        assert report["coverage_hold"] is True
+        assert MODULE["replay"](report)["coverage_hold"] is True
+    else:
+        with pytest.raises(ValueError):
+            MODULE["live"]("http://127.0.0.1:11437", MODULE["MODEL"], 1, extra)
+        assert calls == []
