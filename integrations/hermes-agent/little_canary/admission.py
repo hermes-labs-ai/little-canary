@@ -81,19 +81,19 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
             return _failure("Checker is not callable.")
         pipeline = checker if isinstance(checker, SecurityPipeline) else getattr(checker, "__self__", None)
         if isinstance(pipeline, SecurityPipeline) and type(pipeline) is not SecurityPipeline:
-            return AdmissionDecision("unexercised", "Native strict admission does not support pipeline subclasses.")
+            return AdmissionDecision("unexercised", "Native strict admission does not support pipeline subclasses.", context_verified=False)
         native = type(pipeline) is SecurityPipeline
         snapshot = None
         if native:
             snapshot = _native_snapshot(pipeline)
             if any(value is not None for value in snapshot[-1]):
-                return AdmissionDecision("unexercised", "Native strict admission does not support callbacks.")
+                return AdmissionDecision("unexercised", "Native strict admission does not support callbacks.", context_verified=False)
             if any(name in pipeline.__dict__ for name in ("check", "_run_check", "_fire_callbacks")):
-                return AdmissionDecision("unexercised", "Native strict admission does not support method overrides.")
+                return AdmissionDecision("unexercised", "Native strict admission does not support method overrides.", context_verified=False)
             if any(name in pipeline.canary_probe.__dict__ for name in ("test", "context_length", "context_metadata")):
-                return AdmissionDecision("unexercised", "Native strict admission does not support probe method overrides.")
+                return AdmissionDecision("unexercised", "Native strict admission does not support probe method overrides.", context_verified=False)
             if type(pipeline.analyzer) is not BehavioralAnalyzer or "analyze" in pipeline.analyzer.__dict__:
-                return AdmissionDecision("unexercised", "Native strict admission requires the unmodified regex analyzer.")
+                return AdmissionDecision("unexercised", "Native strict admission requires the unmodified regex analyzer.", context_verified=False)
             if pipeline.enable_canary:
                 issue = _native_context_issue(pipeline, text)
                 if issue:
