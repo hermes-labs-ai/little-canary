@@ -433,3 +433,61 @@ def test_cli_screen_invalid_utf8_stdin_is_rejected_before_checks(capsys, monkeyp
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "utf-8" in captured.err.lower()
+
+
+def test_cli_screen_keeps_prefetched_utf8_records(capsys, monkeypatch):
+    data = '"consumed"\n"caf\u00e9"\n"tail"\n'.encode("utf-8")
+    seen = []
+
+    class RecordingPipeline(FakePipeline):
+        def check(self, text):
+            seen.append(text)
+            return super().check(text)
+
+    with (
+        io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors="strict") as stdin,
+        patch("little_canary.pipeline.SecurityPipeline", return_value=RecordingPipeline()),
+    ):
+        assert stdin.readline() == '"consumed"\n'
+        monkeypatch.setattr("sys.stdin", stdin)
+        assert main(["screen", "-"]) == 0
+        assert seen == ["caf\u00e9", "tail"]
+        assert not stdin.closed
+    assert len(json.loads(capsys.readouterr().out)["items"]) == 2
+
+
+def test_cli_screen_early_limit_preserves_remaining_stdin(capsys, monkeypatch):
+    class Never:
+        def check(self, text):
+            pytest.fail("over-limit batch must not be screened")
+
+    with (
+        io.TextIOWrapper(io.BytesIO(b'"first"\n"second"\n"tail"\n'), encoding="latin-1") as stdin,
+        patch("little_canary.pipeline.SecurityPipeline", return_value=Never()),
+    ):
+        monkeypatch.setattr("sys.stdin", stdin)
+        assert main(["screen", "-", "--max-items", "1"]) == 2
+        assert not stdin.closed
+        assert stdin.readline() == '"tail"\n'
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "exceeds" in captured.err
+
+
+def test_cli_screen_rejects_already_read_non_utf8_without_consuming(capsys, monkeypatch):
+    class Never:
+        def check(self, text):
+            pytest.fail("incompatible stdin must not be screened")
+
+    with (
+        io.TextIOWrapper(io.BytesIO(b'"consumed"\n"remaining"\n'), encoding="latin-1") as stdin,
+        patch("little_canary.pipeline.SecurityPipeline", return_value=Never()),
+    ):
+        assert stdin.readline() == '"consumed"\n'
+        monkeypatch.setattr("sys.stdin", stdin)
+        assert main(["screen", "-"]) == 2
+        assert not stdin.closed
+        assert stdin.readline() == '"remaining"\n'
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "strict UTF-8" in captured.err
