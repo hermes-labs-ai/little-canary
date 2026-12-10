@@ -277,8 +277,8 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
 
 The [strict admission examples](examples/adoption/README.md) share synthetic
-controls and explicit coverage holds. Their new package adapters target the
-0.6.0 source tree and are absent from the published 0.5.1 wheel. A host routing
+controls and explicit coverage holds. Their package adapters are introduced in
+0.6.0 and are absent from the 0.5.1 wheel. A host routing
 test with a controlled verdict is separate from an exercised live-model result.
 
 ### Gemini CLI install

@@ -9,16 +9,18 @@ These opt-in examples place Little Canary at three different boundaries:
 | Open WebUI | Provider request before dispatch | Filter request hook | [Request Filter](../../plugins/openwebui/) |
 
 The core package supports Python 3.9+. The Haystack and Pydantic AI examples
-require Python 3.11+. From this source checkout, install the selected extra:
+require Python 3.11+. Install the selected 0.6.0 release extra:
 
 ```sh
-python -m pip install -e '.[haystack]'
-python -m pip install -e '.[pydantic-ai]'
+python -m pip install 'little-canary[haystack]==0.6.0'
+python -m pip install 'little-canary[pydantic-ai]==0.6.0'
 ```
 
-The new package adapters target the 0.6.0 source tree. They are absent from
-the published 0.5.1 wheel. Follow each host example's installation instructions;
-source availability and a public package release are separate delivery states.
+These package adapters were introduced for 0.6.0 and are absent from the 0.5.1
+wheel. Follow each host example's instructions and obtain its recipe from the
+matching release tag. During source review, use `pip install -e '.[haystack]'`
+or `pip install -e '.[pydantic-ai]'` in this checkout. Source availability and
+a public package release are separate delivery states.
 
 `little_canary.admission.screen_for_admission` implements the shared strict
 policy. A `pass` requires a canonical `PipelineVerdict` for the exact submitted

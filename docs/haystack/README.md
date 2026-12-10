@@ -6,18 +6,23 @@ is a separate quarantine output; connecting it back to the index bypasses the
 policy. Metadata, embeddings, other pipeline branches, retrieval results after
 indexing, generator messages, and tool execution are outside this boundary.
 
-The adapter is source-only in this change. The published Little Canary 0.5.1
+The adapter is introduced in Little Canary 0.6.0. The 0.5.1
 package does **not** contain it. Tested here with Python 3.13.15, Haystack 3.6.0
 (requires Python 3.11+), and Little Canary's 0.5.1 API. Installing the base
 Little Canary package does not install or import Haystack.
 
-From this repository checkout:
+Install the release extra and obtain the recipe from the matching tag:
 
 ```sh
+git clone --branch v0.6.0 https://github.com/hermes-labs-ai/little-canary.git
+cd little-canary
 python3 -m venv .venv
-.venv/bin/python -m pip install -e . 'haystack-ai==3.6.0'
+.venv/bin/python -m pip install 'little-canary[haystack]==0.6.0'
 HAYSTACK_TELEMETRY_ENABLED=False .venv/bin/python examples/haystack_example.py
 ```
+
+During source review, use `.venv/bin/python -m pip install -e '.[haystack]'`
+in the existing checkout instead of the release install.
 
 This is a real, synthetic Haystack `Pipeline` and in-memory `DocumentWriter`,
 with no generator, credentials, model download, or network dependency by default.

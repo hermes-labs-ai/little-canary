@@ -2,17 +2,22 @@
 
 `LittleCanaryCapability` uses the released `AbstractCapability.after_tool_execute`
 hook in **pydantic-ai-slim 2.80.0**, on Python 3.11 or newer. The native adapter
-does not require Pydantic AI Harness. This source adapter is not present in the
-released Little Canary 0.5.1 package.
+does not require Pydantic AI Harness. The adapter is introduced in Little Canary
+0.6.0 and is absent from the 0.5.1 package.
 
-From a checkout containing the adapter:
+Install the release extra and obtain the recipe from the matching tag:
 
 ```sh
-python -m pip install -e . 'pydantic-ai-slim==2.80.0'
+git clone --branch v0.6.0 https://github.com/hermes-labs-ai/little-canary.git
+cd little-canary
+python -m pip install 'little-canary[pydantic-ai]==0.6.0'
 python examples/pydantic_ai_example.py
 python examples/pydantic_ai_example.py --case quoted_security
 python examples/pydantic_ai_example.py --policy advisory
 ```
+
+During source review, use `python -m pip install -e '.[pydantic-ai]'` in the
+existing checkout instead of the release install.
 
 The default example uses a real Pydantic AI `TestModel` and the actual Little
 Canary structural pipeline, with no network calls. Benign text is held as
