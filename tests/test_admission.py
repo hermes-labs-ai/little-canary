@@ -95,3 +95,24 @@ def test_pipeline_fail_open_default_is_unchanged():
     verdict = pipeline.check("Summarize this report.")
     assert verdict.safe is True and verdict.degraded is False
     assert screen_for_admission(pipeline, "Summarize this report.").state == "unexercised"
+
+
+@pytest.mark.parametrize("num_ctx,trained,expected", [
+    (None, 32768, False), (128, 32768, False), (4096, None, False),
+    (4096, 128, False), (4096, 32768, True),
+])
+def test_native_pipeline_requires_verified_context(monkeypatch, num_ctx, trained, expected):
+    pipeline = SecurityPipeline(canary_num_ctx=num_ctx)
+    monkeypatch.setattr(pipeline, "check", lambda text: clean(text))
+    monkeypatch.setattr(pipeline.canary_probe, "context_length", lambda: trained)
+    result = screen_for_admission(pipeline, "text")
+    assert result.admitted is expected
+    assert result.complete is expected
+    assert result.context_verified is expected
+
+
+def test_native_openai_or_judge_cannot_claim_verified_context(monkeypatch):
+    for pipeline in (SecurityPipeline(provider="openai"), SecurityPipeline(judge_model="judge")):
+        monkeypatch.setattr(pipeline, "check", lambda text: clean(text))
+        result = screen_for_admission(pipeline, "text")
+        assert not result.admitted and result.context_verified is False

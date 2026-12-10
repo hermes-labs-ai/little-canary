@@ -8,10 +8,10 @@ refuse unsupported or partially extracted content before calling this helper.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
-from .pipeline import PipelineVerdict, SecurityAdvisory
+from .pipeline import PipelineVerdict, SecurityAdvisory, SecurityPipeline
 
 
 @dataclass(frozen=True)
@@ -29,6 +29,7 @@ class AdmissionDecision:
     risk_score: float | None = None
     latency: float | None = None
     advisory_flagged: bool = False
+    context_verified: bool | None = None
 
     @property
     def admitted(self) -> bool:
@@ -48,6 +49,7 @@ class AdmissionDecision:
             "risk_score": self.risk_score,
             "latency": self.latency,
             "advisory_flagged": self.advisory_flagged,
+            "context_verified": self.context_verified,
         }
 
 
@@ -77,9 +79,44 @@ def screen_for_admission(checker: Any, text: str) -> AdmissionDecision:
     except Exception:
         return _failure("Checker raised; inspection did not complete.")
     try:
-        return _classify_verdict(verdict, text)
+        decision = _classify_verdict(verdict, text)
+        pipeline = checker if type(checker) is SecurityPipeline else getattr(checker, "__self__", None)
+        if type(pipeline) is SecurityPipeline and decision.complete:
+            issue = _native_context_issue(pipeline, text)
+            if issue:
+                return replace(
+                    decision, state="block" if decision.state == "block" else "unexercised",
+                    reason=issue, complete=False, context_verified=False,
+                )
+            return replace(decision, context_verified=True)
+        return decision
     except Exception:
         return _failure("Checker returned malformed verdict fields.")
+
+
+def _native_context_issue(pipeline: SecurityPipeline, text: str) -> str | None:
+    """Conservative Ollama context check, scoped to the submitted native input.
+
+    Custom injected checkers are trusted implementations of their own coverage
+    contract; their results have ``context_verified=None``. This is not source
+    authentication or proof that a remote backend honors its advertised window.
+    """
+    if pipeline.provider != "ollama" or pipeline.use_judge:
+        return "Native context verification supports Ollama with regex analysis only."
+    probe = pipeline.canary_probe
+    if (
+        type(probe.system_prompt) is not str
+        or type(probe.max_tokens) is not int or probe.max_tokens < 1
+        or type(probe.num_ctx) is not int or probe.num_ctx < 1
+    ):
+        return "Native canary requires an explicit positive context window for strict admission."
+    required = 4 * len(text) + 4 * len(probe.system_prompt) + probe.max_tokens + 64
+    if probe.num_ctx < required:
+        return "Configured native canary context cannot cover the conservative input budget."
+    trained = probe.context_length()
+    if type(trained) is not int or trained < required:
+        return "Native canary trained context is unavailable or too small for the input budget."
+    return None
 
 
 def _classify_verdict(verdict: Any, text: str) -> AdmissionDecision:
@@ -117,7 +154,7 @@ def _classify_verdict(verdict: Any, text: str) -> AdmissionDecision:
         and verdict.analysis_method in {"regex", "llm_judge"}
         and risk is not None
     )
-    metadata = dict(
+    metadata: dict[str, Any] = dict(
         complete=complete, safe=verdict.safe, degraded=verdict.degraded,
         canary_status=verdict.canary_status, analysis_method=verdict.analysis_method,
         analysis_status=verdict.analysis_status,

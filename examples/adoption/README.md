@@ -33,6 +33,15 @@ records the primary disposition; `advisory_flagged`, `safe`, `degraded` and the
 coverage fields remain available together. An advisory host policy may forward
 held content, but that is a policy override and never a behavioral pass.
 
+For a native `SecurityPipeline`, strict admission also requires Ollama with
+regex analysis, an explicit `canary_num_ctx`, and a trained context window read
+from the backend large enough for `4 × input characters + 4 × system-prompt
+characters + max_tokens + 64`. Unsupported native providers and judge contexts
+hold. `context_verified` records this check; injected custom checkers are trusted
+to implement their own coverage contract and report `null` for this field.
+Backend declarations do not authenticate content or prove that the backend
+honors its advertised window.
+
 ## Reproduce and interpret evidence
 
 [`fixtures.json`](fixtures.json) freezes synthetic inputs shared across the
