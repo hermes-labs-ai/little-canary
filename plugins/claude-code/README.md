@@ -6,8 +6,11 @@ appropriate for your data. The plugin adds instructions for requesting an
 analysis. You choose when to run the local CLI and how to act on its
 routing verdict and coverage status.
 
-The CLI requires Python 3.9 or later and Little Canary 0.5.1. With uv
-installed, run the packaged offline replay:
+The CLI requires Python 3.9 or later and Little Canary 0.5.1. The skill
+shows how to send one user-selected text as JSONL to the local CLI. The CLI
+uses configured loopback Ollama for behavioral coverage. Report that coverage
+separately from the routing verdict.
+For a separate canned check using packaged examples, run the offline replay:
 
 ```sh
 uvx --from little-canary==0.5.1 little-canary demo --replay

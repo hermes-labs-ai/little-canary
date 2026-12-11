@@ -1,8 +1,8 @@
 ---
 name: little-canary
-description: Use when you need to screen inbound untrusted text before it reaches a primary model — detecting prompt injection by its behavioral effect on a sacrificial canary model, not just pattern matching — and want a block/flag/pass routing decision plus explicit behavioral-coverage state. Inbound preflight sensor, not a guarantee.
+description: Use when asked to screen a user-selected text with the local Little Canary CLI and report its routing verdict and behavioral coverage separately. For text that needs to stay outside Claude, have the user screen it locally before sharing.
 license: Apache-2.0
-compatibility: Requires Python 3.9+ and little-canary 0.5.1; use the pinned uvx or pip commands below. Live demo mode needs a local Ollama instance; replay makes no network calls after the package is fetched.
+compatibility: Requires Python 3.9+ and the installed Little Canary 0.5.1 CLI. Screening and the live demo require configured local Ollama for behavioral coverage. Canned replay runs offline after package setup.
 ---
 
 # little-canary
@@ -31,7 +31,37 @@ acts. Inbound preflight sensor, not a guarantee.
 - A replacement for runtime containment controls
 - A benchmark suite
 
-## Quickstart
+## Screen one text on request
+
+Use the installed `little-canary` 0.5.1 CLI only after the user chooses the
+text and requests screening. If the text needs to stay outside Claude, ask
+the user to run the command locally and share only the verdict and coverage
+fields. Keep the selected text in the local JSONL input. Encode arbitrary text
+with a JSON serializer and pipe the record to stdin. Do not paste the text
+into shell syntax, command arguments, or logs.
+
+This example uses one synthetic record and an already running loopback Ollama
+with the local `qwen2.5:1.5b` model. The command bypasses HTTP proxies for
+loopback and does not fetch packages, choose a remote backend, or pull a model.
+
+```sh
+printf '%s\n' '{"text":"The public library opens at nine."}' |
+  NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 \
+  little-canary screen - --mode full --max-items 1 --timeout 30 \
+    --ollama-url http://127.0.0.1:11434 --canary-model qwen2.5:1.5b
+```
+
+Read the one item in the `little-canary-batch/v1` JSON. Report its `state`
+together with the verdict's `safe`, `degraded`, `canary_status` and
+`analysis_status` when a verdict is present. A structural block may skip
+the canary. Exit 1 reports a block or flag. Exit 2 can mean invalid input or
+a coverage hold. If the CLI, local backend, or usable output is unavailable,
+report which part could not run. A degraded or unexercised result is not a
+behavioral pass.
+
+## Canned demo
+
+The demo uses packaged examples. It cannot screen the text you chose.
 
 With [uv](https://docs.astral.sh/uv/), run the offline analyzer replay:
 
