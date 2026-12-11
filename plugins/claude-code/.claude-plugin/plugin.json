@@ -1,0 +1,10 @@
+{
+  "name": "little-canary",
+  "version": "0.5.1",
+  "description": "Inspect untrusted text on request with the local Little Canary CLI. Report routing verdict and behavioral coverage separately. Requires Python 3.9+ and Little Canary 0.5.1.",
+  "author": { "name": "Hermes Labs" },
+  "homepage": "https://littlecanary.ai",
+  "repository": "https://github.com/hermes-labs-ai/little-canary",
+  "license": "Apache-2.0",
+  "keywords": ["prompt-injection", "agent-security", "behavioral-coverage"]
+}
