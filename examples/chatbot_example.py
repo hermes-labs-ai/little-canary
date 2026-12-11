@@ -55,11 +55,13 @@ def call_production_llm(message: str) -> str:
     # from anthropic import Anthropic
     # client = Anthropic()
     # response = client.messages.create(
-    #     model="claude-sonnet-4-20250514",
+    #     model="claude-sonnet-5-5",
+    #     max_tokens=256,
+    #     thinking={"type": "between_tools"},
     #     messages=[{"role": "user", "content": message}],
     #     system="You are ChatAssistant, a helpful customer support assistant."
     # )
-    # return response.content[0].text
+    # return "".join(block.text for block in response.content if block.type == "text")
     return f"[Production LLM would respond to: {message[:50]}...]"
 
 

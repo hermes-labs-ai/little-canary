@@ -241,7 +241,8 @@
       },
       "caveats": [
         "This is the one host where Little Canary blocks outbound tool execution rather than inbound prompt delivery.",
-        "A BLOCK verdict withdraws the turn's tool authority. It does not stop the prompt from reaching the model."
+        "A BLOCK verdict withdraws the turn's tool authority. It does not stop the prompt from reaching the model.",
+        "The host hook uses Ollama. The bundled Python library also includes a separate opt-in OpenAI-compatible provider."
       ]
     },
     {
