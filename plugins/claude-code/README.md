@@ -10,12 +10,16 @@ The CLI requires Python 3.9 or later and Little Canary 0.5.1. The skill
 shows how to send one user-selected text as JSONL to the local CLI. The CLI
 uses configured loopback Ollama for behavioral coverage. Report that coverage
 separately from the routing verdict.
-For a separate canned check using packaged examples, run the offline replay:
+
+If either prerequisite is missing, see the official setup references for
+[Little Canary 0.5.1](https://pypi.org/project/little-canary/0.5.1/) and
+[Ollama](https://docs.ollama.com/).
+
+With the CLI installed, run the canned offline replay:
 
 ```sh
-uvx --from little-canary==0.5.1 little-canary demo --replay
+little-canary demo --replay
 ```
 
-Fetching the package may require network access. The replay uses packaged
-recordings and makes no model calls. Treat unavailable or failed coverage
-as its own result. Live behavioral screening requires a configured backend.
+The replay uses packaged recordings and makes no model calls. Treat
+unavailable or failed coverage as its own result. Live behavioral screening requires a configured backend.

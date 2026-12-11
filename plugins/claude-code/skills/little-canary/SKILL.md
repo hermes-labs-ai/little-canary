@@ -59,17 +59,19 @@ a coverage hold. If the CLI, local backend, or usable output is unavailable,
 report which part could not run. A degraded or unexercised result is not a
 behavioral pass.
 
+If either prerequisite is missing, see the official setup references for
+[Little Canary 0.5.1](https://pypi.org/project/little-canary/0.5.1/) and
+[Ollama](https://docs.ollama.com/).
+
 ## Canned demo
 
 The demo uses packaged examples. It cannot screen the text you chose.
 
-With [uv](https://docs.astral.sh/uv/), run the offline analyzer replay:
+Using the already installed CLI, run the offline analyzer replay:
 
-```bash
-uvx --from little-canary==0.5.1 little-canary demo --replay
+```sh
+little-canary demo --replay
 ```
-
-Or `pip install little-canary==0.5.1 && little-canary demo --replay`.
 
 Observed with little-canary 0.5.1 from PyPI (abridged):
 
@@ -85,20 +87,6 @@ REPLAY     VERIFIED
 Replay exercises the packaged analyzer with recorded canary output and
 zero model calls. `REPLAY UNAVAILABLE` means the build could not exercise a
 recording. Treat it as a coverage hold.
-
-For the optional live contrast, install Ollama and start `ollama serve` in
-a separate terminal. The selected model must also be installed locally:
-
-```bash
-ollama pull qwen2.5:1.5b
-```
-
-The model download and live calls are separate from the offline replay.
-With Ollama running and the model present, run:
-
-```bash
-uvx --from little-canary==0.5.1 little-canary demo --live --backend ollama --model qwen2.5:1.5b
-```
 
 ## Output shape
 
