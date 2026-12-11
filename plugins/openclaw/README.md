@@ -3,33 +3,35 @@
 This native OpenClaw plugin screens the current prompt at `before_agent_run`,
 after OpenClaw builds the prompt and before supported embedded or CLI runners
 submit it to a model. It sends that prompt to a separately running Little
-Canary 0.5.1 service on loopback. An explicit unsafe verdict blocks the run.
+Canary 0.6.0 service on loopback. An explicit unsafe verdict blocks the run.
 
 ## Install
 
-Use OpenClaw 2026.9.5 or 2026.9.6 on a supported Node runtime. Install and
-start the Python service first:
+Use OpenClaw 2026.12.8 on a supported Node runtime. From this repository's
+root, install and start the matching Python service with local Ollama:
 
 ```sh
-python3 -m pip install little-canary==0.5.1
+python3 -m pip install .
 ollama pull qwen2.5:1.5b
 little-canary serve --mode block --canary-model qwen2.5:1.5b
 ```
 
-Then install the OpenClaw package and grant the conversation hook access it
-needs:
+For a released PyPI build of this version, use
+`python3 -m pip install little-canary==0.6.0` for the service instead.
+
+From the same checkout, install the adapter and grant the conversation hook
+access it needs:
 
 ```sh
-openclaw plugins install clawhub:@hermes-labs-ai/little-canary-openclaw
+openclaw plugins install ./plugins/openclaw
 openclaw plugins enable little-canary-openclaw
 openclaw config set plugins.entries.little-canary-openclaw.hooks.allowConversationAccess true
 openclaw plugins inspect little-canary-openclaw --runtime
 ```
 
-Review the conversation-access grant before enabling it. The package includes
-only the OpenClaw adapter; it does not install or start the Python service.
-For a source checkout, use `openclaw plugins install ./plugins/openclaw`
-instead of the ClawHub locator.
+Review the conversation-access grant before enabling it. Keep the Python
+service running when you use the adapter. For OpenClaw 2026.9.5 and 2026.9.6,
+see the [v0.5.1 adapter instructions](https://github.com/hermes-labs-ai/little-canary/blob/v0.5.1/plugins/openclaw/README.md).
 
 ## Boundary and failure behavior
 

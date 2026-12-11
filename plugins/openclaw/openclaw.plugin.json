@@ -1,7 +1,7 @@
 {
   "id": "little-canary-openclaw",
   "name": "Little Canary",
-  "description": "Screen the current prompt before supported OpenClaw runners submit it to a model.",
+  "description": "Prompt injection screening: checks the current prompt with a local Little Canary service before supported OpenClaw runners submit it to a model.",
   "categories": ["security"],
   "activation": {"onCapabilities": ["hook"]},
   "configSchema": {

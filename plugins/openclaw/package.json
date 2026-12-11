@@ -1,8 +1,8 @@
 {
   "name": "@hermes-labs-ai/little-canary-openclaw",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "type": "module",
-  "description": "Screen OpenClaw prompts with a local Little Canary service before supported agent runs",
+  "description": "Prompt injection screening for OpenClaw: checks the current prompt with a local Little Canary service before supported agent runs",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -10,10 +10,10 @@
     "directory": "plugins/openclaw"
   },
   "homepage": "https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/openclaw",
-  "keywords": ["openclaw", "prompt-injection", "agent-security"],
+  "keywords": ["openclaw", "prompt-injection", "prompt-injection-screening", "agent-security"],
   "files": ["index.mjs", "screen.mjs", "openclaw.plugin.json", "README.md", "LICENSE"],
   "peerDependencies": {
-    "openclaw": ">=2026.9.5 <2026.9.7"
+    "openclaw": "=2026.12.8"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"
@@ -21,12 +21,12 @@
   "openclaw": {
     "extensions": ["./index.mjs"],
     "compat": {
-      "pluginApi": ">=2026.9.5 <2026.9.7",
-      "minGatewayVersion": "2026.9.5"
+      "pluginApi": "=2026.12.8",
+      "minGatewayVersion": "2026.12.8"
     },
     "build": {
-      "openclawVersion": "2026.9.6",
-      "pluginSdkVersion": "2026.9.6"
+      "openclawVersion": "2026.12.8",
+      "pluginSdkVersion": "2026.12.8"
     }
   }
 }

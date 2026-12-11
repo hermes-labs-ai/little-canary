@@ -1,8 +1,8 @@
 {
   "schema": "little-canary-host-capability-matrix/v1",
-  "little_canary_version": "0.5.1",
+  "little_canary_version": "0.6.0",
   "certified_on": "2026-09-27",
-  "note": "Inbound prompt screening and outbound tool-execution blocking are separate host capabilities. A host that intercepts a prompt does not necessarily allow refusing it, and a host that can refuse a tool call does not necessarily expose the prompt. Each field below records what the named host version can do, not what Little Canary wishes it could do.",
+  "note": "The certified_on field records the original matrix baseline. Individual rows describe later runs where available. Inbound prompt screening and outbound tool-execution blocking are separate host capabilities. A host that intercepts a prompt does not necessarily allow refusing it, and a host that can refuse a tool call does not necessarily expose the prompt. Each field below records what the named host version can do, not what Little Canary wishes it could do.",
   "hosts": [
     {
       "id": "microsoft-agent-framework",
@@ -142,7 +142,7 @@
     {
       "id": "openclaw",
       "name": "OpenClaw",
-      "observed_version": "2026.9.5 and 2026.9.6",
+      "observed_version": "2026.12.8",
       "shipped_artifact": "plugins/openclaw",
       "doc_anchor": "### OpenClaw",
       "inbound": {
@@ -152,7 +152,7 @@
         "deny_channel": true,
         "deny_wire": "{ \"outcome\": \"block\", \"reason\": \"...\", \"message\": \"...\" }",
         "runtime_certified": true,
-        "runtime_evidence": "Verified with OpenClaw 2026.9.5 on Node 26.1.0: local-path plugin install and runtime inspection reported typedHooks.before_agent_run; `openclaw agent --local` blocked a synthetic unsafe response from a loopback test service before reaching a local fake model, while a benign response reached that fake model. OpenClaw 2026.9.6 on Node 24.21.0 installed the packed package in an isolated profile; runtime inspection reported one loaded before_agent_run hook after the documented conversation-access grant. Host-dispatched block made no fake-model call, while pass, degraded, and unavailable-service controls reached the fake model. These used deterministic loopback test services, not a live canary. The isolated `agent exec` path bypassed this hook in 2026.9.5 and is outside claimed coverage."
+        "runtime_evidence": "On 2026-12-11 (UTC), OpenClaw 2026.12.8 on Node 24.22.3 loaded before_agent_run after the documented conversation-access grant. The isolated openclaw agent --local replay used deterministic loopback services. The block control stopped before the fake model, and the clear, degraded, and unavailable-service controls each reached it once. This records hook dispatch and adapter behavior. The released v0.5.1 adapter covers the historical 2026.9.5 and 2026.9.6 controls."
       },
       "outbound_tool_execution": {
         "host_deny_channel": true,
@@ -161,7 +161,7 @@
       },
       "caveats": [
         "Screens only event.prompt; the handler does not separately inspect event.messages history, tool calls, tool results, or files.",
-        "OpenClaw documents before_agent_run for embedded and CLI runners, but `openclaw agent exec` bypassed plugin hooks in the verified runtime; use a path that dispatches this hook. It is not a Codex or Copilot input gate.",
+        "Runtime verification on 2026.12.8 covers agent --local. The isolated agent exec path bypassed plugin hooks in the historical 2026.9.5 test.",
         "Requires the operator to run the Little Canary loopback service. The plugin passes through when service checks fail or report degraded coverage.",
         "The service rejects HTTP request bodies over 64 KiB; this plugin passes those runs through unscreened.",
         "The non-bundled plugin needs hooks.allowConversationAccess enabled for its entry."

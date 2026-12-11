@@ -20,7 +20,8 @@ runs after tool execution and before the next model request.
 
 The machine-readable source of truth for this page is
 [`host-capability-matrix.json`](host-capability-matrix.json), enforced by
-`tests/test_host_capability_matrix.py`.
+`tests/test_host_capability_matrix.py`. Its `certified_on` field records the
+original matrix baseline. Individual rows describe later runs where available.
 
 ## Matrix
 
@@ -31,7 +32,7 @@ The machine-readable source of truth for this page is
 | Pi | 0.87.1 and 0.99.2 | `input` | **yes** — `{"action":"handled"}` | yes | no |
 | Codex CLI | 0.154.0 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes, install route certified; interception not observed | no |
 | Gemini CLI | 0.32.1 and 0.72.0 | `BeforeAgent` | **yes** — `{"decision":"deny"}` | yes | no |
-| OpenClaw | 2026.9.5 and 2026.9.6 | `before_agent_run` | **yes** — `{ "outcome": "block" }` | yes, supported embedded/CLI runners | no |
+| OpenClaw | 2026.12.8 | `before_agent_run` | **yes** — `{ "outcome": "block" }` | yes, supported embedded/CLI runners | no |
 | OpenAI Agents SDK | 0.22.0 | `InputGuardrail` | **yes** — tripwire | yes | no |
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
@@ -166,17 +167,16 @@ history or anything the agent reads or does later in the turn.
 The operator must start Little Canary in `block` mode and grant this
 non-bundled plugin `hooks.allowConversationAccess`. Service errors, malformed
 results, degraded coverage, and request bodies over the service's 64 KiB limit
-pass through with a warning. We verified blocking and a benign control through
-`openclaw agent --local` on OpenClaw 2026.9.5 using a loopback test service and
-fake local model. On 2026.9.6, the packed package loaded one hook after the
-conversation-access grant; a host-dispatched block stopped before the fake
-model, while pass, degraded, and unavailable-service controls reached it. In
-2026.9.5, the isolated `openclaw agent exec` path bypassed plugin hooks; it
-is outside tested coverage. Runtime
-certification covers hook dispatch and adapter behavior only. It does not
-certify the detector against a live model or establish prompt-injection
-detection efficacy. The package supports the tested OpenClaw 2026.9.5–2026.9.6
-range; later host versions need a separate compatibility check.
+pass through with a warning.
+
+On December 11, 2026 (UTC), an isolated `openclaw agent --local` replay
+used OpenClaw 2026.12.8, Node 24.22.3, and deterministic loopback services. The blocked control stopped
+before the fake model. Clear, degraded, and unavailable-service controls
+each reached it once. This verifies hook dispatch and adapter behavior.
+
+The released [v0.5.1 adapter](https://github.com/hermes-labs-ai/little-canary/tree/v0.5.1/plugins/openclaw)
+covers the earlier 2026.9.5 and 2026.9.6 observations. The isolated
+`openclaw agent exec` path bypassed the hook on 2026.9.5.
 
 ## GitHub Copilot CLI — certified as unable to refuse a prompt
 

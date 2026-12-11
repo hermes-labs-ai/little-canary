@@ -7,7 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Benchmark and latency figures in entries before `0.3.3` are historical release notes, not current support or performance claims.
 
-## [Unreleased]
+## [0.6.0] - Unreleased
+
+### Added
+
+- `little-canary screen --filter-only` screens real JSONL batches using the local structural filter with no model or backend connection. Structural matches still block or flag according to mode, and unmatched items remain `unexercised` with exit status 2 for incomplete behavioral coverage.
+
+### Fixed
+
+- Gemini CLI launches the screening hook when the installed extension path contains spaces (#168).
+- Reject non-finite CLI timeouts before dispatch (#175).
+- Decode `screen` input from stdin as strict UTF-8 (#177).
+
+### Compatibility
+
+- The 0.6.0 OpenClaw adapter targets OpenClaw 2026.12.8. The v0.5.1 source adapter covers OpenClaw 2026.9.5 and 2026.9.6.
 
 ## [0.5.1] - 2026-10-20
 
