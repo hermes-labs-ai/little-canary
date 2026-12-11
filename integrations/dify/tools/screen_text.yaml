@@ -1,0 +1,33 @@
+identity:
+  name: screen_text
+  author: roli-lpci
+  label:
+    en_US: Inspect text structure
+description:
+  human:
+    en_US: Report structural risk signals in one text value before a later workflow step.
+  llm: Inspect one text value for structural risk signals without calling a model.
+parameters:
+  - name: text
+    type: string
+    required: true
+    label:
+      en_US: Text to inspect
+    human_description:
+      en_US: >-
+        Text to inspect. For inputs over 4,000 characters, the result is blocked: true.
+        The workflow controls how to handle the result.
+    llm_description: The text to inspect for structural risk signals.
+    form: llm
+output_schema:
+  type: object
+  properties:
+    blocked:
+      type: boolean
+    reasons:
+      type: array
+      items:
+        type: string
+extra:
+  python:
+    source: tools/screen_text.py
