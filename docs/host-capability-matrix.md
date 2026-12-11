@@ -233,16 +233,23 @@ acceptance tests exercise a model.
   accuracy.
 - Behavioral coverage that did not run is never a PASS. `degraded`,
   `unexercised`, and an unavailable replay are reported as themselves.
-- All inbound adapters are **fail-open by default**. A canary backend that is
-  down, a transport error, or an unexercised probe allows the prompt through
-  with a visible warning. `LITTLE_CANARY_FAILURE_MODE=deny` reverses this for
-  the hook adapters; `on_degraded="fail_closed"` does so for the Agents SDK
-  guardrail.
+- Unavailable or unexercised screening does not itself block a prompt by
+  default. Each host's controls determine how it handles explicit unsafe
+  verdicts and warnings.
+- The Claude Code and Gemini CLI command hooks read
+  `LITTLE_CANARY_FAILURE_MODE=deny` to hold a prompt when screening is
+  incomplete or unavailable. Codex can install the Claude Code hook, with
+  interception subject to the trust requirement above. The OpenAI Agents
+  SDK guardrail provides `on_degraded="fail_closed"`, and the Microsoft Agent
+  Framework example provides `block_on_degraded=True`. OpenClaw, Pi, and
+  Hermes Agent do not read the command-hook variable.
 - A live result is bound to one backend, model digest, runtime, and
   configuration. Evidence gathered on one endpoint does not transfer to
   another.
-- Screening covers the submitted prompt only. Tool results, retrieved
-  documents, file contents, and model output are outside every adapter here.
+- Prompt hooks screen the submitted text. OpenCode also screens the
+  supported text returned by tools, including text from a retrieved file
+  when that text reaches its tool-result hook. Model output is outside
+  the screening scope of these adapters.
 
 ## Re-certifying
 
