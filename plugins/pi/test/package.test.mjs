@@ -15,11 +15,14 @@ test("Pi package version matches the core release", () => {
   assert.equal(manifest.version, version);
 });
 
-test("README documents the working Git install, not the unpublished npm package", () => {
+test("README pairs a conditional npm install with the pinned Git fallback", () => {
   const readme = readFileSync(resolve(root, "README.md"), "utf8");
   const releaseCommit = "5587b5565e90057785c3f30a03f58337cfeadee6";
   assert.ok(readme.includes(`pi install git:github.com/hermes-labs-ai/little-canary@${releaseCommit}\n`));
-  assert.doesNotMatch(readme, /^pi install npm:@hermes-labs\/little-canary-pi\b/m);
+  assert.ok(readme.includes(`pi install npm:${manifest.name}\n`));
+  assert.ok(readme.includes("If the package is unavailable on npm"));
+  assert.ok(manifest.keywords.includes("pi-package"));
+  assert.deepEqual(manifest.pi.extensions, ["./index.js"]);
 });
 
 test("repository-root manifest exposes only the Pi extension to Git installs", () => {

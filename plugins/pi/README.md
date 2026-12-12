@@ -1,7 +1,7 @@
 # Little Canary for Pi
 
-Little Canary screens submitted Pi input through a local service before Pi
-starts the agent turn. In advisory mode, a flagged prompt continues with a
+Little Canary uses a local service to screen Pi input for prompt injection
+before the agent turn. In advisory mode, a flagged prompt continues with a
 warning. If the service returns an unsafe verdict under a blocking policy, the
 extension handles the input before Pi sends it to a model.
 
@@ -27,16 +27,24 @@ not exercise a recording.
 
 ## Install in Pi
 
-Install the extension from the reviewed GitHub source. This command pins
-the source for the 0.5.1 release.
+Choose one installation method. If you found this package on npm or in
+the [Pi catalog](https://pi.dev/packages), install it by name.
+
+```sh
+pi install npm:@hermes-labs/little-canary-pi
+pi list
+```
+
+If the package is unavailable on npm, install the reviewed GitHub source
+pinned to the 0.5.1 release.
 
 ```sh
 pi install git:github.com/hermes-labs-ai/little-canary@5587b5565e90057785c3f30a03f58337cfeadee6
 pi list
 ```
 
-Pi loads `plugins/pi/index.js` through the root manifest and keeps the
-commit pinned on update. The Pi Package Catalog lists npm packages.
+For Git installs, Pi loads `plugins/pi/index.js` through the root manifest
+and keeps the commit pinned on update.
 
 ## Run the screening service
 
