@@ -36,7 +36,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           test "$VERSION" = "$(node -p "require('./plugins/pi/package.json').version")"
           test "$VERSION" = "$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
           test "v$VERSION" = "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
@@ -91,6 +91,6 @@ jobs:
         env:
           SHA256: ${{ needs.pack.outputs.sha256 }}
         run: |
-          [[ "$SHA256" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$SHA256" =~ ^[a-f0-9]{64}$ ]] || exit 1
           test "$SHA256" = "$(sha256sum pi.tgz | cut -d ' ' -f 1)"
           npm publish ./pi.tgz --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/

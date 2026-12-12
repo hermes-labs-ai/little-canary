@@ -501,3 +501,72 @@ def test_pi_publisher_is_manual_and_only_the_publish_job_can_use_oidc(tmp_path):
             ["publish", "./pi.tgz", "--access", "public", "--ignore-scripts",
              "--provenance", "--registry=https://registry.npmjs.org/"] if success else []
         )
+
+
+@pytest.mark.parametrize("case, allowed", [
+    ("release", True),
+    ("README.md", True),
+    ("malformed", False),
+    ("pi-version", False),
+    ("core-version", False),
+    ("latest", False),
+    ("non-ancestor", False),
+    ("index.js", False),
+    ("screen.js", False),
+])
+def test_pi_release_admission(tmp_path, case, allowed):
+    workflow = yaml.safe_load(_read(".github/workflows/publish-pi.yml"))
+    steps = workflow["jobs"]["pack"]["steps"]
+    guard, archive = [step for step in steps if "run" in step]
+    assert archive["id"] == "archive"
+    assert guard["env"]["VERSION"] == "${{ inputs.version }}"
+    assert "if" not in guard and not guard.get("continue-on-error")
+    assert "${{" not in guard["run"]
+
+    # Give the malformed input matching metadata so only the syntax check stops it.
+    version = "1.2.3-rc.1" if case == "malformed" else "1.2.3"
+    env = {
+        "PATH": str(tmp_path) + os.pathsep + os.defpath,
+        "HOME": str(tmp_path),
+        "GITHUB_REPOSITORY": "hermes-labs-ai/little-canary",
+        "VERSION": version,
+        "PI_VERSION": "1.2.4" if case == "pi-version" else version,
+        "LATEST": "v1.2.4" if case == "latest" else f"v{version}",
+    }
+    for name, value in [("gh", "LATEST"), ("node", "PI_VERSION")]:
+        shim = tmp_path / name
+        shim.write_text(f'#!/bin/sh\necho "${value}"\n')
+        shim.chmod(0o755)
+    python = tmp_path / "python3"
+    python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    python.chmod(0o755)
+    if sys.version_info < (3, 11):
+        (tmp_path / "tomllib.py").write_text("from tomli import load\n")
+    core = "1.2.4" if case == "core-version" else version
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nversion = "{core}"\n')
+
+    # Real local history distinguishes changes to either runtime file from docs.
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+            cwd=tmp_path, env=env, check=True, capture_output=True, timeout=10,
+        )
+
+    git("init")
+    git("commit", "--allow-empty", "-m", "initial")
+    git("commit", "--allow-empty", "-m", "release")
+    git("tag", f"v{version}")
+    if case == "non-ancestor":
+        git("checkout", "--detach", "HEAD^")
+    if case in {"README.md", "index.js", "screen.js"}:
+        plugin = tmp_path / "plugins" / "pi"
+        plugin.mkdir(parents=True)
+        (plugin / case).write_text("change after release\n")
+        git("add", "plugins/pi")
+        git("commit", "-m", "update plugin")
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", guard["run"]], cwd=tmp_path, env=env,
+        capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) is allowed, result.stderr
