@@ -1,5 +1,6 @@
 """Release-version and repository-identity consistency checks."""
 
+import hashlib
 import json
 import os
 import re
@@ -460,3 +461,43 @@ def test_scorecard_workflow_pins_actions_and_narrows_permissions():
 
     pinned = _pinned_actions(analysis["steps"])
     assert {"ossf/scorecard-action", "github/codeql-action/upload-sarif"} <= pinned.keys()
+
+
+def test_pi_publisher_is_manual_and_only_the_publish_job_can_use_oidc(tmp_path):
+    workflow = yaml.safe_load(_read(".github/workflows/publish-pi.yml"))
+    triggers = workflow.get("on", workflow.get(True))
+    assert list(triggers) == ["workflow_dispatch"]
+    assert triggers["workflow_dispatch"]["inputs"]["version"]["required"] is True
+    assert workflow["permissions"] == {}
+    pack = workflow["jobs"]["pack"]
+    publish = workflow["jobs"]["publish"]
+    assert pack["if"] == (
+        "github.repository == 'hermes-labs-ai/little-canary' && github.ref == 'refs/heads/main'"
+    )
+    assert pack["permissions"] == {"contents": "read"}
+    assert publish["needs"] == "pack"
+    assert publish["environment"] == "npm"
+    assert publish["permissions"] == {"id-token": "write"}
+    assert "actions/upload-artifact" in _pinned_actions(pack["steps"])
+    assert set(_pinned_actions(publish["steps"])) == {"actions/setup-node", "actions/download-artifact"}
+
+    # Exercise the actual checksum guard without invoking the registry.
+    archive = tmp_path / "pi.tgz"
+    archive.write_bytes(b"tested package")
+    checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
+    command = publish["steps"][-1]["run"]
+    assert "${{" not in command
+    fake_npm = tmp_path / "npm"
+    fake_npm.write_text('#!/bin/sh\necho "$@"\n')
+    fake_npm.chmod(0o755)
+    for expected, success in [(checksum, True), ("0" * 64, False), ("", False)]:
+        result = subprocess.run(
+            ["bash", "-e", "-c", command], cwd=tmp_path,
+            env={"PATH": f"{tmp_path}:/usr/bin:/bin:/sbin", "SHA256": expected},
+            capture_output=True, text=True, timeout=10,
+        )
+        assert (result.returncode == 0) is success
+        assert result.stdout.split() == (
+            ["publish", "./pi.tgz", "--access", "public", "--ignore-scripts",
+             "--provenance", "--registry=https://registry.npmjs.org/"] if success else []
+        )
