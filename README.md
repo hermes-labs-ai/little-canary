@@ -239,7 +239,7 @@ Plan for these limits.
 - `verify_export` checks that an export and its manifest are consistent. It does not check authenticity: anyone who can write both files can forge a matching pair.
 - Exit status `0` means the run completed and every record was admitted. `1` means every held record was held for detection only. `2` means some record was held for an operational or coverage reason. `3` means no publication completed.
 
-The [ingest reference](https://github.com/hermes-labs-ai/little-canary/blob/865451f89060d6859a6261a954c1959b79d19693/docs/ingest.md) has the full contract, including input rules, hold reasons, budgets, canary context verification, manifest contents, file publication and exit codes.
+The [ingest reference](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/ingest.md) has the full contract, including input rules, hold reasons, budgets, canary context verification, manifest contents, file publication and exit codes.
 
 ## Put it in front of your agent
 
