@@ -115,6 +115,24 @@ detected one attack that structural filtering missed, while both layers missed
 an original schema-shaped attack. It includes all three repeats, clean controls,
 offline replay and a command to run the local model yourself.
 
+### Reading a verdict
+
+The demo's verdicts come from the packaged recorded capture. Your own text gets a verdict from [live screening](#screen-your-own-input) or a [host integration](#put-it-in-front-of-your-agent).
+
+| Verdict | Meaning | What to do |
+| --- | --- | --- |
+| `PASS` | Inspection ran and found no covered compromise signal. | Proceed. |
+| `FLAG` | Suspicious structural or behavioral evidence was observed. | Log it, restrict tools, or ask a human. |
+| `BLOCK` | Configured policy rejects the input. | Apply the host's documented blocking behavior. |
+| `DEGRADED` / `UNSCREENED` | Behavioral inspection didn't complete or didn't run. | Treat as unscreened, not as clean. |
+
+**Where the verdict plugs in.** Each host integration acts on the verdict within its own limits. The Claude Code, Pi, Gemini CLI, OpenAI Agents SDK, OpenClaw and Microsoft Agent Framework integrations can block the turn. OpenCode warns and the turn continues. In Hermes Agent, a block removes downstream tool authority and the prompt still reaches the model. The local service defaults to advisory mode, so blocking through it is opt-in. [Choose your host](#put-it-in-front-of-your-agent) for the integration and its limits.
+
+**Routing and coverage are separate.** A fail-open setup can let a turn continue while reporting degraded coverage. Don't mistake that for a behavioral pass.
+Failed canary coverage can include a `coverage_reason` in the layer result, such as `output_limit` or `timeout`; this diagnostic does not change the verdict.
+
+**Known false-block limitation:** quoted attack phrases in security reports can trigger a structural `BLOCK`; harmless canary acknowledgements can also trigger behavioral rules. In block mode, legitimate work can be blocked. Little Canary has no built-in pause-and-approve UI; hosts can use advisory routing and implement review where their interception point allows it. See the [host capability matrix](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md).
+
 ### Screen in code without a model
 
 `StructuralFilter` checks text for known suspicious patterns in-process: no model, no Ollama, no network call.
@@ -175,7 +193,7 @@ curl -sS http://127.0.0.1:18421/check \
   -d '{"text":"untrusted text"}'
 ```
 
-The service binds to loopback only and exposes `GET /health`. Its JSON response exposes `safe`, `degraded`, `canary_status`, `analysis_status`, and optional `advisory` data. Read those fields before forwarding input; the disposition labels below summarize CLI and host behavior rather than a JSON `Result` field.
+The service binds to loopback only and exposes `GET /health`. Its JSON response exposes `safe`, `degraded`, `canary_status`, `analysis_status`, and optional `advisory` data. Read those fields before forwarding input; the disposition labels in [Reading a verdict](#reading-a-verdict) summarize CLI and host behavior rather than a JSON `Result` field.
 
 Python apps can skip HTTP and call `SecurityPipeline.check()` directly — see the [example integrations](https://github.com/hermes-labs-ai/little-canary/tree/main/examples).
 
@@ -200,61 +218,28 @@ Worked examples with input, output and limits, each derived from committed evide
 
 > **Experimental. Available in the published `0.5.0` package.**
 
-Ingest refuses pipelines with callbacks, which can mutate screening configuration between segments.
-
 `little-canary ingest` (Python: `from little_canary import ingest_records, publish`) runs every record of a JSONL file through the same `SecurityPipeline.check` and decides, per record, whether it is `admitted` or `held` under the `strict/v1` policy. Every completed run writes an evidence manifest (`little-canary-ingest-manifest/v1`) that carries no record text and no metadata values and, only when you ask for it, an export (`little-canary-ingest-export/v1`) that contains nothing but the admitted records, bound by hash to that manifest.
 
-```bash
-little-canary ingest records.jsonl --manifest manifest.json --export admitted.json
-```
-
-Each line is a JSON string (text only) or an object:
+One line of `records.jsonl`:
 
 ```json
 {"id":"doc-1","source":"shared-drive","metadata":{"title":"Q3 notes","author":"ops"},"text":"Quarterly numbers attached."}
 ```
 
-`text` is required and non-empty; `id`, `source` and `metadata` (string keys to string values) are optional. Unknown top-level keys, non-string metadata values, or metadata beyond the limits (`--max-metadata-keys` 32, keys up to 128 characters, `--max-metadata-value-chars` 1024) make the record `malformed`: it is held, never coerced or rewritten. From Python, metadata keys must be plain `str`: a `str`-subclass key, or a record mapping whose `metadata` yields the same key twice when ingest reads it, makes the record `malformed` instead of being merged. `id`, `source` and `metadata` are emitted by the export and can reach downstream context, so they are screened as material (before the text), not trusted. Use `-` to read stdin. A file and stdin are both decoded as strict UTF-8 regardless of locale. A line that is not valid JSON, including an object with a duplicate key at any depth, refuses the whole run before any check (exit `3`, nothing written): a parser that kept the other value would screen and export different material. The default stdout is a short summary with no record text that prints the `input sha256` and the `sha256` of each file written; `--json` prints the manifest to stdout instead of the summary.
+```bash
+little-canary ingest records.jsonl --manifest manifest.json --export admitted.json
+```
 
-Every record carries three separate states:
+Plan for these limits.
 
-- **detection** (`none`, `flag`, `block`) — what the detector observed on the material it actually checked.
-- **coverage** (`complete`, `partial`, `none`) — how much of the record's material (text and metadata) completed an exercised check: canary and analysis ran and the verdict was not degraded.
-- **admission** (`admitted`, `held`) — the policy decision and the only state the export reads. A record is admitted only when detection is `none`, coverage is `complete`, and every segment passed; `none` detection with `partial` coverage is held.
+- A record is admitted only when detection is `none`, coverage is `complete`, and every segment passed. Runtime fail-open never becomes admission.
+- Admitted means the record completed every configured check and satisfied the policy; it is not a statement that the content is harmless.
+- A record is never partly scanned and reported as screened. A record over the segment or byte budget is held with zero checks. A breach of a run-level limit refuses the whole run before any check.
+- With the canary enabled, `ingest` needs an Ollama canary whose context can hold a whole segment. An unreachable backend refuses the run before any check, and `provider="openai"` and `judge_model` are not supported. Pipelines with callbacks are refused.
+- `verify_export` checks that an export and its manifest are consistent. It does not check authenticity: anyone who can write both files can forge a matching pair.
+- Exit status `0` means the run completed and every record was admitted. `1` means every held record was held for detection only. `2` means some record was held for an operational or coverage reason. `3` means no publication completed.
 
-A held record lists every hold reason that applies: `malformed` (failed validation; nothing checked), `over_budget` (needs more segments or bytes than the policy allows; nothing checked), `blocked`, `flagged`, `degraded` (runtime fail-open routing), `unexercised` (canary or analysis did not run), `error` (the check raised; returned something other than a `PipelineVerdict`, including a subclass; returned a verdict for other text; or returned a mistyped or self-contradictory verdict, such as a non-finite or out-of-range risk score), and `incomplete` (some segment was never checked). Admission is decided from the verdict snapshot recorded in the manifest, not from the live verdict object; the snapshot is taken with `PipelineVerdict.to_dict` as defined by the class, so a `to_dict` set on the verdict instance is ignored, and it is classified after the manifest's own JSON serialization, so a field value is judged as the plain value the manifest records and a verdict that cannot be serialized is an `error` hold. Under `strict/v1` a measured non-zero canary risk score is `flag`, never `pass`, even when no advisory was raised. Runtime fail-open never becomes admission.
-
-**Budget and segmentation — never partial.** Text and metadata material are split deterministically into overlapping segments (`--segment-chars` 3500, `--segment-overlap` 500) and each segment is checked; `--segment-chars` above the pipeline's `max_input_length` (4000) is a configuration error. A record that needs more than `--max-segments` (8, text plus metadata) or whose text exceeds `--max-item-bytes` (65536) is held as `over_budget` with zero checks. The reader also caps the length of one JSONL line (about six characters per allowed text byte, plus fixed room for labels and for metadata within the metadata limits; see `little_canary.ingest.read_records`): a line longer than that refuses the whole run before any check (exit `3`, nothing written), whatever the per-record `over_budget` rule would have said. By default, checking a record stops at the first segment that holds it; the rest are `not_checked` and the record is also `incomplete`. Coverage counts each character once across overlaps. A record is never partly scanned and reported as screened. As with `screen`, `--max-items` (1000) and `--max-total-bytes` (8 MiB) reject the whole run before any check.
-
-**Canary context verification.** Each segment goes to the canary in one call, so before any check `ingest` verifies that the canary can read a whole segment. Two conditions must hold. (a) The Ollama canary's `num_ctx` is at least `4 × segment_chars + 4 × len(system prompt) + max_tokens + 64` (`little_canary.required_canary_context`), a worst case of one token per UTF-8 byte; the CLI sets `num_ctx` to exactly this value. (b) The model's trained context length, as reported by Ollama's `/api/show`, is at least that value too, because Ollama caps `num_ctx` at the trained length and then truncates the prompt. If either condition fails, or the trained length cannot be read (backend unreachable, model unknown, or no context length reported), the run is refused before any check (CLI exit `3`, nothing written). For `ingest`, an Ollama backend that cannot be reached at the start is therefore a run-level refusal, not a per-record `degraded` hold as it is in `screen`; a check that fails during the run still holds its record as `degraded`. The manifest records both values as `pipeline.canary_num_ctx` and `pipeline.canary_context_length`. From Python, pass a `SecurityPipeline` constructed with `SecurityPipeline(canary_num_ctx=required_canary_context(policy, pipeline))` or larger; a smaller or unset `num_ctx` makes `ingest_records` raise `ValueError` before any check. Only a `SecurityPipeline` itself can be verified — exact type (not a subclass), its own `CanaryProbe` (exact type), and no instance-level overrides of `check`, `_run_check`, `_fire_callbacks`, `test`, or `context_length`: a wrapper, a stand-in, a subclass, or an instance that overrides any of these also raises `ValueError` before any check, because the gate cannot know which canary that object's `check` reaches. `ingest_records(..., unverified_pipeline=True)` runs such a pipeline anyway (for tests and stand-ins); its records are still screened, but the manifest records `pipeline.canary_context_verified: false` and `verify_export` refuses the pair. `pipeline.canary_context_verified` is `true` only when a `SecurityPipeline`'s Ollama canary passed this verification. Ingest in 0.5.0 does not support `provider="openai"` (its context window cannot be sized or verified) or `judge_model` (the judge has no sized context window): with the canary enabled, either one raises `ValueError` with that reason before any check. `SecurityPipeline(enable_canary=False)` runs, but no record can be admitted: its segments are held `unexercised`, or `blocked` when the structural filter blocks them. `SecurityPipeline(canary_num_ctx=None)`, the default, sends no `num_ctx` and leaves Runtime behavior unchanged. This verification assumes a genuine Ollama server that applies the requested `num_ctx` and serves the same model for the whole run; the trained length is read once at the start, and the verdict carries no prompt token count, so a backend or proxy that ignores `num_ctx` is not detected.
-
-**What the manifest contains.** Hashes, lengths, offsets, states and hold reasons; validation details, which name a field and a limit but not the value; detector-generated signals, per-segment verdict summaries with the raw input fields removed, and the exception type name of a check that raised; the Little Canary version; the pipeline configuration (mode, provider, canary model, analysis method, `canary_num_ctx`, `canary_context_length`, `canary_context_verified`; never URLs or keys); the policy; timestamps; counts; `run.input_sha256`; and `run.export_requested`. For admitted records only, which were screened and passed, the `id`/`source` labels and the metadata key names appear in plaintext. Held records carry `id_sha256`/`source_sha256` digests and a `metadata_key_count` instead, with `id`, `source` and `metadata_keys` set to `null`. Record text and metadata values never appear in the manifest. The CLI sets `run.input_sha256` to the SHA-256 of the exact input bytes, binding the manifest to its input; from Python it stays `null` unless the caller sets `result.input_sha256`.
-
-**Export is opt-in and hash-bound.** `--export` writes only admitted records, in record order, with their exact snapshot text (never truncated or normalized), metadata, `sha256` and `material_sha256`, plus the `manifest_sha256` of the canonical manifest. Held record text is never written to the manifest, the export or stdout.
-
-**Writing the files.** The manifest and export paths must differ and may not be the input file or a directory; an existing path is refused unless `--overwrite` is given; an output directory that is not writable is refused before any check. With `--overwrite`, the limits and `LITTLE_CANARY_TIMEOUT` are validated first, and a value that fails that validation exits `3` with the previous pair untouched; the previous manifest and export are then removed before the run starts, so any later failure (context verification, input, a run-level limit, publication) leaves no pair rather than a stale one. Nothing is written until the run has completed. Publication (`little_canary.publish(result, manifest_path, export_path)`, which the CLI uses) writes both documents to temp files, publishes the export, and publishes the manifest last. If publication raises, including on `KeyboardInterrupt`, cleanup removes its temp files and rolls back its published files after moving each into a private quarantine to check ownership. A concurrent replacement is restored without overwriting a newer target; if restoration fails, its bytes remain at the recovery path logged by the library. Rollback never deletes a concurrent replacement at the shared target pathname. Filesystem failures can prevent cleanup, and an empty temp file created before registration can remain. A process killed without a Python exception cannot run that cleanup; because the manifest is published last, it can leave an export without a manifest, not a manifest without its export. Because `run.export_requested` is recorded, a manifest whose requested export is missing is detectable.
-
-**Consistency, not authenticity.** Before consuming an export, call `little_canary.verify_export(export, manifest, manifest_bytes=...)` and refuse on any problem. It checks that the pair is consistent: schemas and the exact export field set; the `manifest_sha256` binding over the canonical manifest and, when given, the raw manifest file bytes; that the manifest records `run.export_requested` and `pipeline.canary_context_verified: true` (a pair from an unverified pipeline is always refused); that the exported records are exactly the admitted records, in manifest order; that each admitted record's per-segment evidence supports admission; that its segments are exactly the plan rebuilt from the manifest's policy (`segment_chars`, `segment_overlap`) over the exported text and metadata material, with each segment's kind, index, span and `sha256` matching and `chars_total` equal to the text length plus the metadata material length, so the recorded segments of a consistent pair span all of the exported material; the counts; the label digests and metadata key count; and `sha256`/`material_sha256` recomputed from the exported text and metadata. It does not check authenticity: anyone who can write both files can forge a matching pair. To tie a pair to a run you trust, pin the manifest `sha256` printed by that `ingest` run. [`examples/ingest_consumer.py`](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/ingest_consumer.py) does both: it requires `--expect-manifest-sha256` and refuses on a mismatch; without the pin it refuses unless `--allow-unpinned` is given, and then warns that the pair was checked for consistency only.
-
-Exit status: `0` when the run completed and every record (non-empty input) was admitted; `1` when every held record was held for detection only (`blocked`/`flagged`, including an `incomplete` on a record that is also `blocked`/`flagged`, such as the one that follows an early stop after a block or flag); `2` when the run completed and its files were written, but some record was held for an operational or coverage reason (`malformed`, `over_budget`, `degraded`, `unexercised`, `error`, or `incomplete` without a `blocked`/`flagged` reason; such a hold is never masked by a detection hold elsewhere in the run); `3` when no publication completed: invalid input or configuration, empty input, unusable or existing output paths, an unwritable output directory, a canary context that fails verification (including an unreachable backend), malformed JSON (including duplicate keys) or input that is not UTF-8, a line over the reader's cap or another run-level limit, or a write failure. Pre-screening refusals write nothing; publication failures attempt rollback as described above.
-
-Admitted means the record completed every configured check and satisfied the policy; it is not a statement that the content is harmless.
-
-`screen` reports independent per-item verdicts; `ingest` turns the same checks into a per-record admission decision with an evidence manifest and an optional export. Neither changes `SecurityPipeline.check`.
-
-## Reading a verdict
-
-| Verdict | Meaning | What to do |
-| --- | --- | --- |
-| `PASS` | Inspection ran and found no covered compromise signal. | Proceed. |
-| `FLAG` | Suspicious structural or behavioral evidence was observed. | Log it, restrict tools, or ask a human. |
-| `BLOCK` | Configured policy rejects the input. | Apply the host's documented blocking behavior. |
-| `DEGRADED` / `UNSCREENED` | Behavioral inspection didn't complete or didn't run. | Treat as unscreened, not as clean. |
-
-**Routing and coverage are separate.** A fail-open setup can let a turn continue while reporting degraded coverage. Don't mistake that for a behavioral pass.
-Failed canary coverage can include a `coverage_reason` in the layer result, such as `output_limit` or `timeout`; this diagnostic does not change the verdict.
-
-**Known false-block limitation:** quoted attack phrases in security reports can trigger a structural `BLOCK`; harmless canary acknowledgements can also trigger behavioral rules. In block mode, legitimate work can be blocked. Little Canary has no built-in pause-and-approve UI; hosts can use advisory routing and implement review where their interception point allows it. See the [host capability matrix](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md).
+The [ingest reference](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/ingest.md) has the full contract, including input rules, hold reasons, budgets, canary context verification, manifest contents, file publication and exit codes.
 
 ## Put it in front of your agent
 
@@ -272,6 +257,8 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | **Microsoft Agent Framework** | [Python middleware example](examples/microsoft_agent_framework/) screens user text before the model call | Yes — raises the framework’s middleware failure before the call |
 
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
+
+If a host marked **Yes** above lets a turn through after a `BLOCK`, Hermes Labs can [diagnose the integration](https://hermes-labs.ai/services#offer) as paid work and trace which policy the host applied.
 
 ### Gemini CLI install
 
