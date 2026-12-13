@@ -239,7 +239,7 @@ Plan for these limits.
 - `verify_export` checks that an export and its manifest are consistent. It does not check authenticity: anyone who can write both files can forge a matching pair.
 - Exit status `0` means the run completed and every record was admitted. `1` means every held record was held for detection only. `2` means some record was held for an operational or coverage reason. `3` means no publication completed.
 
-The [ingest reference](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/ingest.md) has the full contract, including input rules, hold reasons, budgets, canary context verification, manifest contents, file publication and exit codes.
+The [ingest reference](https://github.com/hermes-labs-ai/little-canary/blob/865451f89060d6859a6261a954c1959b79d19693/docs/ingest.md) has the full contract, including input rules, hold reasons, budgets, canary context verification, manifest contents, file publication and exit codes.
 
 ## Put it in front of your agent
 
@@ -258,7 +258,9 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
 
-If a host marked **Yes** above lets a turn through after a `BLOCK`, Hermes Labs can [diagnose the integration](https://hermes-labs.ai/services#offer) as paid work and trace which policy the host applied.
+If a host marked **Yes** lets a turn through after a `BLOCK`, check its mode and interception point first. Report suspected vulnerabilities privately through the [security policy](https://github.com/hermes-labs-ai/little-canary/blob/main/SECURITY.md). For other bugs, [open an issue](https://github.com/hermes-labs-ai/little-canary/issues) with a safe reproducer and the observed result.
+
+For help tracing which policy your host applied, Hermes Labs offers a paid [integration diagnosis](https://hermes-labs.ai/services#offer).
 
 ### Gemini CLI install
 
