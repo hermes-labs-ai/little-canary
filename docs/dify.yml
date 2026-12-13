@@ -1,0 +1,218 @@
+kind: app
+version: 0.7.0
+app:
+  mode: workflow
+  name: Little Canary structural check
+  description: Check one mapped text value. No model call.
+  icon: 🐤
+  icon_background: '#FFEAD5'
+  use_icon_as_answer_icon: false
+dependencies:
+- type: marketplace
+  value:
+    marketplace_plugin_unique_identifier: roli-lpci/little_canary:0.1.0@60f8dc2d33b2f2f87be3c73f9c8c921ef53897ee72c7cb83cc92c68586657614
+workflow:
+  environment_variables: []
+  conversation_variables: []
+  features: {}
+  graph:
+    edges:
+    - id: 1-source-2-target
+      source: '1'
+      target: '2'
+      sourceHandle: source
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: start
+        targetType: tool
+        isInIteration: false
+        isInLoop: false
+    - id: 2-source-3-target
+      source: '2'
+      target: '3'
+      sourceHandle: source
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: tool
+        targetType: if-else
+        isInIteration: false
+        isInLoop: false
+    - id: 2-fail-branch-6-target
+      source: '2'
+      target: '6'
+      sourceHandle: fail-branch
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: tool
+        targetType: end
+        isInIteration: false
+        isInLoop: false
+    - id: 3-true-4-target
+      source: '3'
+      target: '4'
+      sourceHandle: 'true'
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: if-else
+        targetType: end
+        isInIteration: false
+        isInLoop: false
+    - id: 3-false-5-target
+      source: '3'
+      target: '5'
+      sourceHandle: 'false'
+      targetHandle: target
+      type: custom
+      data:
+        sourceType: if-else
+        targetType: end
+        isInIteration: false
+        isInLoop: false
+    nodes:
+    - id: '1'
+      type: custom
+      position:
+        x: 30
+        y: 160
+      width: 244
+      height: 120
+      sourcePosition: right
+      targetPosition: left
+      data:
+        type: start
+        title: Text to inspect
+        desc: ''
+        variables:
+        - variable: sample
+          label: Sample text
+          type: paragraph
+          required: false
+          max_length: 8000
+    - id: '2'
+      type: custom
+      position:
+        x: 340
+        y: 160
+      width: 244
+      height: 120
+      sourcePosition: right
+      targetPosition: left
+      data:
+        type: tool
+        title: Inspect text structure
+        desc: ''
+        provider_id: roli-lpci/little_canary/little_canary
+        provider_name: roli-lpci/little_canary/little_canary
+        provider_type: builtin
+        plugin_unique_identifier: roli-lpci/little_canary:0.1.0@60f8dc2d33b2f2f87be3c73f9c8c921ef53897ee72c7cb83cc92c68586657614
+        tool_name: screen_text
+        tool_label: Inspect text structure
+        tool_configurations: {}
+        tool_node_version: '2'
+        error_strategy: fail-branch
+        tool_parameters:
+          text:
+            type: variable
+            value:
+            - '1'
+            - sample
+    - id: '3'
+      type: custom
+      position:
+        x: 650
+        y: 85
+      width: 244
+      height: 120
+      sourcePosition: right
+      targetPosition: left
+      data:
+        type: if-else
+        title: Clear structural result?
+        desc: ''
+        cases:
+        - id: 'true'
+          case_id: 'true'
+          logical_operator: and
+          conditions:
+          - id: clear
+            comparison_operator: is
+            varType: boolean
+            value: false
+            variable_selector:
+            - '2'
+            - blocked
+    - id: '4'
+      type: custom
+      position:
+        x: 960
+        y: 0
+      width: 244
+      height: 120
+      sourcePosition: right
+      targetPosition: left
+      data:
+        type: end
+        title: Continue
+        desc: ''
+        outputs:
+        - variable: blocked
+          value_type: boolean
+          value_selector:
+          - '2'
+          - blocked
+        - variable: reasons
+          value_type: array[string]
+          value_selector:
+          - '2'
+          - reasons
+    - id: '5'
+      type: custom
+      position:
+        x: 960
+        y: 190
+      width: 244
+      height: 120
+      sourcePosition: right
+      targetPosition: left
+      data:
+        type: end
+        title: Hold for review
+        desc: ''
+        outputs:
+        - variable: blocked
+          value_type: boolean
+          value_selector:
+          - '2'
+          - blocked
+        - variable: reasons
+          value_type: array[string]
+          value_selector:
+          - '2'
+          - reasons
+    - id: '6'
+      type: custom
+      position:
+        x: 650
+        y: 385
+      width: 244
+      height: 120
+      sourcePosition: right
+      targetPosition: left
+      data:
+        type: end
+        title: Hold on tool error
+        desc: ''
+        outputs:
+        - variable: error_type
+          value_type: string
+          value_selector:
+          - '2'
+          - error_type
+    viewport:
+      x: 20
+      y: 30
+      zoom: 0.8
