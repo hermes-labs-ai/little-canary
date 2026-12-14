@@ -1,17 +1,49 @@
-# Little Canary for Pi
+# Little Canary for Pi and Oh My Pi
 
-Little Canary screens submitted Pi input through a local service before Pi
-starts the agent turn. In advisory mode, a flagged prompt continues with a
-warning. If the service returns an unsafe verdict under a blocking policy, the
-extension handles the input before Pi sends it to a model.
+Screen submitted text for prompt injection through a local Little Canary
+service. Advisory mode warns and continues. With a blocking policy, an
+explicit unsafe verdict asks the host to stop the input. If screening is
+unavailable, the extension warns and continues.
 
-**Oh My Pi users** — In Oh My Pi 19.6.1, version 0.5.1 from npm can display
-a block notice and still send the input to the model. The Pi install commands
-below target Pi. See the [Oh My Pi test and source install](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md#oh-my-pi).
+**Upgrade warning.** In Oh My Pi 19.6.1, version 0.5.1 from npm can show a block notice
+and still send the input to the model. Version 0.5.2 returns both hosts’
+stop signals. In RPC tests with synthetic verdicts, Pi 1.10.0 and Oh My Pi
+19.6.1 stopped before the agent turn on an unsafe verdict and forwarded the
+safe control to a local model stub.
+
+## Install in your client
+
+Use one install method per profile. Once npm lists version 0.5.2, choose
+your client below. Check that it lists version 0.5.2 and restart the client.
+The extension needs a [running screening service](#run-the-screening-service).
+
+**Oh My Pi**
+
+```sh
+omp plugin install @hermes-labs/little-canary-pi@0.5.2
+omp plugin list --json
+```
+
+**Pi**
+
+```sh
+pi install npm:@hermes-labs/little-canary-pi@0.5.2
+pi list
+```
+
+If npm does not have 0.5.2 yet, use the
+[Oh My Pi source install](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md#oh-my-pi)
+or pin the corrected source in Pi.
+
+```sh
+pi install git:github.com/hermes-labs-ai/little-canary@1407c0f3c578ed02c1fedf0b96c023aa5391f321
+pi list
+```
 
 ## Replay the analyzer
 
-Run the replay with [uv](https://docs.astral.sh/uv/).
+Run the recorded Python analyzer check with [uv](https://docs.astral.sh/uv/).
+The 0.5.1 pin here is for the Python replay, separate from the extension.
 
 ```sh
 uvx --from little-canary==0.5.1 little-canary demo --replay
@@ -28,19 +60,6 @@ Expect `PASS` for the clean case, `BLOCK` for the recorded test case, and
 `REPLAY VERIFIED`. Replay exercises the analyzer against recorded canary
 output with zero model calls. `REPLAY UNAVAILABLE` means the build could
 not exercise a recording.
-
-## Install in Pi
-
-Install the extension from the reviewed GitHub source. This command pins
-the source for the 0.5.1 release.
-
-```sh
-pi install git:github.com/hermes-labs-ai/little-canary@5587b5565e90057785c3f30a03f58337cfeadee6
-pi list
-```
-
-Pi loads `plugins/pi/index.js` through the root manifest and keeps the
-commit pinned on update. The Pi Package Catalog lists npm packages.
 
 ## Run the screening service
 
