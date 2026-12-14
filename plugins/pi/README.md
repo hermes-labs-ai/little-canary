@@ -5,6 +5,10 @@ starts the agent turn. In advisory mode, a flagged prompt continues with a
 warning. If the service returns an unsafe verdict under a blocking policy, the
 extension handles the input before Pi sends it to a model.
 
+**Oh My Pi users** — In Oh My Pi 19.6.1, version 0.5.1 from npm can display
+a block notice and still send the input to the model. The Pi install commands
+below target Pi. See the [Oh My Pi test and source install](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md#oh-my-pi).
+
 ## Replay the analyzer
 
 Run the replay with [uv](https://docs.astral.sh/uv/).
