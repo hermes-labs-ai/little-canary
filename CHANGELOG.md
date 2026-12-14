@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Benchmark and latency figures in entries before `0.3.3` are historical release notes, not current support or performance claims.
 
-## [0.5.2] - Unreleased
+## [Unreleased]
+
+## [0.5.2] - 2026-12-14
 
 ### Fixed
 

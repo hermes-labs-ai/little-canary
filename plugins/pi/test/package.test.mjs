@@ -20,7 +20,17 @@ test("README pins the Git install to the dual-host fix and identifies affected n
   const releaseCommit = "1407c0f3c578ed02c1fedf0b96c023aa5391f321";
   assert.ok(readme.includes(`pi install git:github.com/hermes-labs-ai/little-canary@${releaseCommit}\n`));
   assert.match(readme, /Oh My Pi 19[.]6[.]1, version 0[.]5[.]1 from npm/);
-  assert.doesNotMatch(readme, /^pi install npm:@hermes-labs\/little-canary-pi\b/m);
+  assert.ok(readme.includes(`pi install npm:${manifest.name}@${manifest.version}\n`));
+  assert.ok(readme.includes(`omp plugin install ${manifest.name}@${manifest.version}\n`));
+  assert.doesNotMatch(readme, /^(?:pi install npm:|omp plugin install )@hermes-labs\/little-canary-pi$/m);
+});
+
+test("both catalogs can discover the same extension entry point", () => {
+  for (const word of ["pi-package", "omp-extension", "prompt-injection"]) {
+    assert.ok(manifest.keywords.includes(word));
+  }
+  assert.deepEqual(manifest.pi.extensions, ["./index.js"]);
+  assert.deepEqual(manifest.omp?.extensions ?? manifest.pi.extensions, ["./index.js"]);
 });
 
 test("repository-root manifest exposes only the Pi extension to Git installs", () => {
