@@ -6,7 +6,8 @@ warning. If the service returns an unsafe verdict under a blocking policy, the
 extension handles the input before Pi sends it to a model.
 
 **Oh My Pi users** — In Oh My Pi 19.6.1, version 0.5.1 from npm can display
-a block notice and still send the input to the model. The Pi install commands
+a block notice and still send the input to the model. Version 0.5.2 sends both
+hosts’ stop signals on an explicit unsafe verdict. The Pi install commands
 below target Pi. See the [Oh My Pi test and source install](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md#oh-my-pi).
 
 ## Replay the analyzer
@@ -32,10 +33,10 @@ not exercise a recording.
 ## Install in Pi
 
 Install the extension from the reviewed GitHub source. This command pins
-the source for the 0.5.1 release.
+the commit that added the Oh My Pi fix.
 
 ```sh
-pi install git:github.com/hermes-labs-ai/little-canary@5587b5565e90057785c3f30a03f58337cfeadee6
+pi install git:github.com/hermes-labs-ai/little-canary@1407c0f3c578ed02c1fedf0b96c023aa5391f321
 pi list
 ```
 

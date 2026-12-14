@@ -15,10 +15,11 @@ test("Pi package version matches the core release", () => {
   assert.equal(manifest.version, version);
 });
 
-test("README documents the working Git install, not the unpublished npm package", () => {
+test("README pins the Git install to the dual-host fix and identifies affected npm users", () => {
   const readme = readFileSync(resolve(root, "README.md"), "utf8");
-  const releaseCommit = "5587b5565e90057785c3f30a03f58337cfeadee6";
+  const releaseCommit = "1407c0f3c578ed02c1fedf0b96c023aa5391f321";
   assert.ok(readme.includes(`pi install git:github.com/hermes-labs-ai/little-canary@${releaseCommit}\n`));
+  assert.match(readme, /Oh My Pi 19[.]6[.]1, version 0[.]5[.]1 from npm/);
   assert.doesNotMatch(readme, /^pi install npm:@hermes-labs\/little-canary-pi\b/m);
 });
 
