@@ -183,12 +183,12 @@ workflow:
         title: Hold for review
         desc: ''
         outputs:
-        - variable: blocked
+        - variable: review_blocked
           value_type: boolean
           value_selector:
           - '2'
           - blocked
-        - variable: reasons
+        - variable: review_reasons
           value_type: array[string]
           value_selector:
           - '2'

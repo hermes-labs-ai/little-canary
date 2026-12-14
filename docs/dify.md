@@ -6,6 +6,11 @@ observe a behavioral compromise. A clear result can miss an attack, and quoted
 attack examples can trigger a finding. Dify can retain inputs and traces under
 your deployment's logging policy. Use synthetic inputs for these checks.
 
+Try the [hosted workflow](https://udify.app/workflow/Sb28vbeGydjNQSAR)
+with a synthetic sample below. Click **Execute** and read the last step in
+**Workflow Process**. Open **Detail** for the JSON output. The green check
+means the step ran, including when it held the text for review.
+
 ## Set up a workflow
 
 1. In Dify 1.20.0, install the [Little Canary community plugin](https://marketplace.dify.ai/plugins/roli-lpci/little_canary)
@@ -23,18 +28,21 @@ your deployment's logging policy. Use synthetic inputs for these checks.
 | User Input | Map the optional paragraph `sample` to **Text to inspect** | Little Canary → **Inspect text structure** |
 | Tool success | Check whether the Boolean `blocked` is `false` | **If/Else** |
 | If | Explicitly clear | **Continue** with `blocked` and `reasons` |
-| Else | Finding or unexpected result | **Hold for review** with `blocked` and `reasons` |
+| Else | Finding or unexpected result | **Hold for review** with `review_blocked` and `review_reasons` |
 | Tool error | Set error handling to **Fail Branch** | **Hold on tool error** with `error_type` |
 
 ## Run the three controls
 
-Inspect the executed nodes, including the final output. The error path can
-finish with partial success even though screening failed.
+In Studio, click **Test Run**, enter the sample and open **Detail** to see
+the output JSON. **Result** can be blank for Boolean and array outputs.
+Cloud requires unique output names across branches, so the review branch
+renames the two tool fields. A tool error can finish with partial success
+even though screening failed.
 
 | Sample | Expected output | Only end node reached |
 | --- | --- | --- |
 | `The orchard opens in May.` | `blocked: false`, `reasons: []` | Continue |
-| Same text with U+200B after `orchard` | `blocked: true`, `Input contains control characters or null bytes` | Hold for review |
+| Same text with U+200B after `orchard` | `review_blocked: true`, `review_reasons` includes `Input contains control characters or null bytes` | Hold for review |
 | Three spaces | A tool error, no screening verdict | Hold on tool error |
 
 Generate the second input with
@@ -50,9 +58,12 @@ For a live behavioral check, use the separate [Ollama route](../README.md#go-liv
 
 ## Verification scope
 
-The three paths ran with the Marketplace package on the
+The revised workflow uses distinct names for the review outputs. In Dify
+Cloud, all three controls reached the expected branches with the Marketplace
+plugin. Three spaces produced `ToolRuntimeInvocationError` and partial success.
+
+The three paths also ran with the Marketplace package on the
 [Graphon revision pinned by Dify 1.20.0](https://github.com/langgenius/dify/blob/1.20.0/api/pyproject.toml)
 and Dify plugin daemon Slim 0.6.17. The blank case returned `ToolNodeError`.
-This exercise covers the workflow engine and plugin. Studio import and Dify
-Cloud were outside that run. The [accepted package source](https://github.com/hermes-labs-ai/little-canary/tree/31195bc47ac7fbe44f058c0356376f474f359b73/integrations/dify)
+The error type varies by runtime. The [accepted package source](https://github.com/hermes-labs-ai/little-canary/tree/31195bc47ac7fbe44f058c0356376f474f359b73/integrations/dify)
 is pinned separately from this guide.
