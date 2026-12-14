@@ -21,9 +21,11 @@ the skill's runner separately pins the Python package to `little-canary==0.5.1`.
 Installing the skill copies instructions and its license. It does not install
 the Python runner, start a service, or make a model call.
 
-Keep the commit pin: an unpinned GitHub CLI install selects the latest GitHub
-release, whose earlier snapshot does not contain this standard skill path.
-The Python release and its existing tags remain unchanged.
+Keep the commit pin to install exactly what you previewed. Without a pin,
+GitHub CLI selects the latest GitHub release, which can change between runs.
+For example, [v0.5.2](https://github.com/hermes-labs-ai/little-canary/tree/v0.5.2/skills/little-canary)
+includes the same skill files as the pinned commit. Its runner still uses
+`little-canary==0.5.1`.
 
 Use the skill's offline replay to check the released analyzer. A replay result
 does not establish current live-model coverage. See [the skill](little-canary/SKILL.md)
