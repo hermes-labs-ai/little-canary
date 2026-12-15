@@ -64,6 +64,27 @@ def test_release_version_surfaces_are_aligned():
     assert _match("CHANGELOG.md", r"^## \[([^\]]+)\] - ") == __version__
 
 
+@pytest.mark.parametrize("source, section", [
+    ("llms.txt", r"^```sh\n([\s\S]*?)^```$"),
+    ("plugins/openclaw/README.md", r"^## Install\n([\s\S]*?)(?:^## |\Z)"),
+])
+def test_current_python_install_commands_use_release_version(source, section):
+    # Include inline fallback commands, but leave historical examples and host pins alone.
+    commands = _match(source, section)
+    pins = re.findall(r"""\bpip\s+install\s+['"]?little-canary==([^\s'"`]+)""", commands)
+    assert set(pins) == {__version__}
+
+
+def test_pypi_readme_links_to_repository_examples():
+    readme = _read("README.md")
+    for target in (
+        "blob/main/examples/schema_probe/README.md",
+        "blob/main/docs/examples/README.md",
+        "tree/main/examples/microsoft_agent_framework",
+    ):
+        assert f"](https://github.com/hermes-labs-ai/little-canary/{target})" in readme
+
+
 def test_current_release_metadata_uses_canonical_repository_identity():
     canonical_repository = "https://github.com/hermes-labs-ai/little-canary"
     current_metadata = {

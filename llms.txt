@@ -5,7 +5,7 @@ Prompt injection detection library for LLM apps and agents.
 Package: `little-canary`, Python 3.9+.
 
 ```sh
-python -m pip install 'little-canary==0.5.1'
+python -m pip install 'little-canary==0.5.2'
 little-canary --version
 little-canary demo
 ```
