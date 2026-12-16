@@ -32,6 +32,40 @@
       ]
     },
     {
+      "id": "strands-agents",
+      "name": "Strands Agents",
+      "observed_version": "1.70.0",
+      "shipped_artifact": "examples/strands_agents/screening.py",
+      "doc_anchor": "### Strands Agents",
+      "inbound": {
+        "shipped": false,
+        "event": null,
+        "interception_point": null,
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": false,
+        "runtime_evidence": "The example covers a final tool result only."
+      },
+      "tool_result": {
+        "shipped": true,
+        "event": "AfterToolCallEvent",
+        "interception_point": "after a selected tool runs, before its final text result reaches the next model request",
+        "can_withhold_text": true,
+        "runtime_certified": true,
+        "runtime_evidence": "Released Strands Agents 1.70.0 and Little Canary 0.5.2 ran the sample with a scripted Strands model. Both the next model request and conversation history received the original result after an allowed scripted canary response and the fixed replacement after restricted, unavailable, or incomplete coverage. A separate loopback Ollama run observed an allow for one synthetic stock note."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "BeforeToolCallEvent",
+        "shipped": false
+      },
+      "caveats": [
+        "Register this opt-in source example on the agent and name the tool to screen.",
+        "Only a single nonblank UTF-8 text block up to 4000 bytes is eligible. The example replaces the selected tool's final result when behavioral coverage is missing, even when the pipeline routes the text as safe.",
+        "The replacement reaches the next model request and the turn continues. The hook runs after execution. It does not govern earlier streaming events, prior messages, or other tools."
+      ]
+    },
+    {
       "id": "claude-code",
       "name": "Claude Code",
       "observed_version": "2.1.261",
