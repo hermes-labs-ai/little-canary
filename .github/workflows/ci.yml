@@ -113,6 +113,45 @@ jobs:
           cd "$RUNNER_TEMP"
           "$runner" -IB -m pytest -q -p no:cacheprovider "$GITHUB_WORKSPACE/examples/microsoft_agent_framework/test_middleware.py"
 
+  llm-plugin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Test the installed LLM plugin against released Little Canary
+        run: |
+          venv="$RUNNER_TEMP/little-canary-llm"
+          python -m venv "$venv"
+          runner="$venv/bin/python"
+          export LLM_USER_PATH="$RUNNER_TEMP/little-canary-llm-user"
+          export PIP_INDEX_URL=https://pypi.org/simple
+          cd "$RUNNER_TEMP"
+          "$runner" -m pip install llm==0.38 pytest==9.2.0
+          "$venv/bin/llm" install "$GITHUB_WORKSPACE/integrations/llm"
+          "$runner" -IB - <<'PY'
+          import sys
+          from importlib.metadata import distribution
+          from pathlib import Path
+
+          import little_canary
+
+          installed = distribution("little-canary")
+          origin = Path(little_canary.__file__).resolve()
+          assert installed.version == "0.5.2"
+          assert installed.read_text("direct_url.json") is None
+          assert origin == Path(installed.locate_file("little_canary/__init__.py")).resolve()
+          assert origin.is_relative_to(Path(sys.prefix).resolve())
+          print(f"Little Canary {installed.version} loaded from {origin}")
+          PY
+          "$runner" -IB -m pytest -q -p no:cacheprovider --import-mode=importlib "$GITHUB_WORKSPACE/integrations/llm/tests"
+
   package-smoke:
     runs-on: ubuntu-latest
 
