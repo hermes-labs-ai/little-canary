@@ -263,6 +263,7 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | Host | Integration | Can it block the turn? |
 | --- | --- | --- |
 | **Claude Code** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/claude-code) screens `UserPromptSubmit` | Yes |
+| **Qwen Code** | [Opt-in extension](plugins/qwen-code/) screens Qwen's captured `submitted_prompt` | Yes — for an eligible submission rejected by the local service |
 | **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) flags submitted `chat.message` text | No — advisory warning only |
 | **Pi** | [Extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) screens submitted `input` | Yes — when the service returns an unsafe verdict |
 | **Gemini CLI** | [Extension](#gemini-cli-install) screens `BeforeAgent`; install below | Yes — denies the run before the loop starts |

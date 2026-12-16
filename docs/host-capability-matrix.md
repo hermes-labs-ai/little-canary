@@ -13,7 +13,7 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks eleven host surfaces;
+A host can have one without the other. The matrix tracks twelve host surfaces;
 Little Canary ships an outbound tool gate for exactly one.
 OpenCode and Strands Agents have text tool-result hooks that run after tool
 execution and before the next model request.
@@ -27,6 +27,7 @@ The machine-readable source of truth for this page is
 | Host | Observed version | Inbound event | Can refuse the prompt? | Little Canary ships it | Outbound tool veto shipped |
 |---|---|---|---|---|---|
 | Claude Code | 2.1.261 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes | no |
+| Qwen Code | 0.30.3 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | opt-in native extension | no |
 | OpenCode | 1.18.32 | `chat.message` | **no** — warning only | yes | no |
 | Pi | 0.87.1, 0.99.2 and 1.10.0 | `input` | **yes** — `{"action":"handled"}` | yes | no |
 | Codex CLI | 0.154.0 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes, install route certified; interception not observed | no |
@@ -37,6 +38,27 @@ The machine-readable source of truth for this page is
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
 | Strands Agents | 1.70.0 | — | — | standalone Python tool-result example | no |
+
+### Qwen Code
+
+The [native extension](../plugins/qwen-code/) sends only Qwen's captured
+`submitted_prompt` projection to the loopback Little Canary service. The
+operator enables screening with the installed script. The hook reads its
+enablement, loopback port and status preference from the private configuration
+beside that script. With Qwen Code 0.30.3 on
+macOS, a scripted local verdict withheld the headless turn before any primary
+model request. The installed extension screened a fresh interactive submission
+and first headless submission. A tool continuation made a second primary model
+request within the same turn, with one screening call for the original prompt.
+
+An exercised check covers the captured projection. When the projection
+contains only a paste placeholder, the expanded clipboard text remains
+uninspected. An unchanged recalled line in the tested TUI supplied the field
+again and was screened again. When Qwen omits the captured field, the turn
+proceeds uninspected. Service failures and
+passing verdicts with incomplete coverage allow the turn and report
+`inspection=unavailable` in the optional local status file. This extension
+covers the submitted projection before the primary model request.
 
 ### Strands Agents
 

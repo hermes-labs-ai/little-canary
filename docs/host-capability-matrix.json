@@ -91,6 +91,32 @@
       ]
     },
     {
+      "id": "qwen-code",
+      "name": "Qwen Code",
+      "observed_version": "0.30.3",
+      "shipped_artifact": "plugins/qwen-code",
+      "doc_anchor": "### Qwen Code",
+      "inbound": {
+        "shipped": true,
+        "event": "UserPromptSubmit",
+        "interception_point": "Qwen's captured submitted text before the primary model request",
+        "deny_channel": true,
+        "deny_wire": "{\"decision\": \"block\", \"reason\": \"...\"}",
+        "runtime_certified": true,
+        "runtime_evidence": "A native QwenCode-origin install on macOS screened fresh interactive and first headless submissions on Qwen Code 0.30.3. A scripted reject yielded zero primary model requests. A tool continuation made two scripted primary requests and one check for the original submission. Disabled and uninstalled controls made zero screening requests."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "PreToolUse",
+        "shipped": false
+      },
+      "caveats": [
+        "Screening requires explicit enablement in the installed extension's private configuration and a local Little Canary service.",
+        "An exercised check covers the captured projection. Missing submitted text and expanded paste content represented only by a placeholder are uninspected. Files, previous turns and tool results are outside the captured projection.",
+        "A failed check or passing verdict with incomplete coverage allows the turn. The optional local status file reports inspection and routing separately."
+      ]
+    },
+    {
       "id": "opencode",
       "name": "OpenCode",
       "observed_version": "1.18.32",

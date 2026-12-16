@@ -44,6 +44,7 @@ COMMAND_HOOK_MANIFESTS = {
     "claude-code": (Path("plugins/claude-code/hooks/hooks.json"), "UserPromptSubmit"),
     "codex-cli": (Path("plugins/claude-code/hooks/hooks.json"), "UserPromptSubmit"),
     "gemini-cli": (Path("hooks/hooks.json"), "BeforeAgent"),
+    "qwen-code": (Path("plugins/qwen-code/qwen-extension.json"), "UserPromptSubmit"),
 }
 
 
