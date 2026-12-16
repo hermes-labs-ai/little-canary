@@ -9,6 +9,7 @@
 Little Canary runs untrusted text through a powerless "canary" model first and watches what it does. A host integration can use the verdict to block the input or restrict downstream tool authority, depending on that host's capabilities.
 
 [![PyPI](https://img.shields.io/pypi/v/little-canary)](https://pypi.org/project/little-canary/)
+[![Monthly Little Canary PyPI downloads](https://img.shields.io/pypi/dm/little-canary)](https://pypistats.org/packages/little-canary)
 [![Python 3.9+](https://img.shields.io/pypi/pyversions/little-canary)](https://pypi.org/project/little-canary/)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-2ea44f)](https://github.com/hermes-labs-ai/little-canary/blob/main/LICENSE)
 
