@@ -13,8 +13,8 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks eleven host surfaces;
-Little Canary ships an outbound tool gate for exactly one.
+A host can have one without the other. Little Canary ships an outbound tool
+gate for exactly one host.
 OpenCode and Strands Agents have text tool-result hooks that run after tool
 execution and before the next model request.
 
@@ -37,6 +37,16 @@ The machine-readable source of truth for this page is
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
 | Strands Agents | 1.70.0 | — | — | standalone Python tool-result example | no |
+| LLM CLI | 0.38 | — | — | standalone stdin command | no |
+
+### LLM CLI
+
+The [standalone package](../integrations/llm/) uses `register_commands` to add
+`llm little-canary --stdin`. An isolated LLM 0.38 installation used released
+Little Canary 0.5.2. In loopback fixture tests, the caller forwarded text after
+`PASS` only. A separate benign probe passed on Ollama 0.40.22. An ordinary
+`llm prompt` call went directly to its configured model. The command's Ollama
+transport ignores environment proxies and reports redirects as `DEGRADED`.
 
 ### Strands Agents
 

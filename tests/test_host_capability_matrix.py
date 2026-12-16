@@ -1,7 +1,7 @@
 """Host capability matrix acceptance tests (offline, no model call).
 
 The matrix in ``docs/host-capability-matrix.json`` is a set of claims about
-what nine hosts can do with an inbound prompt. These tests exist so that a
+what hosts can do with an inbound prompt. These tests exist so that a
 claim cannot drift away from the artifact that is supposed to back it: every
 row that says Little Canary ships an adapter has to point at a real file that
 registers the named event, every row that says a host cannot refuse a prompt
@@ -118,9 +118,8 @@ def test_a_certified_row_carries_its_evidence(host_id):
 def test_shipped_claim_matches_the_filesystem(host_id):
     host = HOSTS[host_id]
     artifact = host["shipped_artifact"]
-    if any(host[boundary]["shipped"] for boundary in ("inbound", "outbound_tool_execution")) or host.get(
-        "tool_result", {}
-    ).get("shipped", False):
+    boundaries = ("inbound", "outbound_tool_execution", "tool_result", "explicit_command")
+    if any(host.get(boundary, {}).get("shipped", False) for boundary in boundaries):
         assert artifact, f"{host_id} claims a shipped adapter but names no artifact"
         assert (ROOT / artifact).exists(), f"{host_id} names a missing artifact: {artifact}"
     else:
@@ -171,6 +170,18 @@ def test_pi_package_registers_the_declared_input_boundary():
     assert package["pi"]["extensions"] == ["./index.js"]
     extension = (ROOT / "plugins" / "pi" / "index.js").read_text()
     assert 'pi.on("input", createInputHandler())' in extension
+
+
+def test_llm_package_registers_an_explicit_command():
+    host = HOSTS["llm-cli"]
+    assert host["inbound"]["shipped"] is False
+    assert host["inbound"]["event"] is None
+    assert host["inbound"]["deny_channel"] is False
+    assert host["outbound_tool_execution"]["shipped"] is False
+    assert host["explicit_command"]["command"] == "llm little-canary --stdin"
+    assert host["explicit_command"]["host_hook"] == "register_commands"
+    metadata = (ROOT / host["shipped_artifact"] / "pyproject.toml").read_text()
+    assert '[project.entry-points.llm]\nllm_little_canary = "llm_little_canary"' in metadata
 
 
 def test_hermes_agent_is_the_only_outbound_tool_gate():

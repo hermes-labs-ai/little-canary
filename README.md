@@ -273,6 +273,8 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 
 For **Strands Agents**, the [Python source example](examples/strands_agents/) screens a selected tool’s result before it reaches the next model request.
 
+For **LLM CLI**, the [standalone command](integrations/llm/) screens text supplied on stdin and reports an exit status for your script.
+
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
 
 ### Gemini CLI install

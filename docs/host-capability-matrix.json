@@ -5,6 +5,38 @@
   "note": "Inbound prompt screening and outbound tool-execution blocking are separate host capabilities. A host that intercepts a prompt does not necessarily allow refusing it, and a host that can refuse a tool call does not necessarily expose the prompt. Each field below records what the named host version can do, not what Little Canary wishes it could do.",
   "hosts": [
     {
+      "id": "llm-cli",
+      "name": "LLM CLI",
+      "observed_version": "0.38",
+      "shipped_artifact": "integrations/llm",
+      "doc_anchor": "### LLM CLI",
+      "inbound": {
+        "shipped": false,
+        "event": null,
+        "interception_point": null,
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": false,
+        "runtime_evidence": "An ordinary llm prompt invocation reached a scripted model without a canary request."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": false,
+        "host_event": null,
+        "shipped": false
+      },
+      "explicit_command": {
+        "shipped": true,
+        "command": "llm little-canary --stdin",
+        "host_hook": "register_commands",
+        "runtime_evidence": "Isolated LLM 0.38 loaded plugin 0.1.0 with released Little Canary 0.5.2. Local fixtures recorded one downstream call after PASS, zero after WITHHELD or DEGRADED, and zero requests to the proxy and redirect test endpoints. One benign live call passed on Ollama 0.40.22 with qwen2.5:1.5b, digest 65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b, temperature 0, seed 42 and 256 output tokens."
+      },
+      "caveats": [
+        "Only the stdin supplied to the separate command is screened. The caller decides whether to forward its text.",
+        "The direct Ollama transport sends requests to 127.0.0.1 on the selected port, ignores environment proxies, and treats redirects as degraded coverage.",
+        "The command prints status only. LLM's own prompt logging is controlled separately."
+      ]
+    },
+    {
       "id": "microsoft-agent-framework",
       "name": "Microsoft Agent Framework",
       "observed_version": "1.26.0",
