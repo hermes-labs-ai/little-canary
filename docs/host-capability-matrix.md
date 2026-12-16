@@ -13,10 +13,10 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks ten host surfaces;
+A host can have one without the other. The matrix tracks eleven host surfaces;
 Little Canary ships an outbound tool gate for exactly one.
-OpenCode also has a separate text tool-result boundary described below: it
-runs after tool execution and before the next model request.
+OpenCode and Strands Agents have text tool-result hooks that run after tool
+execution and before the next model request.
 
 The machine-readable source of truth for this page is
 [`host-capability-matrix.json`](host-capability-matrix.json), enforced by
@@ -36,6 +36,16 @@ The machine-readable source of truth for this page is
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
+| Strands Agents | 1.70.0 | — | — | standalone Python tool-result example | no |
+
+### Strands Agents
+
+The [Python example](../examples/strands_agents/) registers `AfterToolCallEvent` for
+a selected tool. With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
+result reached the next scripted model request and conversation history as
+returned. Restricted results and results with unavailable or incomplete coverage
+were replaced with a fixed error result at both boundaries. The turn continued.
+A separate Ollama run observed an allow for one synthetic stock note.
 
 ### Gemini CLI
 
