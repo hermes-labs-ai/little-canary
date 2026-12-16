@@ -45,8 +45,10 @@ The [standalone package](../integrations/llm/) uses `register_commands` to add
 `llm little-canary --stdin`. An isolated LLM 0.38 installation used released
 Little Canary 0.5.2. In loopback fixture tests, the caller forwarded text after
 `PASS` only. A separate benign probe passed on Ollama 0.40.22. An ordinary
-`llm prompt` call went directly to its configured model. The command's Ollama
-transport ignores environment proxies and reports redirects as `DEGRADED`.
+`llm prompt` call went directly to its configured model. The command checks
+for Ollama 0.40.22 before sending text to a local GGML model. It disables
+prompt truncation and context shifting. A context rejection or an HTTP
+redirect returns `DEGRADED`.
 
 ### Strands Agents
 

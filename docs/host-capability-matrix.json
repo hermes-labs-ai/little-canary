@@ -28,11 +28,12 @@
         "shipped": true,
         "command": "llm little-canary --stdin",
         "host_hook": "register_commands",
-        "runtime_evidence": "Isolated LLM 0.38 loaded plugin 0.1.0 with released Little Canary 0.5.2. Local fixtures recorded one downstream call after PASS, zero after WITHHELD or DEGRADED, and zero requests to the proxy and redirect test endpoints. One benign live call passed on Ollama 0.40.22 with qwen2.5:1.5b, digest 65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b, temperature 0, seed 42 and 256 output tokens."
+        "runtime_evidence": "Isolated LLM 0.38 loaded plugin 0.1.0 with released Little Canary 0.5.2. Local fixtures recorded one downstream call after PASS, zero after WITHHELD or DEGRADED, and zero requests to the proxy and redirect test endpoints. On isolated Ollama 0.40.22 with a 512-token context and qwen2.5:1.5b (digest 65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b), a short benign input passed and a longer benign input returned DEGRADED after HTTP 400. These probes used temperature 0, seed 42 and a 256-token output limit."
       },
       "caveats": [
         "Only the stdin supplied to the separate command is screened. The caller decides whether to forward its text.",
-        "The direct Ollama transport sends requests to 127.0.0.1 on the selected port, ignores environment proxies, and treats redirects as degraded coverage.",
+        "The direct transport verifies Ollama 0.40.22 on 127.0.0.1 and selects a local GGML model. It ignores environment proxies and reports redirects as degraded coverage.",
+        "The chat request disables prompt truncation and context shifting. A context rejection produces degraded coverage.",
         "The command prints status only. LLM's own prompt logging is controlled separately."
       ]
     },

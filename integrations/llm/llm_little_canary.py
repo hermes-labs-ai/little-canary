@@ -27,7 +27,7 @@ def _read_stdin() -> str:
 
 @click.command("little-canary")
 @click.option("--stdin", "from_stdin", is_flag=True, help="Screen text from piped or redirected stdin.")
-@click.option("--model", default="qwen2.5:1.5b", show_default=True, help="Installed Ollama canary model.")
+@click.option("--model", default="qwen2.5:1.5b", show_default=True, help="Installed local Ollama GGML model.")
 @click.option(
     "--ollama-port",
     type=click.IntRange(1, 65535),

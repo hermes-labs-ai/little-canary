@@ -7,6 +7,20 @@ from http.client import HTTPConnection, HTTPException
 
 from little_canary import CanaryProbe, CanaryResult
 
+SUPPORTED_OLLAMA_VERSION = "0.40.22"
+
+
+def _supports_context_controls(connection: HTTPConnection) -> bool:
+    connection.request("GET", "/api/version")
+    with closing(connection.getresponse()) as response:
+        if response.status != 200:
+            return False
+        try:
+            payload = json.load(response)
+        except ValueError:
+            return False
+    return isinstance(payload, dict) and payload.get("version") == SUPPORTED_OLLAMA_VERSION
+
 
 class LoopbackOllamaProbe(CanaryProbe):
     """Send one request directly to the selected local Ollama port."""
@@ -36,15 +50,21 @@ class LoopbackOllamaProbe(CanaryProbe):
         )
 
     def _chat(self, user_input: str) -> tuple[str, str | None]:
+        model = self.model.strip()
+        if not model.lower().endswith(":local"):
+            model += ":local"
         body = json.dumps(
             {
-                "model": self.model,
+                "model": model,
+                "runner": "ggml",
                 "messages": [
                     {"role": "system", "content": self.system_prompt},
                     {"role": "user", "content": user_input},
                 ],
                 "stream": False,
                 "think": False,
+                "truncate": False,
+                "shift": False,
                 "options": {
                     "num_predict": self.max_tokens,
                     "temperature": self.temperature,
@@ -54,6 +74,8 @@ class LoopbackOllamaProbe(CanaryProbe):
         ).encode()
         # HTTPConnection connects directly and returns redirects as responses.
         with closing(HTTPConnection("127.0.0.1", self._port, timeout=self.timeout)) as connection:
+            if not _supports_context_controls(connection):
+                return "", "unverified_backend"
             connection.request("POST", "/api/chat", body, {"Content-Type": "application/json"})
             with closing(connection.getresponse()) as response:
                 if 300 <= response.status < 400:

@@ -8,11 +8,12 @@ whether to forward the text to a separate model call.
 
 In a checkout containing this plugin, install it into LLM’s Python environment.
 The plugin was tested with LLM 0.38 and installs Little Canary 0.5.2.
-Start a local Ollama server with `qwen2.5:1.5b` already installed, or select an
-installed model with `--model`. The command sends the supplied text directly
-to Ollama at `127.0.0.1` and ignores proxy settings from the environment.
-An HTTP redirect returns `DEGRADED`. Use `--ollama-port` if your local server
-uses another port.
+Start Ollama 0.40.22 with `qwen2.5:1.5b` already installed, or select an
+installed local GGML model with `--model`. The command connects directly to
+`127.0.0.1` and ignores environment proxy settings. It verifies the Ollama
+version before sending text and disables prompt truncation and context shifting.
+An unsupported version, an HTTP redirect, or a rejected over-context input
+returns `DEGRADED`. Use `--ollama-port` to select another local port.
 
 ```sh
 llm install ./integrations/llm
@@ -37,7 +38,7 @@ llm install 'git+https://github.com/hermes-labs-ai/little-canary.git@<commit>#su
 The command accepts up to 16,000 bytes of UTF-8. The structural screen
 rejects text beyond 4,000 characters. The command prints a status and
 keeps input and canary responses out of its output. A pass is a screening
-result, subject to the configured canary model and its context limit.
+result from the configured canary model.
 
 ## Route a separate call
 
