@@ -5,6 +5,32 @@
   "note": "Inbound prompt screening and outbound tool-execution blocking are separate host capabilities. A host that intercepts a prompt does not necessarily allow refusing it, and a host that can refuse a tool call does not necessarily expose the prompt. Each field below records what the named host version can do, not what Little Canary wishes it could do.",
   "hosts": [
     {
+      "id": "openhands-sdk",
+      "name": "OpenHands SDK",
+      "observed_version": "1.71.1",
+      "shipped_artifact": "examples/openhands_sdk/screen_prompt.py",
+      "doc_anchor": "### OpenHands SDK",
+      "inbound": {
+        "shipped": true,
+        "event": "UserPromptSubmit",
+        "interception_point": "before the standalone SDK agent's model call",
+        "deny_channel": true,
+        "deny_wire": "command exit 2",
+        "runtime_certified": true,
+        "runtime_evidence": "The installed SDK 1.71.1 dispatched the synchronous command, which called the released Little Canary 0.5.2 screen CLI. A structural block gave exit 2 and zero agent-model requests. Disabled, clean, unavailable canary backend, unavailable checker, generic hook failure, SDK timeout, over-limit input, and removal each gave one agent-model request. Both model endpoints used scripted loopback responses. See examples/openhands_sdk/demo.py."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "PreToolUse",
+        "shipped": false
+      },
+      "caveats": [
+        "The example covers one synchronous UserPromptSubmit hook on a fresh local SDK conversation.",
+        "The SDK supplies concatenated submitted text. Attachments, prior messages, tool results, and outbound actions are outside the check.",
+        "Unavailable, incomplete, and unsupported inspections allow the prompt and report their inspection status separately."
+      ]
+    },
+    {
       "id": "microsoft-agent-framework",
       "name": "Microsoft Agent Framework",
       "observed_version": "1.26.0",

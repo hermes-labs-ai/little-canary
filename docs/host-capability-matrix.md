@@ -13,7 +13,7 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks eleven host surfaces;
+A host can have one without the other. The matrix tracks twelve host surfaces;
 Little Canary ships an outbound tool gate for exactly one.
 OpenCode and Strands Agents have text tool-result hooks that run after tool
 execution and before the next model request.
@@ -37,6 +37,11 @@ The machine-readable source of truth for this page is
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
 | Strands Agents | 1.70.0 | — | — | standalone Python tool-result example | no |
+| OpenHands SDK | 1.71.1 | `UserPromptSubmit` | **yes** — exit 2 | standalone command-hook example | no |
+
+### OpenHands SDK
+
+The [standalone command-hook example](../examples/openhands_sdk/) uses OpenHands SDK 1.71.1 and the released Little Canary 0.5.2 CLI. The hook maps a `block` verdict to exit 2. The replay counted zero downstream requests for the veto and one each for disabled, clean, unavailable checker, unavailable backend, generic hook error, SDK timeout, over-limit input, and removal. The two model endpoints are scripted loopback fixtures. The check covers submitted text in a fresh local SDK conversation and allows the prompt when inspection is unavailable.
 
 ### Strands Agents
 
