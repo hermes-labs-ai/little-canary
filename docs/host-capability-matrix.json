@@ -304,6 +304,35 @@
         "Copilot's file-configured hooks use a different manifest than Claude Code and Codex: `.github/hooks/*.json`, `version: 1`, camelCase event names, and `bash`/`timeoutSec` keys. The `plugins/claude-code` hook manifest is not loadable by Copilot.",
         "Little Canary ships no Copilot artifact. A Copilot marketplace listing of this plugin is an install route for other hosts, not evidence of Copilot prompt screening."
       ]
+    },
+    {
+      "id": "agentgateway",
+      "name": "agentgateway",
+      "observed_version": "1.8.1 standalone",
+      "shipped_artifact": "examples/agentgateway/webhook.py",
+      "doc_anchor": "### agentgateway",
+      "inbound": {
+        "shipped": true,
+        "event": "POST /request",
+        "interception_point": "one normalized user message string before the OpenAI-compatible model call",
+        "deny_channel": true,
+        "deny_wire": "a webhook reject action with status_code and body, enforced by webhook.action=reject",
+        "runtime_certified": true,
+        "runtime_evidence": "The released standalone agentgateway 1.8.1 binary on macOS arm64 and a scripted OpenAI-compatible model exercised disabled, audit, explicit reject, fail-open, fail-closed, timeout, concurrent requests, unsupported, and removal controls. After a synthetic withheld verdict, audit mode forwarded the unchanged request and the stub received one call. Explicit reject mode returned HTTP 403 on that verdict and the stub received zero calls. A separate clean request exercised Little Canary 0.5.2 and made one local Ollama 0.40.22 qwen2.5:1.5b call before reaching the script. See examples/agentgateway/README.md for the pins and replay."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "mcpGuardrails request phase for tools/call",
+        "shipped": false,
+        "runtime_certified": false,
+        "host_evidence": "https://github.com/agentgateway/agentgateway/blob/b22a72a024a29699b559ea8df2deb32c7bcb4ccf/crates/agentgateway/src/mcp/guardrails/mod.rs#L79-L133"
+      },
+      "caveats": [
+        "The opt-in source example defaults to audit with fail-open routing.",
+        "The adapter checks a single normalized user message with at most 4,000 UTF-8 bytes. Unsupported shapes continue without a checker call.",
+        "A timed-out or unavailable checker follows the gateway failure policy. Fail-closed can refuse a request even in audit mode.",
+        "The request webhook covers only the normalized text string. Images, tool data, model responses, and other gateway interfaces are outside the exercised scope."
+      ]
     }
   ]
 }

@@ -1,7 +1,7 @@
 """Host capability matrix acceptance tests (offline, no model call).
 
 The matrix in ``docs/host-capability-matrix.json`` is a set of claims about
-what nine hosts can do with an inbound prompt. These tests exist so that a
+what the listed hosts can do with an inbound prompt. These tests exist so that a
 claim cannot drift away from the artifact that is supposed to back it: every
 row that says Little Canary ships an adapter has to point at a real file that
 registers the named event, every row that says a host cannot refuse a prompt
@@ -182,6 +182,15 @@ def test_hermes_agent_is_the_only_outbound_tool_gate():
     hermes = HOSTS["hermes-agent"]
     assert hermes["inbound"]["deny_channel"] is False, "pre_llm_call has no deny channel"
     assert hermes["outbound_tool_execution"]["host_event"] == "pre_tool_call"
+
+
+def test_agentgateway_distinguishes_host_tool_rejection_from_the_shipped_webhook():
+    outbound = HOSTS["agentgateway"]["outbound_tool_execution"]
+    assert outbound["host_deny_channel"] is True
+    assert outbound["host_event"] == "mcpGuardrails request phase for tools/call"
+    assert outbound["shipped"] is False
+    assert outbound["runtime_certified"] is False
+    assert outbound["host_evidence"] in MATRIX_DOC.read_text()
 
 
 @pytest.mark.parametrize("host_id", HOST_IDS)

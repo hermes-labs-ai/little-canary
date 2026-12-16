@@ -13,7 +13,7 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks eleven host surfaces;
+A host can have one without the other. The matrix tracks twelve host surfaces;
 Little Canary ships an outbound tool gate for exactly one.
 OpenCode and Strands Agents have text tool-result hooks that run after tool
 execution and before the next model request.
@@ -37,6 +37,24 @@ The machine-readable source of truth for this page is
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
 | Strands Agents | 1.70.0 | — | — | standalone Python tool-result example | no |
+| agentgateway | 1.8.1 standalone | `POST /request` guardrail webhook | **yes**, in explicit `reject` mode | standalone Python example | no |
+
+### agentgateway
+
+The [request webhook example](../examples/agentgateway/) sends one normalized
+user message string to the loopback Little Canary checker. The released
+agentgateway 1.8.1 binary forwarded the unchanged request after a synthetic
+withheld verdict in audit mode. In reject mode it returned HTTP 403 with zero
+stub model calls. It also exercised disabled, unsupported, checker failure,
+timeout, concurrent requests, and removal controls.
+A separate clean input reached the stub after one Little Canary 0.5.2 check
+with pinned local Ollama and qwen2.5:1.5b. Responses and tool data are outside
+this webhook's coverage.
+
+Agentgateway can also reject proxied MCP `tools/call` requests before they
+reach the MCP server through a request-phase `mcpGuardrails` processor. The
+runtime certification above covers the Little Canary inbound webhook.
+[Pinned agentgateway 1.8.1 declaration](https://github.com/agentgateway/agentgateway/blob/b22a72a024a29699b559ea8df2deb32c7bcb4ccf/crates/agentgateway/src/mcp/guardrails/mod.rs#L79-L133).
 
 ### Strands Agents
 

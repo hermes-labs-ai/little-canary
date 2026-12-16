@@ -1,0 +1,40 @@
+{
+  "config": {
+    "adminAddr": "off",
+    "readinessAddr": "off",
+    "statsAddr": "off",
+    "connectionTerminationDeadline": "1s"
+  },
+  "gateways": {
+    "default": {
+      "bindAddress": "127.0.0.1",
+      "port": 14000
+    }
+  },
+  "llm": {
+    "models": [
+      {
+        "name": "local-stub",
+        "provider": "openAI",
+        "params": {
+          "model": "local-stub",
+          "baseUrl": "http://127.0.0.1:14001/v1"
+        },
+        "guardrails": {
+          "request": [
+            {
+              "webhook": {
+                "action": "audit",
+                "failureMode": "failOpen",
+                "target": {
+                  "host": "http://127.0.0.1:14002",
+                  "policies": {"http": {"requestTimeout": "4s"}}
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
