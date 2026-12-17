@@ -60,6 +60,8 @@ Save the replay result in your activated environment on macOS or Linux.
 little-canary demo --json > replay.json
 ```
 
+On Windows PowerShell, use `.\.venv\Scripts\little-canary.exe demo --json | Set-Content -Encoding ascii replay.json` for the same ASCII JSON file.
+
 This runs a separate structural check on each input from the demo.
 
 ```python
@@ -186,7 +188,7 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | Host | Integration | Can it block the turn? |
 | --- | --- | --- |
 | **Claude Code** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/claude-code) screens `UserPromptSubmit` | Yes |
-| **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) flags submitted `chat.message` text | No — advisory warning only |
+| **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) flags submitted `chat.message` text | No. Prompt warnings allow the turn. Rejected tool text can be withheld after execution |
 | **Pi** | [Extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) screens submitted `input` | Yes — when the service returns an unsafe verdict |
 | **Gemini CLI** | [Extension](#gemini-cli-install) screens `BeforeAgent`; install below | Yes — denies the run before the loop starts |
 | **OpenAI Agents SDK** | [Input guardrail](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/openai_agents_example.py) maps verdicts to the SDK tripwire | Yes — before the first agent starts |

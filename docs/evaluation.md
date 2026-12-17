@@ -1,10 +1,9 @@
 # How well does Little Canary work?
 
-Short version: we publish our corpora and our method, not a detection-rate headline.
-Our [benchmarks guide](https://github.com/hermes-labs-ai/little-canary/blob/main/benchmarks/README.md)
-states the claim boundary explicitly — a historical aggregate rate was withdrawn when a
-rerun didn't reproduce it, and we won't publish a new percentage without a frozen,
-preregistered evaluation. We'd rather you know the edges than find them in production.
+The [benchmark guide](https://github.com/hermes-labs-ai/little-canary/blob/main/benchmarks/README.md)
+explains why we withdrew an earlier false-positive claim. A live rerun
+failed to reproduce it. Historical results that include a downstream model
+cannot establish the canary’s detection rate.
 
 What we stand behind today:
 

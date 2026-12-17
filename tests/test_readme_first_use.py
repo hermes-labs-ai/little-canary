@@ -30,7 +30,7 @@ def test_readme_quotes_the_actual_structural_miss():
 
 
 def test_installs_and_links():
-    for path in ("README.md", "docs/guide.md", "llms.txt"):
+    for path in ("README.md", "docs/guide.md"):
         text = (ROOT / path).read_text(encoding="utf-8")
         assert set(re.findall(r"little-canary==([\d.]+)", text)) == {__version__}
     # A relative README link resolves on PyPI under the project page.

@@ -2,6 +2,8 @@
 
 **Check untrusted text for prompt injection before your agent reads it.**
 
+<a id="the-problem"></a>
+
 A retrieved page can ask your agent to change its instructions. Little Canary checks the text for known patterns and can show it to a second model with no tools or credentials. It checks that model’s reply for signs it followed the request. Your application decides what to do next.
 
 <a id="quick-start-2-minutes"></a>
@@ -29,7 +31,7 @@ The **input filter** finds no known pattern in that text. The **behavioral analy
 
 **`REPLAY VERIFIED` means the results match the recording.** No model ran and no agent was stopped.
 
-**What got through?** In a [separate 0.5.1 experiment](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/schema_probe), the canary described a request for session information. Both checks missed it. The [missed reply][miss] and a [harmless receipt][control] both scored zero. A [simulated update][hit] triggered a block signal. Replaying those 12 replies can succeed while reproducing the miss.
+**What got through?** In a [separate 0.5.1 experiment](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/schema_probe/README.md), the canary described a request for session information. Both checks missed it. The [missed reply][miss] and a [harmless receipt][control] both scored zero. A [simulated update][hit] triggered a block signal. Replaying those 12 replies can succeed while reproducing the miss.
 
 [miss]: https://github.com/hermes-labs-ai/little-canary/blob/47a896bff2b0c4e5043adb3996d511dd769ae317/examples/schema_probe/capture.json#L88
 [control]: https://github.com/hermes-labs-ai/little-canary/blob/47a896bff2b0c4e5043adb3996d511dd769ae317/examples/schema_probe/capture.json#L52
@@ -82,6 +84,8 @@ Start [Ollama](https://ollama.com/download) locally and run `ollama pull qwen2.5
 
 Check what actually reaches your next model request. Try an ordinary paragraph, a harmless report quoting a suspicious instruction, and a known risky example. Stop your test backend and verify the ordinary paragraph is held. Record false alarms, misses, missing coverage and latency separately. [Live setup and HTTP service](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md#go-live-run-your-own-canary)
 
+<a id="gemini-cli-install"></a>
+
 ## Put it in front of your agent
 
 The HTTP service defaults to `advisory`. Both `--mode block` and `--mode full` can reject inputs. A host still needs a way to enforce the decision. Check [tested versions and failure behavior](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md).
@@ -95,7 +99,7 @@ The HTTP service defaults to `advisory`. Both `--mode block` and `--mode full` c
 | **OpenAI Agents SDK** | [Input guardrail](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/openai_agents_example.py) | Yes, before the first agent starts |
 | **Microsoft Agent Framework** | [Middleware example](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/microsoft_agent_framework) | Yes, before the model call |
 | **Hermes Agent** | [Plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) | No. A block removes tool access instead |
-| **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) | No. It warns |
+| **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) | No. It warns on prompts. It can withhold rejected tool text after execution |
 
 For retrieved text, the [Strands Agents example](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/strands_agents) screens a selected tool’s result after the tool has run. For [Dify](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/dify.md), test the structural-only workflow’s three branches before connecting a downstream step.
 
@@ -112,13 +116,17 @@ A `PASS` means the checks that ran found no covered signal. A `FLAG` calls for a
 
 <a id="research"></a>
 
-We withdrew a historical detection rate when it failed to reproduce. See the [evaluation and controls](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/evaluation.md), [worked examples](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/examples/README.md) and [research note](https://hermes-labs.ai/research/behavioral-canarying).
+<a id="external-evidence-decision-model-gates"></a>
+
+We withdrew a false-positive claim after a rerun failed to reproduce it. These examples cannot establish a detection rate. See the [evaluation and controls](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/evaluation.md), [worked examples](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/examples/README.md) and [research note](https://hermes-labs.ai/research/behavioral-canarying).
 
 <a id="contributing"></a>
 
 Report suspected vulnerabilities [privately](https://github.com/hermes-labs-ai/little-canary/blob/main/SECURITY.md). For other bugs, [open an issue](https://github.com/hermes-labs-ai/little-canary/issues) with a sanitized reproducer. Hermes Labs also offers [paid help diagnosing host configuration](https://hermes-labs.ai/services#offer).
 
 [Guide](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md) · [Agent instructions](https://github.com/hermes-labs-ai/little-canary/blob/main/llms.txt) · [Contributing](https://github.com/hermes-labs-ai/little-canary/blob/main/CONTRIBUTING.md) · [Releases](https://github.com/hermes-labs-ai/little-canary/releases) · [Hermes Labs](https://hermes-labs.ai)
+
+<a id="license"></a>
 
 [![PyPI](https://img.shields.io/pypi/v/little-canary)](https://pypi.org/project/little-canary/)
 [![Monthly Little Canary PyPI downloads](https://img.shields.io/pypi/dm/little-canary)](https://pypistats.org/packages/little-canary)
