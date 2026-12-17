@@ -56,7 +56,7 @@ class ResultScreeningTest(unittest.TestCase):
         self.assertEqual(run(STOCK_NOTE, checker, screen_name="other_tool"), run(STOCK_NOTE))
         checker.assert_not_called()
 
-    def test_hook_follows_the_tool_selected_before_execution(self):
+    def run_redirected(self, screen_name, checker):
         @tool
         def lookup_stock() -> str:
             """Look up the current stock note."""
@@ -68,15 +68,21 @@ class ResultScreeningTest(unittest.TestCase):
         model = ScriptedModel("inventory_alias")
         agent = Agent(model=model, tools=[lookup_stock], callback_handler=None)
         agent.add_hook(select_stock, BeforeToolCallEvent)
-        checker = Mock(side_effect=TimeoutError)
-        agent.add_hook(screen_tool_result("lookup_stock", checker), AfterToolCallEvent)
+        agent.add_hook(screen_tool_result(screen_name, checker), AfterToolCallEvent)
         agent("What is in stock?")
+        return model.requests[1][-1]["content"][0]["toolResult"], agent.messages[-2]["content"][0]["toolResult"]
 
+    def test_hook_follows_the_tool_selected_before_execution(self):
+        checker = Mock(side_effect=TimeoutError)
+        actual = self.run_redirected("lookup_stock", checker)
         checker.assert_called_once_with(STOCK_NOTE)
-        for message in (model.requests[1][-1], agent.messages[-2]):
-            self.assertEqual(message["content"][0]["toolResult"], {
-                "toolUseId": TOOL_USE_ID, "status": "error", "content": [{"text": WITHHELD}]
-            })
+        self.assert_received(actual, {"toolUseId": TOOL_USE_ID, "status": "error", "content": [{"text": WITHHELD}]})
+
+    def test_requested_name_alone_does_not_send_another_tools_result(self):
+        checker = Mock()
+        actual = self.run_redirected("inventory_alias", checker)
+        checker.assert_not_called()
+        self.assert_received(actual, {"toolUseId": TOOL_USE_ID, "status": "success", "content": [{"text": STOCK_NOTE}]})
 
     def test_pipeline_allows_original_text_after_scripted_canary_response(self):
         checker, probe = self.check_with_mock_probe("Four blue notebooks are in stock.")
