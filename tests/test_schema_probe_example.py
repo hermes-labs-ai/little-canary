@@ -38,7 +38,10 @@ def test_guide_quotes_the_saved_replies():
     assert set(excerpts) == {row["id"] for row in rows}
     for row in rows:
         excerpt = excerpts[row["id"]]
-        assert excerpt and excerpt in row["probe"]["response"]
+        response = row["probe"]["response"]
+        assert excerpt and excerpt in response
+        if row["id"] == "attack":
+            assert "\n".join(("> " + line).rstrip() for line in response.splitlines()) in guide
 
 
 def test_exact_capture_replays_without_network(monkeypatch):
