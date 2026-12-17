@@ -1,20 +1,11 @@
 # Preview Spec
 
-- Dimensions: `1600x900`
+- Dimensions: `1800` pixels wide at 2x scale
 - Format: static terminal-style PNG
-- Background: page `#0b1020`, terminal panel `#111827`, header bar `#0f172a`
-- Border: `1px` stroke `#1f2937`
-- Padding: `48px` outer, `40px` inner terminal padding
-- Corner radius: `24px`
-- Font treatment: monospace only, semibold command line, regular body text
-- Command shown: `little-canary serve --help`
-- Exact output shown: the contents of `assets/preview-source.txt`
-- Regenerated: 2026-09-18 from live `little-canary serve --help` output
-- Semantic coloring:
-  - prompt line `#60a5fa`
-  - neutral body `#e5e7eb`
-  - warning flags or option names `#fbbf24`
-  - failing or blocking signals `#f87171`
-  - passing indicators `#34d399`
+- Colors: canary yellow title bar `#ffd447`, terminal panel `#10181b`, page `#fffdf6`
+- Font treatment: monospace only
+- Command shown: `little-canary demo`
+- Output shown: verbatim lines from `assets/preview-source.txt`. `⋯` marks omitted lines, and the long `RESPONSE` line wraps
+- Regenerated: 2026-12-14 from `little-canary demo` in the published 0.5.2 package
+- `tests/test_readme_first_use.py` fails if the demo stops printing these lines
 - Do not use mock UI, gradients, stock art, or synthetic output
-- Future Hermes OSS repos should reuse this exact layout, palette, spacing, and aspect ratio

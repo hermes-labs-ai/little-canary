@@ -9,6 +9,11 @@ Benchmark and latency figures in entries before `0.3.3` are historical release n
 
 ## [Unreleased]
 
+### Changed
+
+- The offline demo now shows each fixed input beside its recorded reply in terminal output. JSON, live behavior and verdicts are unchanged.
+- The README pairs the packaged replay with a separate recorded miss and a runnable Python routing example.
+
 ## [0.5.2] - 2026-12-14
 
 ### Fixed

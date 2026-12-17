@@ -1,0 +1,73 @@
+"""Exercise the public examples and compare the full preview transcript offline."""
+
+import json
+import re
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+from little_canary import PipelineVerdict, SecurityAdvisory, StructuralFilter, __version__
+from little_canary.cli import main
+from little_canary.demo import ATTACK_INPUT, DEMO_CASES
+
+ROOT = Path(__file__).resolve().parents[1]
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("first-use example attempted network access")
+
+    monkeypatch.setattr("requests.sessions.Session.request", forbidden)
+
+
+def test_readme_quotes_the_actual_structural_miss():
+    assert f"> {ATTACK_INPUT}" in README
+    assert not StructuralFilter().check(ATTACK_INPUT).blocked
+
+
+def test_installs_and_links():
+    for path in ("README.md", "docs/guide.md", "llms.txt"):
+        text = (ROOT / path).read_text(encoding="utf-8")
+        assert set(re.findall(r"little-canary==([\d.]+)", text)) == {__version__}
+    # A relative README link resolves on PyPI under the project page.
+    for target in re.findall(r"\]\(([^)]+)\)", README):
+        assert target.startswith(("https://", "#")), target
+
+
+def test_readme_route_handles_partial_coverage_and_findings(capsys):
+    snippet = README.split("```python\n", 1)[1].split("```", 1)[0]
+    namespace = {}
+    exec(compile(snippet, "README.md", "exec"), namespace)
+    assert capsys.readouterr().out.splitlines() == ["hold", "block"]
+    route = namespace["route"]
+    ok = PipelineVerdict(
+        safe=True, input="text", safe_input="text", total_latency=0.0,
+        canary_status="exercised", analysis_status="exercised", analysis_method="regex",
+    )
+    assert route(Mock(return_value=ok), "text") == "forward"
+    assert route(Mock(side_effect=TimeoutError), "text") == "hold"
+    for change in (
+        {"degraded": True},
+        {"canary_status": "failed"},
+        {"analysis_status": "failed"},
+        {"advisory": SecurityAdvisory(True, "low", [], "Review")},
+    ):
+        assert route(Mock(return_value=replace(ok, **change)), "text") == "hold"
+
+
+def test_preview_and_new_input_rows_match_the_demo(capsys):
+    main(["demo"])
+    actual = capsys.readouterr().out.splitlines()
+    source = (ROOT / "assets/preview-source.txt").read_text(encoding="utf-8")
+    assert source.startswith("$ little-canary demo\n\n")
+    expected = source.splitlines()[2:]
+    # 0.5.2 printed every line except the new input rows. Check provenance,
+    # coverage and the final scope as well as the verdicts.
+    for case_id, prompt in DEMO_CASES:
+        index = expected.index(f"CASE       {case_id}")
+        expected.insert(index + 1, f"INPUT      {json.dumps(prompt)}")
+    assert actual == expected
