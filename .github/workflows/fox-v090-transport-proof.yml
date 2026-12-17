@@ -1,0 +1,49 @@
+name: Fox v0.9.0 transport proof
+
+on:
+  push:
+    branches: [codex/fox-v090-transport-proof]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      FOX_IMAGE: ghcr.io/fox-in-the-box-ai/cloud@sha256:8cca451bb135df97c2da6117a96815fcbbb90e35a3c3c9d3d25b85ae5d6a5750
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Test the released Fox container and candidate plugin
+        shell: bash
+        run: |
+          docker pull "$FOX_IMAGE"
+          bridge_ip=$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')
+          proof_dir=$(mktemp -d)
+          python3 .github/proofs/fox-ollama-transport.py serve "$bridge_ip" "$proof_dir/requests.jsonl" &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          curl --noproxy '*' --retry 12 --retry-connrefused --retry-delay 1 --max-time 3 --fail --silent "http://$bridge_ip:11434/ready"
+
+          run_fox() {
+            local mode=$1
+            docker run --rm --network bridge --cap-drop ALL --security-opt no-new-privileges \
+              --add-host=host.docker.internal:host-gateway \
+              --env HOME=/tmp/fox-proof-home --env HERMES_HOME=/tmp/fox-proof-hermes \
+              --env "FOX_EXPECTED_GATEWAY=$bridge_ip" \
+              --mount "type=bind,source=$GITHUB_WORKSPACE,target=/proof,readonly" \
+              --mount "type=bind,source=$proof_dir/hermes.env,target=/data/config/hermes.env,readonly" \
+              --entrypoint /app/scripts/run-with-env.sh "$FOX_IMAGE" \
+              /app/hermes-agent/.venv/bin/python /proof/.github/proofs/fox-ollama-transport.py exercise "$mode"
+          }
+
+          : > "$proof_dir/hermes.env"
+          run_fox loopback
+          test ! -s "$proof_dir/requests.jsonl"
+
+          printf '%s\n' 'LITTLE_CANARY_OLLAMA_DOCKER_HOST=1' 'HTTP_PROXY=http://127.0.0.1:9' 'ALL_PROXY=http://127.0.0.1:9' 'NO_PROXY=' > "$proof_dir/hermes.env"
+          run_fox docker-host
+          python3 .github/proofs/fox-ollama-transport.py verify "$proof_dir/requests.jsonl"
