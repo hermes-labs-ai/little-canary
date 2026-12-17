@@ -28,9 +28,10 @@ Set `LITTLE_CANARY_MODEL` in the Hermes Agent process environment to an installe
 For a source build with Docker-host support, set
 `LITTLE_CANARY_OLLAMA_DOCKER_HOST=1` in the Hermes Agent process environment
 before starting the agent. Use this when the container already reaches your
-Ollama service at `http://host.docker.internal:11434`. Little Canary sends the
-user message to that service directly, with environment proxies and redirects
-disabled. The default remains `http://localhost:11434` inside the agent runtime.
+Ollama service at `http://host.docker.internal:11434`. When behavioral screening
+runs, Little Canary sends the user message to that service directly, with
+environment proxies and redirects disabled. The default remains
+`http://localhost:11434` inside the agent runtime.
 
 In [Fox in the Box v0.9.0 containers](https://github.com/fox-in-the-box-ai/fox-in-the-box/blob/62ea9535fd205279a8383d10b81ec487aa550650/packages/integration/scripts/run-with-env.sh),
 the gateway and WebUI read `/data/config/hermes.env` at startup. Add the setting

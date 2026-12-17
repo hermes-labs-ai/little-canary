@@ -1016,8 +1016,8 @@ def _is_security_pipeline(pipeline: Any) -> bool:
     a subclass ``__getattribute__`` or a copied ``check`` can route around the
     probe), with no instance-dict entries for ``check``, ``_run_check`` or
     ``_fire_callbacks``. Its ``canary_probe`` must be a ``CanaryProbe`` (not a
-    subclass), with no instance-dict entries for ``test`` or
-    ``context_length``. An ``OpenAICanaryProbe`` is let through so the
+    subclass), with no instance-dict entries for ``test``,
+    ``context_length``, or ``_request``. An ``OpenAICanaryProbe`` is let through so the
     provider='openai' refusal below names its own reason. Anything else is
     refused unless the caller opts in with ``unverified_pipeline=True``.
     """
@@ -1039,7 +1039,7 @@ def _is_security_pipeline(pipeline: Any) -> bool:
     if type(probe) is not CanaryProbe:
         return False
     probe_dict = getattr(probe, "__dict__", {})
-    return "test" not in probe_dict and "context_length" not in probe_dict
+    return not any(name in probe_dict for name in ("test", "context_length", "_request"))
 
 
 def _check_canary_context(
