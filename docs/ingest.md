@@ -3,7 +3,9 @@
 The full contract for `little-canary ingest` and its Python API. The [Little Canary README](../README.md#ingest-documents-experimental) has the short version.
 
 > **Experimental.** Use the [pinned installation](guide.md#quick-start) and
-> [start the local model](guide.md#go-live-run-your-own-canary).
+> [local model and proxy setup](guide.md#go-live-run-your-own-canary).
+> The probe can send text, `id`, `source`, metadata keys and values to the
+> model even when those values are absent from the manifest.
 > Save the [sample record](#input-records) as one line in `records.jsonl`
 > before running the command. If Ollama is unreachable at startup, ingest
 > exits with status 3 before it screens any records.

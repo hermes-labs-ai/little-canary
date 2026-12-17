@@ -118,7 +118,16 @@ This is pattern screening only. A clean structural result means no known pattern
 
 ### Go live: run your own canary
 
-The demo above replays a recorded capture. To screen with a real model on your machine, install and start [Ollama](https://ollama.com/download) on your machine. If you run it manually, keep `ollama serve` in a separate terminal. Download the model (~986 MB) and run the live contrast in your activated environment.
+Start with synthetic data. The live demo sends two built-in prompts to
+Ollama. The `serve`, `screen` and `ingest` commands can send your raw text.
+Ingest can also send `id`, `source`, metadata keys and their values before
+deciding whether to hold a record.
+
+**If you use an HTTP proxy**, add `127.0.0.1` to both `NO_PROXY` and
+`no_proxy` in each terminal running these examples. Keep existing entries.
+Otherwise the proxy can receive the request body even with a loopback URL.
+
+Install and start [Ollama](https://ollama.com/download). If you run it manually, keep `ollama serve` in a separate terminal. Download the model (~986 MB) and run the live contrast in your activated environment.
 
 ```bash
 ollama pull qwen2.5:1.5b
@@ -131,7 +140,10 @@ The live demo sends the same clean/injected pair to your local canary and prints
 
 ## Screen your own input
 
-The service can send raw text to its configured model. Include `127.0.0.1` in both `NO_PROXY` and `no_proxy` if you use a proxy with this loopback setup. Verify that inputs fit the model’s context window. A completed probe can still have seen truncated text.
+Follow the [local model and proxy setup](#go-live-run-your-own-canary).
+If you use a proxy, include `127.0.0.1` in `NO_PROXY` and `no_proxy` for both
+the service and the terminal running `curl`. Verify that inputs fit the
+model’s context window. A completed probe can still have seen truncated text.
 
 Start the local screening service.
 
@@ -159,8 +171,10 @@ README policy, block on `safe: false`. Forward only if `safe` is true,
 `exercised` and `advisory.flagged` is false. Hold everything else, including
 incomplete responses and HTTP errors such as 503, which supplies no verdict.
 
-The [verdict labels](#reading-a-verdict)
-below summarize decisions. The response has no `Result` field.
+For example, `canary_status: skipped_after_block` means the structural
+filter already rejected the input, so the canary did not run.
+The [verdict labels](#reading-a-verdict) summarize decisions.
+The response has no `Result` field.
 
 Python apps can skip HTTP and call `SecurityPipeline.check()` directly — see the [example integrations](https://github.com/hermes-labs-ai/little-canary/tree/main/examples).
 
@@ -168,7 +182,10 @@ The default remains `qwen2.5:1.5b`. Select an installed model with `serve --cana
 
 ## Pre-screen a batch of documents or messages
 
-Use the [pinned installation](#quick-start) and [start the local model](#go-live-run-your-own-canary).
+Use the [pinned installation](#quick-start) and [local model and proxy setup](#go-live-run-your-own-canary).
+The batch report omits item text, but the probe can send it to the model.
+Check that each item fits the model’s context window along with the prompt
+and reply budget. A completed check can miss truncated text.
 If the model is unreachable, the sample below returns a [coverage hold](examples/03-batch-coverage-hold.md)
 and exits with status 2. `little-canary screen` and `little_canary.batch.screen_batch`
 return a separate verdict for each item.
