@@ -121,7 +121,41 @@
       "caveats": [
         "The stable chat.message hook has no typed input-rejection result. An unsafe service verdict warns but cannot stop the OpenCode turn.",
         "Current user-message text parts, string tool results, and text items or embedded resource.text in raw MCP results are screened. Known advisory flags remain visible when screening coverage is degraded. The MCP content path is backed by OpenCode 1.18.32 source and an offline adapter test, not an installed-host run. Earlier conversation, attachments, tool arguments, and non-text results are outside this adapter. A file read is screened only after the tool returns its text.",
-        "The tool-result hook cannot undo tool execution. Rejected string results are replaced before the next model request; service failures and bodies over the server's 64 KiB limit warn and continue with the original text. OpenCode V2 plugin APIs have not been certified for this package."
+        "The tool-result hook cannot undo tool execution. Rejected string results are replaced before the next model request; service failures and bodies over the server's 64 KiB limit warn and continue with the original text. This row covers the OpenCode 1 adapter."
+      ]
+    },
+    {
+      "id": "opencode-v2",
+      "name": "OpenCode 2",
+      "observed_version": "2.6.1",
+      "shipped_artifact": "plugins/opencode/v2/index.js",
+      "doc_anchor": "### OpenCode 2",
+      "inbound": {
+        "shipped": true,
+        "event": "session.prompt",
+        "interception_point": "submitted prompt text before OpenCode admits the prompt",
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": true,
+        "runtime_evidence": "OpenCode 2.6.1 on macOS ARM64 loaded the V2 source adapter in an isolated project. A loopback service returned a rejection for a benign fixture prompt. The adapter emitted the advisory to server stderr, and the loopback provider received the original prompt."
+      },
+      "tool_result": {
+        "shipped": true,
+        "event": "tool.execute.after",
+        "interception_point": "after a successful direct tool call, before its text reaches the next model request",
+        "can_withhold_text": true,
+        "runtime_certified": true,
+        "runtime_evidence": "OpenCode 2.6.1 used a loopback mock provider to read a synthetic file. The next model request received the original tool text for allow, degraded and unavailable screening. It received only the fixed replacement notice for a rejected result. No remote model ran."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "tool.execute.before",
+        "shipped": false
+      },
+      "caveats": [
+        "Install the V2 adapter from the source checkout. It writes fixed diagnostics to OpenCode server stderr. Use --print-logs in standalone CLI runs.",
+        "Prompt screening is advisory. The adapter can replace supported text in a completed direct tool result after execution, including text returned by wait. Code Mode calls and the execute result are skipped. The adapter preserves structured output and non-text parts. It does not inspect tool arguments or prior conversation.",
+        "Incomplete or unavailable screening leaves the original content in place and writes a diagnostic."
       ]
     },
     {

@@ -13,7 +13,7 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks eleven host surfaces;
+A host can have one without the other. The matrix tracks twelve host surfaces;
 Little Canary ships an outbound tool gate for exactly one.
 OpenCode and Strands Agents have text tool-result hooks that run after tool
 execution and before the next model request.
@@ -28,6 +28,7 @@ The machine-readable source of truth for this page is
 |---|---|---|---|---|---|
 | Claude Code | 2.1.261 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes | no |
 | OpenCode | 1.18.32 | `chat.message` | **no** — warning only | yes | no |
+| OpenCode 2 | 2.6.1 | `session.prompt` | **no** — warning only | source adapter | no |
 | Pi | 0.87.1, 0.99.2 and 1.10.0 | `input` | **yes** — `{"action":"handled"}` | yes | no |
 | Codex CLI | 0.154.0 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes, install route certified; interception not observed | no |
 | Gemini CLI | 0.32.1 and 0.72.0 | `BeforeAgent` | **yes** — `{"decision":"deny"}` | yes | no |
@@ -96,6 +97,23 @@ adapter tests backed by OpenCode 1.18.32 source inspection; they were not
 exercised in an installed-host run. Service failures and results over
 the server's 64 KiB request limit warn and continue with the original text. The
 separate OpenCode V2 plugin API is not covered by this 1.18.32 result.
+
+### OpenCode 2
+
+The [V2 source adapter](../plugins/opencode/v2/) screens submitted prompt text
+through `session.prompt`. Little Canary writes diagnostics to OpenCode server
+stderr. In standalone CLI runs, use `--print-logs` to see them. An unsafe
+prompt verdict records an advisory and OpenCode continues with the original prompt.
+
+The `tool.execute.after` hook can replace supported text in a completed direct
+tool result before the next model request. In OpenCode 2.6.1, a loopback provider
+received the original text after allowed, degraded, and unavailable screening,
+and received the fixed notice after a rejected result. The provider read a
+synthetic file in an isolated project. No remote model ran. The tool runs before
+this check. The adapter skips Code Mode calls and the `execute` result.
+Direct tool text, including text returned by `wait`, can be screened. The
+adapter preserves structured output and non-text parts. Tool arguments and
+prior conversation are outside its coverage.
 
 ### Pi
 

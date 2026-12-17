@@ -163,6 +163,18 @@ def test_opencode_package_registers_an_advisory_input_hook():
     assert '"tool.execute.after": async' in entry
 
 
+def test_opencode_v2_package_separates_prompt_advice_from_tool_text_withholding():
+    host = HOSTS["opencode-v2"]
+    assert host["inbound"]["event"] == "session.prompt"
+    assert host["inbound"]["deny_channel"] is False
+    assert host["tool_result"]["event"] == "tool.execute.after"
+    assert host["tool_result"]["can_withhold_text"] is True
+    assert host["outbound_tool_execution"]["shipped"] is False
+    entry = (ROOT / host["shipped_artifact"]).read_text()
+    assert 'ctx.session.hook("prompt",' in entry
+    assert 'ctx.tool.hook("execute.after",' in entry
+
+
 def test_pi_package_registers_the_declared_input_boundary():
     pi = HOSTS["pi"]
     assert pi["inbound"]["event"] == "input"

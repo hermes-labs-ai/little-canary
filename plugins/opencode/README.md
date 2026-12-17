@@ -1,5 +1,9 @@
 # Little Canary for OpenCode
 
+For OpenCode 2.6.1, use the
+[V2 source adapter](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode/v2).
+The instructions below use the OpenCode 1 plugin API.
+
 Little Canary screens the text in a newly submitted OpenCode message and text
 returned by tools through a local service. A flagged result produces a warning
 and the turn continues. If the service rejects a tool result, the plugin
