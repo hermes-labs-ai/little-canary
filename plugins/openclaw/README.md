@@ -8,7 +8,11 @@ Canary 0.5.2 service on loopback. An explicit unsafe verdict blocks the run.
 ## Install
 
 Use OpenClaw 2026.9.5 or 2026.9.6 on a supported Node runtime. Install and
-start the Python service first.
+start the Python service first. The service can send the raw prompt to
+Ollama. If you use an HTTP proxy, add `127.0.0.1` to both `NO_PROXY` and
+`no_proxy` in the environments of both OpenClaw and `little-canary serve`.
+Keep existing entries. Verify both routes with synthetic prompts before
+handling private text.
 
 ```sh
 python3 -m pip install little-canary==0.5.2
@@ -43,10 +47,9 @@ is outside the claimed coverage.
 
 The adapter accepts only an `http://127.0.0.1:<port>` service URL (default:
 `http://127.0.0.1:18421`) and rejects redirects. It sends the prompt to that
-loopback service and does not log prompt text. The service's configured canary
-backend determines whether processing remains on the same machine; the
-default Ollama URL is loopback. This is a sensing layer, not a security
-guarantee or a replacement for tool policy and sandboxing.
+loopback service and does not log prompt text. The default Ollama URL also
+uses loopback. A configured proxy can still receive the request body.
+Keep tool policy and sandboxing independent of screening.
 
 Source, tests, and the host capability matrix live in the
 [Little Canary repository](https://github.com/hermes-labs-ai/little-canary).

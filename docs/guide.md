@@ -263,6 +263,11 @@ The extension calls `http://127.0.0.1:18421/check` and screens the current promp
 <details>
 <summary>OpenClaw install</summary>
 
+If you use an HTTP proxy, add `127.0.0.1` to both `NO_PROXY` and `no_proxy`
+for the OpenClaw host and `little-canary serve`, preserving existing entries.
+Verify both routes with synthetic prompts. A proxy can receive raw prompts
+even when the service and Ollama URLs use loopback.
+
 Install the native package from ClawHub after starting the local Little Canary
 service in block mode. Review and accept the hook capability requested during
 installation:
