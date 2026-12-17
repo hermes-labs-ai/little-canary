@@ -23,6 +23,14 @@ Benchmark and latency figures in entries before `0.3.3` are historical release n
 
 - The 0.6.0 OpenClaw adapter targets OpenClaw 2026.12.8. The v0.5.1 source adapter covers OpenClaw 2026.9.5 and 2026.9.6.
 
+## [0.5.2] - 2026-12-14
+
+### Fixed
+
+- Oh My Pi 19.6.1 could show a block notice and still forward the input with the 0.5.1 npm extension. The Pi extension now sends both hosts’ stop signals when a service verdict explicitly marks the input unsafe. The [RPC checks](docs/host-capability-matrix.md#oh-my-pi) cover dispatch in Oh My Pi 19.6.1 and Pi 1.10.0 using synthetic verdicts.
+- The Gemini hook quotes the extension path so installs in folders with spaces can run the check.
+- The CLI reads screen input from stdin as strict UTF-8 and rejects non-finite timeouts before dispatch.
+
 ## [0.5.1] - 2026-10-20
 
 ### Fixed

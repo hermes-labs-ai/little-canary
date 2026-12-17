@@ -118,7 +118,9 @@ def test_a_certified_row_carries_its_evidence(host_id):
 def test_shipped_claim_matches_the_filesystem(host_id):
     host = HOSTS[host_id]
     artifact = host["shipped_artifact"]
-    if host["inbound"]["shipped"] or host["outbound_tool_execution"]["shipped"]:
+    if any(host[boundary]["shipped"] for boundary in ("inbound", "outbound_tool_execution")) or host.get(
+        "tool_result", {}
+    ).get("shipped", False):
         assert artifact, f"{host_id} claims a shipped adapter but names no artifact"
         assert (ROOT / artifact).exists(), f"{host_id} names a missing artifact: {artifact}"
     else:

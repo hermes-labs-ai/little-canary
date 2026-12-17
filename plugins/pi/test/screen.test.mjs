@@ -30,8 +30,16 @@ test("safe input reaches Pi unchanged", async () => {
 test("unsafe verdict handles input before model processing", async () => {
   const { ctx, notices } = context();
   const handler = createInputHandler({ fetchImpl: async () => response({ safe: false }) });
-  assert.deepEqual(await handler(input, ctx), { action: "handled" });
-  assert.match(notices[0][0], /blocked this input/);
+  const result = await handler(input, ctx);
+  assert.equal(result.action, "handled", "Pi checks the action");
+  assert.equal(result.handled, true, "Oh My Pi checks the boolean");
+  assert.match(notices[0][0], /requested a stop/);
+});
+
+test("a broken notification cannot undo either stop signal", async () => {
+  const handler = createInputHandler({ fetchImpl: async () => response({ safe: false }) });
+  const ctx = { hasUI: true, ui: { notify() { throw new Error("UI unavailable"); } } };
+  assert.deepEqual(await handler(input, ctx), { action: "handled", handled: true });
 });
 
 test("flagged advisory continues with a warning", async () => {

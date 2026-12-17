@@ -13,10 +13,10 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks ten host surfaces;
+A host can have one without the other. The matrix tracks eleven host surfaces;
 Little Canary ships an outbound tool gate for exactly one.
-OpenCode also has a separate text tool-result boundary described below: it
-runs after tool execution and before the next model request.
+OpenCode and Strands Agents have text tool-result hooks that run after tool
+execution and before the next model request.
 
 The machine-readable source of truth for this page is
 [`host-capability-matrix.json`](host-capability-matrix.json), enforced by
@@ -29,7 +29,7 @@ original matrix baseline. Individual rows describe later runs where available.
 |---|---|---|---|---|---|
 | Claude Code | 2.1.261 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes | no |
 | OpenCode | 1.18.32 | `chat.message` | **no** — warning only | yes | no |
-| Pi | 0.87.1 and 0.99.2 | `input` | **yes** — `{"action":"handled"}` | yes | no |
+| Pi | 0.87.1, 0.99.2 and 1.10.0 | `input` | **yes** — `{"action":"handled"}` | yes | no |
 | Codex CLI | 0.154.0 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes, install route certified; interception not observed | no |
 | Gemini CLI | 0.32.1 and 0.72.0 | `BeforeAgent` | **yes** — `{"decision":"deny"}` | yes | no |
 | OpenClaw | 2026.12.8 | `before_agent_run` | **yes** — `{ "outcome": "block" }` | yes, supported embedded/CLI runners | no |
@@ -37,6 +37,16 @@ original matrix baseline. Individual rows describe later runs where available.
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
+| Strands Agents | 1.70.0 | — | — | standalone Python tool-result example | no |
+
+### Strands Agents
+
+The [Python example](../examples/strands_agents/) registers `AfterToolCallEvent` for
+a selected tool. With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
+result reached the next scripted model request and conversation history as
+returned. Restricted results and results with unavailable or incomplete coverage
+were replaced with a fixed error result at both boundaries. The turn continued.
+A separate Ollama run observed an allow for one synthetic stock note.
 
 ### Gemini CLI
 
@@ -101,8 +111,7 @@ evidence using a synthetic verdict, not a live-model detection test.
 Pi 0.99.2 also installed the extension natively with
 `pi install git:github.com/hermes-labs-ai/little-canary@<commit>` in an isolated
 profile; the same synthetic `safe: false` verdict was handled before any model
-call, and a degraded verdict continued with a coverage warning. The npm
-package is not published.
+call, and a degraded verdict continued with a coverage warning.
 
 The recommended advisory service mode emits warnings and lets input continue.
 The Pi extension handles input only when the service explicitly returns an
@@ -111,6 +120,20 @@ results, or images. Pi runs registered extension commands before the `input`
 event; those commands bypass this check. Skill and prompt-template expansion
 happens after the event, so added content is not screened. Service failures
 pass through with a warning.
+
+#### Oh My Pi
+
+Oh My Pi 19.6.1 [checks the boolean `handled`](https://github.com/can1357/oh-my-pi/blob/v19.6.1/packages/coding-agent/src/extensibility/extensions/runner.ts#L2940-L2945).
+The npm release `@hermes-labs/little-canary-pi@0.5.1` sets only Pi’s
+`action` field. In an isolated RPC test it showed a block notice, yet the
+test input reached the mock model.
+
+For a fresh profile, run `omp plugin install "$PWD/plugins/pi"` from the
+root of a reviewed checkout containing the fix. Keep the checkout in place.
+The extension returns both stop signals on `safe: false`. With this source
+in Oh My Pi 19.6.1 and Pi 1.10.0, the same RPC test stopped before the agent
+turn. The `safe: true` control reached the mock model in both clients.
+These checks used synthetic verdicts and cover only the RPC input path.
 
 ## Codex CLI — what was and was not certified
 
