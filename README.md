@@ -143,6 +143,27 @@ REJECT: ['Direct injection (instruction override)', 'Extraction attempt: request
 
 This is pattern screening only. A clean structural result means no known pattern matched; it is not a behavioral `PASS`, and novel attacks can get through. Input longer than 4000 characters is rejected unless you raise `max_input_length`, and security text that quotes an attack phrase is rejected too. To keep the `SecurityPipeline` verdict shape, use `SecurityPipeline(enable_canary=False, mode="block")`: it reports `canary_status="disabled"` because behavioral screening does not run.
 
+### Screen external fields before model reuse
+
+The source checkout adds `ExternalScreener` for short search results, document
+excerpts and tool output. Install with `python -m pip install .` from this
+checkout. The published 0.5.2 package has the earlier `StructuralFilter` API.
+
+```python
+from little_canary import ExternalScreener
+
+screen = ExternalScreener().screen
+snippet = "March counts from the river observatory."
+decision = screen(snippet)
+print(decision.to_dict())  # fixed fields, no snippet or diagnostic text
+context = [snippet] if decision.state == "structural_only" else []
+```
+
+This example withholds matches and incomplete checks. The retained snippet
+still has no instruction authority. The check runs locally without loading
+the model client. See the [external content contract and integration rubric](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/integration-readiness.md)
+for the SuperSearch consumer, limits, reproducible timings and failure policy.
+
 ### Go live: run your own canary
 
 The demo above replays a recorded capture. To screen with a real model on your machine, install Ollama, pull the small canary model (~986 MB download), and run the live contrast:

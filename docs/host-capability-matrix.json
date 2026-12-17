@@ -276,6 +276,7 @@
       },
       "caveats": [
         "This is the one host where Little Canary blocks outbound tool execution rather than inbound prompt delivery.",
+        "The bundled ExternalScreener API adds no hook for search or tool results. The host would need to select and screen those fields separately.",
         "A BLOCK verdict withdraws the turn's tool authority. It does not stop the prompt from reaching the model."
       ]
     },

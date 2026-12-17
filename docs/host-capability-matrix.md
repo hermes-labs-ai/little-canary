@@ -243,6 +243,9 @@ still reaches the model, annotated with the disposition, and loses its tool
 authority instead. `pre_tool_call` returns the host's documented
 `{"action": "block", "message": ...}` directive and the tool does not execute.
 
+The bundled library exposes `ExternalScreener` to Python callers. The plugin
+does not invoke it on search or tool results.
+
 Read the matrix row rather than assuming: a blocked Hermes Agent turn is a
 turn whose *tools* were withdrawn, not a turn that was refused.
 
