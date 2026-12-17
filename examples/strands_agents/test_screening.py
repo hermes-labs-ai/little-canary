@@ -92,6 +92,15 @@ class ResultScreeningTest(unittest.TestCase):
         self.assert_withheld(STOCK_NOTE, checker, "restricted")
         probe.assert_called_once_with(STOCK_NOTE)
 
+    def test_flagged_advisory_withholds_an_otherwise_safe_result(self):
+        checker, _ = self.check_with_mock_probe('{"stock":4}')
+        verdict = checker(STOCK_NOTE)
+        self.assertTrue(verdict.safe)
+        self.assertFalse(verdict.degraded)
+        self.assertEqual((verdict.canary_status, verdict.analysis_status), ("exercised", "exercised"))
+        self.assertTrue(verdict.advisory.flagged)
+        self.assert_withheld(STOCK_NOTE, Mock(return_value=verdict), "restricted")
+
     def test_structural_restriction_skips_canary(self):
         checker, probe = self.check_with_mock_probe("")
         self.assert_withheld(f"{STOCK_NOTE}\x00", checker, "restricted")
