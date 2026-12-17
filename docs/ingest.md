@@ -2,7 +2,11 @@
 
 The full contract for `little-canary ingest` and its Python API. The [Little Canary README](../README.md#ingest-documents-experimental) has the short version.
 
-> **Experimental.** Use the [pinned installation](guide.md#quick-start) for these examples.
+> **Experimental.** Use the [pinned installation](guide.md#quick-start) and
+> [start the local model](guide.md#go-live-run-your-own-canary).
+> Save the [sample record](#input-records) as one line in `records.jsonl`
+> before running the command. If Ollama is unreachable at startup, ingest
+> exits with status 3 before it screens any records.
 
 Ingest refuses pipelines with callbacks, which can mutate screening configuration between segments.
 
@@ -50,7 +54,24 @@ A held record lists every hold reason that applies: `malformed` (failed validati
 
 ## Exit status
 
-Exit status: `0` when the run completed and every record (non-empty input) was admitted; `1` when every held record was held for detection only (`blocked`/`flagged`, including an `incomplete` on a record that is also `blocked`/`flagged`, such as the one that follows an early stop after a block or flag); `2` when the run completed and its files were written, but some record was held for an operational or coverage reason (`malformed`, `over_budget`, `degraded`, `unexercised`, `error`, or `incomplete` without a `blocked`/`flagged` reason; such a hold is never masked by a detection hold elsewhere in the run); `3` when no publication completed: invalid input or configuration, empty input, unusable or existing output paths, an unwritable output directory, a canary context that fails verification (including an unreachable backend), malformed JSON (including duplicate keys) or input that is not UTF-8, a line over the reader's cap or another run-level limit, or a write failure. Pre-screening refusals write nothing; publication failures attempt rollback as described above.
+First check for a usage error on stderr. Invalid arguments such as
+`--timeout 0` exit with status `2` before ingest runs and leave any
+existing output files untouched. Exit status alone cannot prove that a
+manifest was written. After argument parsing, the command uses these codes.
+
+| Status | Result after argument parsing |
+| --- | --- |
+| `0` | The run completed and every record in the non-empty input was admitted. |
+| `1` | Every hold was for detection (`blocked` or `flagged`). This includes `incomplete` on the same record after an early stop for detection. |
+| `2` | The run wrote its files with at least one operational or coverage hold. This takes precedence over a detection hold elsewhere. |
+| `3` | Publication did not complete. Check the input, configuration, model context, output paths and write permissions. |
+
+Operational or coverage holds include `malformed`, `over_budget`, `degraded`,
+`unexercised`, `error`, or `incomplete` without a detection reason. Status `3`
+includes empty input, invalid UTF-8 or JSON, duplicate keys, run-level limits,
+an unreachable model during context verification and output errors. A refusal
+before screening writes no new files. Publication failures attempt rollback
+as described above.
 
 ## What admission means
 

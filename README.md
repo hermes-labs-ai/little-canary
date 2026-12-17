@@ -116,7 +116,7 @@ For files, [screen a JSONL batch](https://github.com/hermes-labs-ai/little-canar
 
 ## What Little Canary is and isn't
 
-A `PASS` means the checks that ran found no covered signal. A `FLAG` calls for a policy decision. A `BLOCK` can stop a turn only where the host allows it. Treat degraded or missing coverage as unscreened. The canary has no application tools, but it provides no OS sandbox.
+In the demo, `PASS` means the analyzer did not block the reply. Check `RISK` and `SIGNALS` too. A low-confidence signal can appear alongside `PASS` and trigger a [batch `flag`](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md#reading-a-verdict). A `BLOCK` can stop a turn only where the host allows it. Treat degraded or missing coverage as unscreened. The canary has no application tools, but it provides no OS sandbox.
 
 <a id="research"></a>
 

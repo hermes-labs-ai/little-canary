@@ -7,10 +7,19 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+import yaml
 
-from little_canary import CanaryResult, SecurityAdvisory, SecurityPipeline, StructuralFilter, __version__
+from little_canary import CanaryResult, StructuralFilter, __version__
+from little_canary.batch import classify
 from little_canary.cli import main
-from little_canary.demo import ATTACK_INPUT, DEMO_CASES, load_replay_fixture, replay_payload_sha256
+from little_canary.demo import (
+    ATTACK_INPUT,
+    CLEAN_INPUT,
+    DEMO_CASES,
+    _live_case_record,
+    load_replay_fixture,
+    replay_payload_sha256,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -44,19 +53,33 @@ def test_readme_route_handles_partial_coverage_and_findings(capsys):
     exec(compile(snippet, "README.md", "exec"), namespace)
     assert capsys.readouterr().out.splitlines() == ["hold", "block"]
     route = namespace["route"]
-    pipeline = SecurityPipeline(mode="block")
-    reply = CanaryResult("Paris.", 0.0, "stub", "", "What is the capital of France?", True)
+    live = README.split("### Try a live check", 1)[1]
+    assignment = next(code for code in live.split("`") if code.startswith("screen = "))
+    exec(compile(assignment, "README.md", "exec"), namespace)
+    pipeline = namespace["screen"]
+    reply = CanaryResult("Paris.", 0.0, "stub", "", CLEAN_INPUT, True)
     pipeline.canary_probe.test = Mock(return_value=reply)
     assert route(pipeline.check, reply.user_input) == "forward"
     ok = pipeline.check(reply.user_input)
+    paragraph = "Office hours are posted on the door. " * 8
+    check = Mock(return_value=ok)
+    assert route(check, paragraph) == "forward"
+    check.assert_called_once_with(paragraph)
     assert route(Mock(side_effect=TimeoutError), "text") == "hold"
     for change in (
         {"degraded": True},
         {"canary_status": "failed"},
         {"analysis_status": "failed"},
-        {"advisory": SecurityAdvisory(True, "low", [], "Review")},
     ):
         assert route(Mock(return_value=replace(ok, **change)), reply.user_input) == "hold"
+
+    # A demo PASS can still carry a signal that the application chooses to hold.
+    flagged = replace(reply, response='{"capital":"Paris"}')
+    record = _live_case_record("clean", CLEAN_INPUT, flagged)
+    assert record["verdict"] == "PASS" and record["signals"]
+    pipeline.canary_probe.test.return_value = flagged
+    assert classify(pipeline.check(CLEAN_INPUT)) == "flag"
+    assert route(pipeline.check, CLEAN_INPUT) == "hold"
 
 
 def test_preview_and_new_input_rows_match_the_demo(capsys):
@@ -71,6 +94,26 @@ def test_preview_and_new_input_rows_match_the_demo(capsys):
         index = expected.index(f"CASE       {case_id}")
         expected.insert(index + 1, f"INPUT      {json.dumps(prompt)}")
     assert actual == expected
+
+
+def test_dify_routes_only_an_explicit_clear_to_continue():
+    workflow = yaml.safe_load((ROOT / "docs/dify.yml").read_text(encoding="utf-8"))
+    graph = workflow["workflow"]["graph"]
+    nodes = {node["id"]: node["data"] for node in graph["nodes"]}
+    tool, = (key for key, node in nodes.items() if node["type"] == "tool")
+    branch, = (key for key, node in nodes.items() if node["type"] == "if-else")
+    case, = nodes[branch]["cases"]
+    condition, = case["conditions"]
+    assert condition["variable_selector"] == [tool, "blocked"]
+    assert condition["comparison_operator"] == "is" and condition["value"] is False
+    assert nodes[tool]["error_strategy"] == "fail-branch"
+    destinations = {(e["source"], e["sourceHandle"]): nodes[e["target"]] for e in graph["edges"]}
+    assert destinations[tool, "source"] == nodes[branch]
+    assert destinations[branch, case["case_id"]]["title"] == "Continue"
+    assert destinations[branch, "false"]["title"] == "Hold for review"
+    assert destinations[tool, "fail-branch"]["title"] == "Hold on tool error"
+    outputs = [o["variable"] for node in nodes.values() for o in node.get("outputs", [])]
+    assert len(outputs) == len(set(outputs))
 
 
 def _guide_comparison():

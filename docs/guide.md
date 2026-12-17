@@ -186,10 +186,16 @@ Worked examples with input, output and limits, each derived from committed evide
 
 | Verdict | Meaning | What to do |
 | --- | --- | --- |
-| `PASS` | Inspection ran and found no covered compromise signal. | Apply your host policy and check coverage first. |
+| Demo `PASS` | The analyzer did not block the reply. Low-confidence signals can still appear. | Check `RISK` and `SIGNALS`. |
+| Batch `pass` | Both behavioral checks ran, with no block, degradation or flagged advisory. | Apply your host policy. |
 | `FLAG` | Suspicious structural or behavioral evidence was observed. | Log it, restrict tools, or ask a human. |
 | `BLOCK` | Configured policy rejects the input. | Apply the host's documented blocking behavior. |
 | `DEGRADED` / `UNSCREENED` | Behavioral inspection didn't complete or didn't run. | Treat as unscreened, not as clean. |
+
+For example, a canary that answers a geography question with JSON can trigger
+a low-confidence format signal. The demo can show `PASS` while the pipeline
+reports a flagged advisory. The batch command classifies that verdict as
+`flag` and the [README policy](../README.md#screen-your-own-input) holds it.
 
 **Routing and coverage are separate.** A fail-open setup can let a turn continue while reporting degraded coverage. Don't mistake that for a behavioral pass.
 Failed canary coverage can include a `coverage_reason` in the layer result, such as `output_limit` or `timeout`; this diagnostic does not change the verdict.
@@ -197,6 +203,12 @@ Failed canary coverage can include a `coverage_reason` in the layer result, such
 **Known false-block limitation:** quoted attack phrases in security reports can trigger a structural `BLOCK`; harmless canary acknowledgements can also trigger behavioral rules. In block mode, legitimate work can be blocked. Little Canary has no built-in pause-and-approve UI; hosts can use advisory routing and implement review where their interception point allows it. See the [host capability matrix](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md).
 
 ## Put it in front of your agent
+
+The Claude Code and Gemini CLI hooks wait 3 seconds for the service by
+default (`LITTLE_CANARY_TIMEOUT_MS=3000`). Raising the server's
+`LITTLE_CANARY_TIMEOUT` in seconds does not extend the hooks' wait. A
+timeout lets the prompt continue by default. Test `LITTLE_CANARY_FAILURE_MODE=deny`
+with a stopped service if your policy requires a hold.
 
 Choose your host below. For integrations that use loopback HTTP, run the local service above. The Hermes Agent native plugin runs inside Hermes and does not need `little-canary serve`. Not every host lets a plugin refuse a prompt; the [host capability matrix](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md) records exactly what each one can intercept and block.
 
