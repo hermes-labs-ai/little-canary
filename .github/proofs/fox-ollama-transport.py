@@ -72,14 +72,14 @@ def exercise(mode):
         print(f"{mode}: {turn}, degraded={degraded}, tools available")
 
     if mode == "live-model":
-        from little_canary.hermes_agent_plugin import turn_key
-
         message = "What is 2 + 2?"
         screen("live-model", message, degraded=False)
         callbacks = [unwrap(cb) for cb in manager.iter_hook_callbacks("pre_llm_call")]
         plugins = [cb.__self__ for cb in callbacks if type(getattr(cb, "__self__", None)).__name__ == "LittleCanaryHermesPlugin"]
         assert len(plugins) == 1
-        outcome = plugins[0].store.get(turn_key("fox-transport-proof", "live-model"))
+        plugin = plugins[0]
+        adapter = sys.modules[type(plugin).__module__]
+        outcome = plugin.store.get(adapter.turn_key("fox-transport-proof", "live-model"))
         assert outcome is not None and outcome.disposition == "PASS", outcome
         assert outcome.screened_chars == len(message) and outcome.risk_score is not None, outcome
         print("Live Ollama model produced a scored PASS through the native Fox Hermes turn hook.")
