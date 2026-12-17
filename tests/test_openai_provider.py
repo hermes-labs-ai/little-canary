@@ -9,6 +9,14 @@ from little_canary.canary import DEFAULT_CANARY_SYSTEM_PROMPT, CanaryResult
 from little_canary.openai_provider import OpenAICanaryProbe, OpenAILLMJudge
 from little_canary.pipeline import SecurityPipeline
 
+REGIONAL_LUNA_BASE_URLS = (
+    "https://us.api.openai.com/v1",
+    "https://eu.api.openai.com/v1",
+    "https://au.api.openai.com/v1",
+    "https://in.api.openai.com/v1",
+    "https://JP.API.OPENAI.COM:443/v1/",
+)
+
 # ── OpenAICanaryProbe __init__ ──
 
 
@@ -53,6 +61,8 @@ def test_url_trailing_slash_stripped():
         ({"provider": "openai"}, "gpt-6-luna"),
         ({"provider": "openai", "base_url": "https://api.openai.com/v1/"}, "gpt-6-luna"),
         ({"provider": "openai", "base_url": "https://API.OPENAI.COM:443/v1/"}, "gpt-6-luna"),
+        *[({"provider": "openai", "base_url": url}, "gpt-6-luna") for url in REGIONAL_LUNA_BASE_URLS],
+        ({"provider": "openai", "base_url": "https://ae.api.openai.com/v1"}, "qwen2.5:1.5b"),
         ({"provider": "openai", "base_url": "http://localhost:8000/v1"}, "qwen2.5:1.5b"),
         ({"provider": "openai", "canary_model": "gpt-4o-mini"}, "gpt-4o-mini"),
     ],
@@ -406,6 +416,16 @@ def test_judge_minimax_config():
          {"max_completion_tokens": 47, "reasoning_effort": "none"}),
         ({"base_url": "https://API.OPENAI.COM:443/v1/"}, "gpt-6-luna",
          {"max_completion_tokens": 47, "reasoning_effort": "none"}),
+        *[
+            ({"base_url": url}, "gpt-6-luna", {"max_completion_tokens": 47, "reasoning_effort": "none"})
+            for url in REGIONAL_LUNA_BASE_URLS
+        ],
+        ({"base_url": "https://us.api.openai.com/v1", "model": "gpt-4o-mini"}, "gpt-4o-mini",
+         {"max_tokens": 47, "seed": 42}),
+        ({"base_url": "https://ae.api.openai.com/v1"}, "gpt-4o-mini",
+         {"max_tokens": 47, "seed": 42}),
+        ({"base_url": "https://jp.api.openai.com.invalid/v1"}, "gpt-4o-mini",
+         {"max_tokens": 47, "seed": 42}),
         ({"base_url": "https://gateway.example/v1"}, "gpt-4o-mini",
          {"max_tokens": 47, "seed": 42}),
         ({"base_url": "https://gateway.example/v1", "model": "gpt-6-luna"}, "gpt-6-luna",
@@ -428,6 +448,7 @@ def test_openai_provider_uses_options_for_endpoint(mock_post, settings, model, o
         result = configured.test("A routine question")
         assert result.success
 
+    assert mock_post.call_args.args[0] == f"{configured.base_url}/chat/completions"
     payload = mock_post.call_args.kwargs["json"]
     assert payload["model"] == model
     assert payload["temperature"] == 0

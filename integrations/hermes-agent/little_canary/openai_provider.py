@@ -44,13 +44,23 @@ logger = logging.getLogger(__name__)
 DEFAULT_OPENAI_MODEL = "gpt-6-luna"
 OPENAI_API_BASE = "https://api.openai.com/v1"
 
+# OpenAI documents Luna Chat Completions processing on these regional hosts.
+# https://developers.openai.com/api/docs/guides/data-residency#support-by-region
+_LUNA_CHAT_HOSTS = (
+    "api.openai.com", "us.api.openai.com", "eu.api.openai.com",
+    "au.api.openai.com", "in.api.openai.com", "jp.api.openai.com",
+)
+_LUNA_CHAT_BASES = frozenset(
+    f"https://{host}{port}/v1" for host in _LUNA_CHAT_HOSTS for port in ("", ":443")
+)
 
-def _is_official_base(base_url: str) -> bool:
-    return base_url.rstrip("/").lower() in (OPENAI_API_BASE, "https://api.openai.com:443/v1")
+
+def _supports_luna_chat(base_url: str) -> bool:
+    return base_url.rstrip("/").lower() in _LUNA_CHAT_BASES
 
 
 def _default_model(base_url: str) -> str:
-    if _is_official_base(base_url):
+    if _supports_luna_chat(base_url):
         return DEFAULT_OPENAI_MODEL
     # Compatible endpoints own their model names. Keep the historical alias
     # when a caller uses a custom base without an explicit model pin.
@@ -60,7 +70,7 @@ def _default_model(base_url: str) -> str:
 def _chat_options(
     base_url: str, model: str, max_tokens: int, temperature: float, seed: int | None,
 ) -> dict[str, Any]:
-    if _is_official_base(base_url) and model == "gpt-6-luna":
+    if _supports_luna_chat(base_url) and model == "gpt-6-luna":
         return {
             "reasoning_effort": "none",
             "max_completion_tokens": max_tokens,

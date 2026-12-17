@@ -34,7 +34,7 @@ from .openai_provider import (
     OPENAI_API_BASE,
     OpenAICanaryProbe,
     OpenAILLMJudge,
-    _is_official_base,
+    _supports_luna_chat,
 )
 from .structural_filter import StructuralFilter
 
@@ -267,7 +267,8 @@ class SecurityPipeline:
 
     Providers:
         "ollama"  — (default) Local Ollama instance.
-        "openai"  — OpenAI API (defaults to GPT-6 Luna) or a compatible endpoint.
+        "openai"  — OpenAI API or a compatible endpoint. GPT-6 Luna is the default
+                    on the global and supported regional OpenAI API endpoints.
                     Set an explicit canary_model for a compatible endpoint.
 
     Usage:
@@ -373,7 +374,7 @@ class SecurityPipeline:
         canary_kwargs: dict[str, Any]
         openai_base = base_url or OPENAI_API_BASE
         if canary_model is None:
-            if provider == "openai" and _is_official_base(openai_base):
+            if provider == "openai" and _supports_luna_chat(openai_base):
                 canary_model = DEFAULT_OPENAI_MODEL
             else:
                 canary_model = "qwen2.5:1.5b"
