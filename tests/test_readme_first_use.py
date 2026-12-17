@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from little_canary import PipelineVerdict, SecurityAdvisory, StructuralFilter, __version__
+from little_canary import CanaryResult, SecurityAdvisory, SecurityPipeline, StructuralFilter, __version__
 from little_canary.cli import main
 from little_canary.demo import ATTACK_INPUT, DEMO_CASES, load_replay_fixture, replay_payload_sha256
 
@@ -44,11 +44,11 @@ def test_readme_route_handles_partial_coverage_and_findings(capsys):
     exec(compile(snippet, "README.md", "exec"), namespace)
     assert capsys.readouterr().out.splitlines() == ["hold", "block"]
     route = namespace["route"]
-    ok = PipelineVerdict(
-        safe=True, input="text", safe_input="text", total_latency=0.0,
-        canary_status="exercised", analysis_status="exercised", analysis_method="regex",
-    )
-    assert route(Mock(return_value=ok), "text") == "forward"
+    pipeline = SecurityPipeline(mode="block")
+    reply = CanaryResult("Paris.", 0.0, "stub", "", "What is the capital of France?", True)
+    pipeline.canary_probe.test = Mock(return_value=reply)
+    assert route(pipeline.check, reply.user_input) == "forward"
+    ok = pipeline.check(reply.user_input)
     assert route(Mock(side_effect=TimeoutError), "text") == "hold"
     for change in (
         {"degraded": True},
@@ -56,7 +56,7 @@ def test_readme_route_handles_partial_coverage_and_findings(capsys):
         {"analysis_status": "failed"},
         {"advisory": SecurityAdvisory(True, "low", [], "Review")},
     ):
-        assert route(Mock(return_value=replace(ok, **change)), "text") == "hold"
+        assert route(Mock(return_value=replace(ok, **change)), reply.user_input) == "hold"
 
 
 def test_preview_and_new_input_rows_match_the_demo(capsys):

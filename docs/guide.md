@@ -154,7 +154,8 @@ The service listens on loopback. `GET /health` reports service readiness.
 even when it rejects the input. Check `safe`, `degraded`, `canary_status`,
 `analysis_status` and any `advisory` before forwarding the text. If your
 application requires both checks, hold the input on HTTP errors, missing
-coverage or incomplete verdicts. The [verdict labels](#reading-a-verdict)
+coverage or incomplete verdicts. For example, HTTP 503 supplies no verdict.
+The [verdict labels](#reading-a-verdict)
 below summarize decisions. The response has no `Result` field.
 
 Python apps can skip HTTP and call `SecurityPipeline.check()` directly — see the [example integrations](https://github.com/hermes-labs-ai/little-canary/tree/main/examples).
