@@ -41,7 +41,7 @@ Set `STRANDS_OTEL_DISABLED=true` before startup to disable Strands OpenTelemetry
 
 The probe sends raw tool text. If your process uses an HTTP proxy, add `127.0.0.1` to its `NO_PROXY` and `no_proxy` bypass lists before sending anything to loopback. Confirm the full prompt fits the model’s effective context window.
 
-Copy [`screening.py`](screening.py) beside your agent code. Install the pinned packages above and register the hook on the agent where you want this behavior. Use the exact name of a tool registered on that agent.
+Copy [`screening.py`](screening.py) beside your agent code. Install the pinned packages above and register the hook on the agent where you want this behavior. Use the exact name of the tool to screen. If a `BeforeToolCallEvent` hook selects a different tool, screening follows the selected tool. The requested name is used only when no tool was resolved.
 
 ```python
 from little_canary import SecurityPipeline

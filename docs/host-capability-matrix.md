@@ -41,7 +41,9 @@ The machine-readable source of truth for this page is
 ### Strands Agents
 
 The [Python example](../examples/strands_agents/) registers `AfterToolCallEvent` for
-a selected tool. With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
+a selected tool. If a hook changes the selection, the policy follows the
+tool actually invoked. It uses the requested name only if no tool was resolved.
+With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
 result reached the next scripted model request and conversation history as
 returned. Restricted results and results with unavailable or incomplete coverage
 were replaced with a fixed error result at both boundaries. The turn continued.

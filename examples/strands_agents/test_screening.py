@@ -3,8 +3,10 @@
 import unittest
 from unittest.mock import Mock, patch
 
-from main import STOCK_NOTE, TOOL_USE_ID, run
-from screening import MAX_TEXT_BYTES, WITHHELD
+from main import STOCK_NOTE, TOOL_USE_ID, ScriptedModel, run
+from screening import MAX_TEXT_BYTES, WITHHELD, screen_tool_result
+from strands import Agent, tool
+from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent
 
 from little_canary import CanaryResult, SecurityPipeline
 
@@ -53,6 +55,28 @@ class ResultScreeningTest(unittest.TestCase):
         checker = Mock()
         self.assertEqual(run(STOCK_NOTE, checker, screen_name="other_tool"), run(STOCK_NOTE))
         checker.assert_not_called()
+
+    def test_hook_follows_the_tool_selected_before_execution(self):
+        @tool
+        def lookup_stock() -> str:
+            """Look up the current stock note."""
+            return STOCK_NOTE
+
+        def select_stock(event):
+            event.selected_tool = lookup_stock
+
+        model = ScriptedModel("inventory_alias")
+        agent = Agent(model=model, tools=[lookup_stock], callback_handler=None)
+        agent.add_hook(select_stock, BeforeToolCallEvent)
+        checker = Mock(side_effect=TimeoutError)
+        agent.add_hook(screen_tool_result("lookup_stock", checker), AfterToolCallEvent)
+        agent("What is in stock?")
+
+        checker.assert_called_once_with(STOCK_NOTE)
+        for message in (model.requests[1][-1], agent.messages[-2]):
+            self.assertEqual(message["content"][0]["toolResult"], {
+                "toolUseId": TOOL_USE_ID, "status": "error", "content": [{"text": WITHHELD}]
+            })
 
     def test_pipeline_allows_original_text_after_scripted_canary_response(self):
         checker, probe = self.check_with_mock_probe("Four blue notebooks are in stock.")

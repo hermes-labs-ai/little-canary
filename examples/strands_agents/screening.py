@@ -50,7 +50,10 @@ def screen_tool_result(
     """Return an async result hook. Register it only on agents that opt in."""
 
     async def screen(event: AfterToolCallEvent) -> None:
-        if event.tool_use["name"] != tool_name:
+        # A BeforeToolCallEvent hook can select a different tool for this request.
+        selected = event.selected_tool
+        name = selected.tool_name if selected is not None else event.tool_use["name"]
+        if name != tool_name:
             return
 
         text = _bounded_text(event.result)

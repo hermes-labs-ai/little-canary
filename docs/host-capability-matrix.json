@@ -60,7 +60,7 @@
         "shipped": false
       },
       "caveats": [
-        "Register this opt-in source example on the agent and name the tool to screen.",
+        "Register this opt-in example on the agent. It matches the selected tool's name, using the requested name only if no tool was resolved.",
         "Only a single nonblank UTF-8 text block up to 4000 bytes is eligible. The example replaces the selected tool's final result when behavioral coverage is missing, even when the pipeline routes the text as safe.",
         "The replacement reaches the next model request and the turn continues. The hook runs after execution. It does not govern earlier streaming events, prior messages, or other tools.",
         "Strands 1.70.0 sends the raw tool result to its tracer and stores it in event-loop metrics before AfterToolCallEvent runs. Even with STRANDS_OTEL_DISABLED=true, metrics.get_summary() can contain withheld text."
