@@ -34,7 +34,7 @@ means the step ran, including when it held the text for review.
 Treat any workflow failure or absent outcome as a hold. Only an explicit
 clear result should reach a downstream step. The tool’s fail branch covers
 tool errors. If the tool reports success but omits `blocked`, Graphon
-[raises a missing-variable error](https://github.com/langgenius/graphon/blob/4fa22141774dff80e90e4dfa98ea3e6fbf0421bb/src/graphon/utils/condition/processor.py#L84-L87).
+[raises a missing-variable error](https://github.com/langgenius/graphon/blob/4fa22141774dff80e90e4dfa98ea3e6fbf0421bb/src/graphon/utils/condition/processor.py#L90-L93).
 The [If/Else node fails](https://github.com/langgenius/graphon/blob/4fa22141774dff80e90e4dfa98ea3e6fbf0421bb/src/graphon/nodes/if_else/if_else_node.py#L37-L46)
 and neither hold output is guaranteed. Do not expect `review_blocked` in that case.
 

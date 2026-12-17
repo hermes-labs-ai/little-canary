@@ -103,7 +103,9 @@ The HTTP service defaults to `advisory`. Both `--mode block` and `--mode full` c
 | **Hermes Agent** | [Plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) | No. A block removes tool access instead |
 | **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) | No. It warns on prompts. It can withhold rejected tool text after execution |
 
-For retrieved text, the [Strands Agents example](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/strands_agents) screens a selected tool’s result after the tool has run. For [Dify](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/dify.md), test the structural-only workflow’s three branches before connecting a downstream step.
+For retrieved text, the [Strands Agents example](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/strands_agents) screens a selected tool’s result after the tool has run. Strands can trace the raw result before screening. Start with synthetic data.
+
+For [Dify](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/dify.md), test the structural-only workflow’s three branches before connecting a downstream step.
 
 <a id="pre-screen-a-batch-of-documents-or-messages"></a>
 <a id="ingest-documents-experimental"></a>
