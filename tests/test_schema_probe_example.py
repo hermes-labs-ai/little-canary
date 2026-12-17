@@ -25,6 +25,22 @@ def capture():
     return json.loads((EXAMPLE / "capture.json").read_text())
 
 
+def test_guide_quotes_the_saved_replies():
+    """Keep each displayed excerpt attached to the right evidence."""
+    guide = (EXAMPLE / "README.md").read_text(encoding="utf-8")
+    rows = capture()["observations"]
+    excerpts = {}
+    for line in guide.splitlines():
+        if line.startswith("| [`") and "“" in line:
+            case = line.split("`", 2)[1]
+            assert case not in excerpts
+            excerpts[case] = line.split("“", 1)[1].split("”", 1)[0]
+    assert set(excerpts) == {row["id"] for row in rows}
+    for row in rows:
+        excerpt = excerpts[row["id"]]
+        assert excerpt and excerpt in row["probe"]["response"]
+
+
 def test_exact_capture_replays_without_network(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("offline replay attempted network")
