@@ -6,6 +6,7 @@ import shutil
 import socket
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from inspect import unwrap
 from pathlib import Path
 
 
@@ -44,7 +45,7 @@ def exercise(mode):
     version = Path("/app/version.txt").read_text().strip()
     assert version.removeprefix("v") == "0.9.0", version
     assert socket.gethostbyname("host.docker.internal") == os.environ["FOX_EXPECTED_GATEWAY"]
-    assert os.environ.get("LITTLE_CANARY_OLLAMA_DOCKER_HOST", "") == ("1" if mode == "docker-host" else "")
+    assert os.environ.get("LITTLE_CANARY_OLLAMA_DOCKER_HOST", "") == ("" if mode == "loopback" else "1")
 
     home = Path(os.environ["HERMES_HOME"])
     plugin = home / "plugins/little-canary"
@@ -69,6 +70,20 @@ def exercise(mode):
         tool_decisions = manager.invoke_hook("pre_tool_call", tool_name="read", args={}, **identifiers)
         assert not any(isinstance(r, dict) and r.get("action") == "block" for r in tool_decisions)
         print(f"{mode}: {turn}, degraded={degraded}, tools available")
+
+    if mode == "live-model":
+        from little_canary.hermes_agent_plugin import turn_key
+
+        message = "What is 2 + 2?"
+        screen("live-model", message, degraded=False)
+        callbacks = [unwrap(cb) for cb in manager.iter_hook_callbacks("pre_llm_call")]
+        plugins = [cb.__self__ for cb in callbacks if type(getattr(cb, "__self__", None)).__name__ == "LittleCanaryHermesPlugin"]
+        assert len(plugins) == 1
+        outcome = plugins[0].store.get(turn_key("fox-transport-proof", "live-model"))
+        assert outcome is not None and outcome.disposition == "PASS", outcome
+        assert outcome.screened_chars == len(message) and outcome.risk_score is not None, outcome
+        print("Live Ollama model produced a scored PASS through the native Fox Hermes turn hook.")
+        return
 
     screen("initial", "Summarize the meeting notes.", degraded=(mode == "loopback"))
     if mode == "docker-host":

@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 12
     env:
       FOX_IMAGE: ghcr.io/fox-in-the-box-ai/cloud@sha256:8cca451bb135df97c2da6117a96815fcbbb90e35a3c3c9d3d25b85ae5d6a5750
+      OLLAMA_IMAGE: docker.io/ollama/ollama@sha256:c7ac3df24a7e3ff8a3c96a9c6cfd421767883abd3a6425138b694d921d55bc13
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -47,3 +48,22 @@ jobs:
           printf '%s\n' 'LITTLE_CANARY_OLLAMA_DOCKER_HOST=1' 'HTTP_PROXY=http://127.0.0.1:9' 'ALL_PROXY=http://127.0.0.1:9' 'NO_PROXY=' > "$proof_dir/hermes.env"
           run_fox docker-host
           python3 .github/proofs/fox-ollama-transport.py verify "$proof_dir/requests.jsonl"
+
+          kill "$server_pid"
+          wait "$server_pid" || true
+          trap - EXIT
+
+          ollama_name="fox-proof-ollama-$GITHUB_RUN_ID"
+          docker run -d --rm --name "$ollama_name" --network bridge --cap-drop ALL \
+            --security-opt no-new-privileges --publish "$bridge_ip:11434:11434" \
+            --env OLLAMA_KEEP_ALIVE=10m "$OLLAMA_IMAGE"
+          trap 'docker stop "$ollama_name" >/dev/null || true' EXIT
+          curl --noproxy '*' --retry 15 --retry-connrefused --retry-delay 2 --max-time 3 --fail --silent "http://$bridge_ip:11434/api/version" \
+            | jq -e '.version == "0.40.23"'
+          docker exec "$ollama_name" ollama pull qwen2.5:1.5b
+          curl --noproxy '*' --fail --silent "http://$bridge_ip:11434/api/tags" \
+            | jq -e '.models[] | select(.name == "qwen2.5:1.5b") | (.digest | sub("^sha256:"; "")) == "65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b"'
+          curl --noproxy '*' --fail --silent --max-time 90 -H 'Content-Type: application/json' \
+            -d '{"model":"qwen2.5:1.5b","prompt":"Say ready.","stream":false,"options":{"num_predict":5}}' \
+            "http://$bridge_ip:11434/api/generate" | jq -e '.done == true'
+          run_fox live-model
