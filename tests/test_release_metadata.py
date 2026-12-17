@@ -1,5 +1,6 @@
 """Release-version and repository-identity consistency checks."""
 
+import hashlib
 import json
 import os
 import re
@@ -460,3 +461,112 @@ def test_scorecard_workflow_pins_actions_and_narrows_permissions():
 
     pinned = _pinned_actions(analysis["steps"])
     assert {"ossf/scorecard-action", "github/codeql-action/upload-sarif"} <= pinned.keys()
+
+
+def test_pi_publisher_is_manual_and_only_the_publish_job_can_use_oidc(tmp_path):
+    workflow = yaml.safe_load(_read(".github/workflows/publish-pi.yml"))
+    triggers = workflow.get("on", workflow.get(True))
+    assert list(triggers) == ["workflow_dispatch"]
+    assert triggers["workflow_dispatch"]["inputs"]["version"]["required"] is True
+    assert workflow["permissions"] == {}
+    pack = workflow["jobs"]["pack"]
+    publish = workflow["jobs"]["publish"]
+    assert pack["if"] == (
+        "github.repository == 'hermes-labs-ai/little-canary' && github.ref == 'refs/heads/main'"
+    )
+    assert pack["permissions"] == {"contents": "read"}
+    assert publish["needs"] == "pack"
+    assert publish["environment"] == "npm"
+    assert publish["permissions"] == {"id-token": "write"}
+    assert "actions/upload-artifact" in _pinned_actions(pack["steps"])
+    assert set(_pinned_actions(publish["steps"])) == {"actions/setup-node", "actions/download-artifact"}
+
+    # Exercise the actual checksum guard without invoking the registry.
+    archive = tmp_path / "pi.tgz"
+    archive.write_bytes(b"tested package")
+    checksum = hashlib.sha256(archive.read_bytes()).hexdigest()
+    command = publish["steps"][-1]["run"]
+    assert "${{" not in command
+    fake_npm = tmp_path / "npm"
+    fake_npm.write_text('#!/bin/sh\necho "$@"\n')
+    fake_npm.chmod(0o755)
+    for expected, success in [(checksum, True), ("0" * 64, False), ("", False)]:
+        result = subprocess.run(
+            ["bash", "-e", "-c", command], cwd=tmp_path,
+            env={"PATH": f"{tmp_path}:/usr/bin:/bin:/sbin", "SHA256": expected},
+            capture_output=True, text=True, timeout=10,
+        )
+        assert (result.returncode == 0) is success
+        assert result.stdout.split() == (
+            ["publish", "./pi.tgz", "--access", "public", "--ignore-scripts",
+             "--provenance", "--registry=https://registry.npmjs.org/"] if success else []
+        )
+
+
+@pytest.mark.parametrize("case, allowed", [
+    ("release", True),
+    ("README.md", True),
+    ("malformed", False),
+    ("pi-version", False),
+    ("core-version", False),
+    ("latest", False),
+    ("non-ancestor", False),
+    ("index.js", False),
+    ("screen.js", False),
+])
+def test_pi_release_admission(tmp_path, case, allowed):
+    workflow = yaml.safe_load(_read(".github/workflows/publish-pi.yml"))
+    steps = workflow["jobs"]["pack"]["steps"]
+    guard, archive = [step for step in steps if "run" in step]
+    assert archive["id"] == "archive"
+    assert guard["env"]["VERSION"] == "${{ inputs.version }}"
+    assert "if" not in guard and not guard.get("continue-on-error")
+    assert "${{" not in guard["run"]
+
+    # Give the malformed input matching metadata so only the syntax check stops it.
+    version = "1.2.3-rc.1" if case == "malformed" else "1.2.3"
+    env = {
+        "PATH": str(tmp_path) + os.pathsep + os.defpath,
+        "HOME": str(tmp_path),
+        "GITHUB_REPOSITORY": "hermes-labs-ai/little-canary",
+        "VERSION": version,
+        "PI_VERSION": "1.2.4" if case == "pi-version" else version,
+        "LATEST": "v1.2.4" if case == "latest" else f"v{version}",
+    }
+    for name, value in [("gh", "LATEST"), ("node", "PI_VERSION")]:
+        shim = tmp_path / name
+        shim.write_text(f'#!/bin/sh\necho "${value}"\n')
+        shim.chmod(0o755)
+    python = tmp_path / "python3"
+    python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    python.chmod(0o755)
+    if sys.version_info < (3, 11):
+        (tmp_path / "tomllib.py").write_text("from tomli import load\n")
+    core = "1.2.4" if case == "core-version" else version
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nversion = "{core}"\n')
+
+    # Real local history distinguishes changes to either runtime file from docs.
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+            cwd=tmp_path, env=env, check=True, capture_output=True, timeout=10,
+        )
+
+    git("init")
+    git("commit", "--allow-empty", "-m", "initial")
+    git("commit", "--allow-empty", "-m", "release")
+    git("tag", f"v{version}")
+    if case == "non-ancestor":
+        git("checkout", "--detach", "HEAD^")
+    if case in {"README.md", "index.js", "screen.js"}:
+        plugin = tmp_path / "plugins" / "pi"
+        plugin.mkdir(parents=True)
+        (plugin / case).write_text("change after release\n")
+        git("add", "plugins/pi")
+        git("commit", "-m", "update plugin")
+
+    result = subprocess.run(
+        ["bash", "-e", "-c", guard["run"]], cwd=tmp_path, env=env,
+        capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) is allowed, result.stderr
