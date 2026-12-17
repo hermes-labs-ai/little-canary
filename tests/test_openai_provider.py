@@ -15,6 +15,10 @@ REGIONAL_LUNA_BASE_URLS = (
     "https://au.api.openai.com/v1",
     "https://in.api.openai.com/v1",
     "https://JP.API.OPENAI.COM:443/v1/",
+    "https://ca.api.openai.com/v1",
+    "https://gb.api.openai.com/v1",
+    "https://kr.api.openai.com/v1",
+    "https://sg.api.openai.com/v1",
 )
 
 # ── OpenAICanaryProbe __init__ ──
@@ -424,6 +428,8 @@ def test_judge_minimax_config():
          {"max_tokens": 47, "seed": 42}),
         ({"base_url": "https://ae.api.openai.com/v1"}, "gpt-4o-mini",
          {"max_tokens": 47, "seed": 42}),
+        ({"base_url": "https://ae.api.openai.com/v1", "model": "gpt-6-luna"}, "gpt-6-luna",
+         {"max_completion_tokens": 47, "reasoning_effort": "none"}),
         ({"base_url": "https://jp.api.openai.com.invalid/v1"}, "gpt-4o-mini",
          {"max_tokens": 47, "seed": 42}),
         ({"base_url": "https://gateway.example/v1"}, "gpt-4o-mini",
