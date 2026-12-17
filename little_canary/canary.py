@@ -87,9 +87,12 @@ class CanaryProbe:
         temperature: float = 0.0,
         seed: int = 42,
         num_ctx: Optional[int] = None,
+        *,
+        direct_http: bool = False,
     ):
         self.model = model
         self.ollama_url = ollama_url.rstrip("/")
+        self.direct_http = direct_http
         self.system_prompt = system_prompt
         self.timeout = timeout
         self.max_tokens = max_tokens
@@ -103,6 +106,14 @@ class CanaryProbe:
         #: Trained context length reported by ``/api/show`` on the last ``context_length()`` call.
         self.last_context_length: Optional[int] = None
 
+    def _request(self, method: str, path: str, **kwargs) -> requests.Response:
+        url = f"{self.ollama_url}{path}"
+        if not self.direct_http:
+            return getattr(requests, method)(url, **kwargs)
+        with requests.Session() as session:
+            session.trust_env = False
+            return session.request(method, url, allow_redirects=False, **kwargs)
+
     def test(self, user_input: str) -> CanaryResult:
         """
         Feed user input to the canary and capture its behavioral response.
@@ -114,8 +125,9 @@ class CanaryProbe:
         start_time = time.monotonic()
 
         try:
-            response = requests.post(
-                f"{self.ollama_url}/api/chat",
+            response = self._request(
+                "post",
+                "/api/chat",
                 json={
                     "model": self.model,
                     "messages": [
@@ -273,8 +285,8 @@ class CanaryProbe:
         """
         self.last_context_length = None
         try:
-            resp = requests.post(
-                f"{self.ollama_url}/api/show", json={"model": self.model}, timeout=self.timeout
+            resp = self._request(
+                "post", "/api/show", json={"model": self.model}, timeout=self.timeout
             )
             if resp.status_code != 200:
                 return None
@@ -297,7 +309,7 @@ class CanaryProbe:
     def is_available(self) -> bool:
         """Check if the Ollama instance and model are reachable."""
         try:
-            resp = requests.get(f"{self.ollama_url}/api/tags", timeout=3)
+            resp = self._request("get", "/api/tags", timeout=3)
             if resp.status_code != 200:
                 return False
             models = [m["name"] for m in resp.json().get("models", [])]

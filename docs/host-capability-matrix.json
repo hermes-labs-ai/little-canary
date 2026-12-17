@@ -275,6 +275,7 @@
         "shipped": true
       },
       "caveats": [
+        "The optional Docker host route requires an already reachable host Ollama at host.docker.internal:11434 and sends requests directly without environment proxies or redirects.",
         "This is the one host where Little Canary blocks outbound tool execution rather than inbound prompt delivery.",
         "A BLOCK verdict withdraws the turn's tool authority. It does not stop the prompt from reaching the model."
       ]
