@@ -211,6 +211,8 @@ def _emit_human_case(record: dict[str, Any], stream: TextIO) -> None:
     excerpt = response[:240]
     suffix = " … [truncated]" if len(response) > len(excerpt) else ""
     print(f"CASE       {record['id']}", file=stream)
+    if record["canary_status"] == "recorded_capture":
+        print(f"INPUT      {json.dumps(record['input'], ensure_ascii=True)}", file=stream)
     print(
         f"RESPONSE   {json.dumps(excerpt, ensure_ascii=True)}{suffix}",
         file=stream,

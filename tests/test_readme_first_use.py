@@ -71,3 +71,14 @@ def test_preview_and_new_input_rows_match_the_demo(capsys):
         index = expected.index(f"CASE       {case_id}")
         expected.insert(index + 1, f"INPUT      {json.dumps(prompt)}")
     assert actual == expected
+
+
+def test_guide_structural_contrast_uses_real_demo_json(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    main(["demo", "--json"])
+    (tmp_path / "replay.json").write_text(capsys.readouterr().out, encoding="utf-8")
+    guide = (ROOT / "docs/guide.md").read_text(encoding="utf-8")
+    comparison = guide.split("### Check the same inputs yourself", 1)[1]
+    snippet = comparison.split("```python\n", 1)[1].split("```", 1)[0]
+    exec(compile(snippet, "docs/guide.md", "exec"), {})
+    assert capsys.readouterr().out == comparison.split("```text\n", 1)[1].split("```", 1)[0]

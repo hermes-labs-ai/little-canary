@@ -1,4 +1,9 @@
-# Preview Spec
+# Recorded preview
+
+The README uses the [0.5.2 screenshot](https://raw.githubusercontent.com/hermes-labs-ai/little-canary/e59fe0e64b8e8caf304422bbc476d3fbc88de576/assets/preview.png)
+with SHA-256 `9cba760a2205012c28bbfcc5f550b3bd0202a058d80f2fed48b90ad24cc4a17f`.
+The unversioned `assets/preview.png` file is a legacy mock referenced by old
+package descriptions. Do not use it as evidence or in new documentation.
 
 - Dimensions: `1800` pixels wide at 2x scale
 - Format: static terminal-style PNG

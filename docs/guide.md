@@ -52,6 +52,36 @@ a source checkout and 0.5.1. It includes a miss and two clean controls.
 The [Python example](../README.md#screen-your-own-input) shows how to hold a
 retrieved paragraph when behavioral coverage is missing.
 
+### Check the same inputs yourself
+
+Save the replay result in your activated environment on macOS or Linux.
+
+```sh
+little-canary demo --json > replay.json
+```
+
+This runs a separate structural check on each input from the demo.
+
+```python
+import json
+from pathlib import Path
+from little_canary import StructuralFilter
+
+replay = json.loads(Path("replay.json").read_text(encoding="utf-8"))
+screen = StructuralFilter()
+for case in replay["cases"]:
+    print(case["id"], screen.check(case["input"]).blocked, case["verdict"])
+```
+
+```text
+clean False PASS
+c1-05 False BLOCK
+```
+
+The middle column is the structural block decision. The last column is
+the analyzer’s verdict on a recorded reply. Both inputs passed the
+structural filter. Only the second reply triggered a block signal.
+
 ### Screen in code without a model
 
 `StructuralFilter` checks text for known suspicious patterns in-process: no model, no Ollama, no network call.
