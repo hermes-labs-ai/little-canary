@@ -45,7 +45,6 @@ a selected tool. With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
 result reached the next scripted model request and conversation history as
 returned. Restricted results and results with unavailable or incomplete coverage
 were replaced with a fixed error result at both boundaries. The turn continued.
-A separate Ollama run observed an allow for one synthetic stock note.
 
 ### Gemini CLI
 
@@ -264,8 +263,10 @@ acceptance tests exercise a model.
   incomplete or unavailable. Codex can install the Claude Code hook, with
   interception subject to the trust requirement above. The OpenAI Agents
   SDK guardrail provides `on_degraded="fail_closed"`, and the Microsoft Agent
-  Framework example provides `block_on_degraded=True`. OpenClaw, Pi, and
-  Hermes Agent do not read the command-hook variable.
+  Framework example offers `block_on_degraded=True` for checker errors
+  and degraded verdicts. That option still lets a safe, non-degraded
+  result through when the canary is disabled. OpenClaw, Pi, and Hermes
+  Agent do not read the command-hook variable.
 - A live result is bound to one backend, model digest, runtime, and
   configuration. Evidence gathered on one endpoint does not transfer to
   another.

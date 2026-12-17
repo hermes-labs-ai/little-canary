@@ -35,6 +35,10 @@ To replay Little Canary's separately recorded analyzer fixtures, run `little-can
 
 ## Enable screening on your agent
 
+Start with synthetic data. The hook controls the next model request and conversation history. Strands 1.70.0 passes the raw result to its tracer before this hook runs. Disable Strands telemetry before startup with `STRANDS_OTEL_DISABLED=true` as in the controls, or redact tool output before export. Check any separate logging and tracing in your application.
+
+The probe sends raw tool text. If your process uses an HTTP proxy, add `127.0.0.1` to its `NO_PROXY` and `no_proxy` bypass lists before sending anything to loopback. Confirm the full prompt fits the model’s effective context window.
+
 Copy [`screening.py`](screening.py) beside your agent code. Install the pinned packages above and register the hook on the agent where you want this behavior. Use the exact name of a tool registered on that agent.
 
 ```python

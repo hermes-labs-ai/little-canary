@@ -126,7 +126,9 @@ The live demo sends the same clean/injected pair to your local canary and prints
 
 ## Screen your own input
 
-Start the local screening service:
+The service can send raw text to its configured model. Include `127.0.0.1` in both `NO_PROXY` and `no_proxy` if you use a proxy with this loopback setup. Verify that inputs fit the model’s context window. A completed probe can still have seen truncated text.
+
+Start the local screening service.
 
 ```bash
 little-canary serve --mode block --canary-model qwen2.5:1.5b --ollama-url http://127.0.0.1:11434

@@ -52,7 +52,7 @@
         "interception_point": "after a selected tool runs, before its final text result reaches the next model request",
         "can_withhold_text": true,
         "runtime_certified": true,
-        "runtime_evidence": "Released Strands Agents 1.70.0 and Little Canary 0.5.2 ran the sample with a scripted Strands model. Both the next model request and conversation history received the original result after an allowed scripted canary response and the fixed replacement after restricted, unavailable, or incomplete coverage. A separate loopback Ollama run observed an allow for one synthetic stock note."
+        "runtime_evidence": "Released Strands Agents 1.70.0 and Little Canary 0.5.2 ran the sample with a scripted Strands model. Both the next model request and conversation history received the original result after an allowed scripted canary response and the fixed replacement after restricted, unavailable, or incomplete coverage."
       },
       "outbound_tool_execution": {
         "host_deny_channel": true,

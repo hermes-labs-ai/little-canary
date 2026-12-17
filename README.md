@@ -80,7 +80,9 @@ Expect `hold` then `block`. The office hours pass the pattern check, but this ap
 
 ### Try a live check
 
-Start [Ollama](https://ollama.com/download) locally and run `ollama pull qwen2.5:1.5b`. In the example, replace the `screen` assignment with `screen = SecurityPipeline(mode="block", ollama_url="http://127.0.0.1:11434", canary_timeout=60)`. This can send the text to the model. Start with synthetic data.
+Start [Ollama](https://ollama.com/download) locally and run `ollama pull qwen2.5:1.5b`. In the example, replace the `screen` assignment with `screen = SecurityPipeline(mode="block", ollama_url="http://127.0.0.1:11434", canary_timeout=60)`. Start with synthetic data. The probe sends raw text. If you use an HTTP proxy, include `127.0.0.1` in the process’s `NO_PROXY` and `no_proxy` lists before testing.
+
+An `exercised` status means a check ran. Ollama can truncate long prompts without reporting a failure. Check the [context window](https://docs.ollama.com/context-length) against your longest input, instructions and reply budget before allowing automatic forwarding.
 
 Check what actually reaches your next model request. Try an ordinary paragraph, a harmless report quoting a suspicious instruction, and a known risky example. Stop your test backend and verify the ordinary paragraph is held. Record false alarms, misses, missing coverage and latency separately. [Live setup and HTTP service](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md#go-live-run-your-own-canary)
 

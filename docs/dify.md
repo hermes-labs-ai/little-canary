@@ -28,8 +28,15 @@ means the step ran, including when it held the text for review.
 | User Input | Map the optional paragraph `sample` to **Text to inspect** | Little Canary → **Inspect text structure** |
 | Tool success | Check whether the Boolean `blocked` is `false` | **If/Else** |
 | If | Explicitly clear | **Continue** with `blocked` and `reasons` |
-| Else | Finding or unexpected result | **Hold for review** with `review_blocked` and `review_reasons` |
+| Else | Condition evaluated and did not select Continue | **Hold for review** with `review_blocked` and `review_reasons` |
 | Tool error | Set error handling to **Fail Branch** | **Hold on tool error** with `error_type` |
+
+Treat any workflow failure or absent outcome as a hold. Only an explicit
+clear result should reach a downstream step. The tool’s fail branch covers
+tool errors. If the tool reports success but omits `blocked`, Graphon
+[raises a missing-variable error](https://github.com/langgenius/graphon/blob/4fa22141774dff80e90e4dfa98ea3e6fbf0421bb/src/graphon/utils/condition/processor.py#L84-L87).
+The [If/Else node fails](https://github.com/langgenius/graphon/blob/4fa22141774dff80e90e4dfa98ea3e6fbf0421bb/src/graphon/nodes/if_else/if_else_node.py#L37-L46)
+and neither hold output is guaranteed. Do not expect `review_blocked` in that case.
 
 ## Run the three controls
 

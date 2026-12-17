@@ -113,6 +113,28 @@ jobs:
           cd "$RUNNER_TEMP"
           "$runner" -IB -m pytest -q -p no:cacheprovider "$GITHUB_WORKSPACE/examples/microsoft_agent_framework/test_middleware.py"
 
+  strands-agents-example:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Check tool results in the next request and conversation history
+        working-directory: examples/strands_agents
+        env:
+          STRANDS_OTEL_DISABLED: "true"
+        run: |
+          python -m venv "$RUNNER_TEMP/little-canary-strands"
+          runner="$RUNNER_TEMP/little-canary-strands/bin/python"
+          "$runner" -m pip install -r requirements.txt
+          "$runner" -m unittest -v
+
   package-smoke:
     runs-on: ubuntu-latest
 
