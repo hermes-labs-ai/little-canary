@@ -149,12 +149,16 @@ curl -sS http://127.0.0.1:18421/check \
   -d '{"text":"untrusted text"}'
 ```
 
-The service listens on loopback. `GET /health` reports service readiness.
-`POST /check` returns a verdict for one input. The service returns HTTP 200
-even when it rejects the input. Check `safe`, `degraded`, `canary_status`,
-`analysis_status` and any `advisory` before forwarding the text. If your
-application requires both checks, hold the input on HTTP errors, missing
-coverage or incomplete verdicts. For example, HTTP 503 supplies no verdict.
+The service listens on loopback. For a readiness probe, require `ready: true`
+in the JSON from `GET /health`. An unavailable canary still gives HTTP 200
+with `ready: false`. Even a ready service can lose coverage on the next input.
+
+`POST /check` returns HTTP 200 even when it rejects the input. To apply the
+README policy, block on `safe: false`. Forward only if `safe` is true,
+`degraded` is false, both `canary_status` and `analysis_status` are
+`exercised` and `advisory.flagged` is false. Hold everything else, including
+incomplete responses and HTTP errors such as 503, which supplies no verdict.
+
 The [verdict labels](#reading-a-verdict)
 below summarize decisions. The response has no `Result` field.
 

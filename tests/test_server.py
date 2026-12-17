@@ -19,13 +19,6 @@ def canary_server():
 
     # Create a lightweight mock pipeline so we don't need Ollama running.
     mock_pipeline = MagicMock()
-    mock_pipeline.health_check.return_value = {
-        "status": "ready",
-        "ready": True,
-        "degraded": False,
-        "canary_available": True,
-        "mode": "advisory",
-    }
 
     # Mock verdict object returned by pipeline.check()
     mock_verdict = MagicMock()
@@ -55,17 +48,25 @@ def canary_server():
 
 
 class TestHealthEndpoint:
-    def test_health_returns_200(self, canary_server):
-        port, _ = canary_server
+    @pytest.mark.parametrize("ready", [True, False])
+    def test_health_returns_200_even_when_degraded(self, canary_server, ready):
+        port, pipeline = canary_server
+        pipeline.health_check.return_value = {
+            "status": "ready" if ready else "degraded",
+            "ready": ready,
+            "degraded": not ready,
+            "canary_available": ready,
+            "mode": "advisory",
+        }
         conn = HTTPConnection("127.0.0.1", port)
         conn.request("GET", "/health")
         resp = conn.getresponse()
 
         assert resp.status == 200
         body = json.loads(resp.read())
-        assert body["ready"] is True
-        assert body["degraded"] is False
-        assert body["canary_available"] is True
+        assert body["ready"] is ready
+        assert body["degraded"] is (not ready)
+        assert body["canary_available"] is ready
         assert body["mode"] == "advisory"
 
     def test_unknown_path_returns_404(self, canary_server):
