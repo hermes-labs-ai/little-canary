@@ -255,7 +255,7 @@ class SecurityPipeline:
     Layered security pipeline.
 
     Modes:
-        "block"    — Block input on detected attacks. No advisory.
+        "block"    — Block detected attacks. Low-confidence signals can still produce an advisory.
         "advisory" — Never block. Generate advisory for production LLM.
         "full"     — Block high-confidence attacks, advisory for ambiguous.
 

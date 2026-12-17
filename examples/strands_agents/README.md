@@ -35,7 +35,9 @@ To replay Little Canary's separately recorded analyzer fixtures, run `little-can
 
 ## Enable screening on your agent
 
-Start with synthetic data. The hook controls the next model request and conversation history. Strands 1.70.0 passes the raw result to its tracer before this hook runs. Disable Strands telemetry before startup with `STRANDS_OTEL_DISABLED=true` as in the controls, or redact tool output before export. Check any separate logging and tracing in your application.
+Start with synthetic data. The hook controls the next model request and conversation history. Strands 1.70.0 passes the raw result to its tracer and records it in event-loop metrics before this hook runs.
+
+Set `STRANDS_OTEL_DISABLED=true` before startup to disable Strands OpenTelemetry recording. The raw text can still appear in `agent.event_loop_metrics.get_summary()` and `result.metrics.get_summary()` after the turn. Omit or redact traces before logging or exporting these summaries. If the SDK must never see the raw text, screen it inside the tool before returning or streaming it.
 
 The probe sends raw tool text. If your process uses an HTTP proxy, add `127.0.0.1` to its `NO_PROXY` and `no_proxy` bypass lists before sending anything to loopback. Confirm the full prompt fits the model’s effective context window.
 

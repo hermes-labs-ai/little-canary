@@ -13,8 +13,8 @@ Two capabilities are tracked separately and must not be conflated:
 - **Outbound tool-execution blocking** — can the host let a plugin veto a
   tool call the model has already decided to make?
 
-A host can have one without the other. The matrix tracks eleven host surfaces;
-Little Canary ships an outbound tool gate for exactly one.
+A host can have one without the other. Little Canary ships an outbound
+tool gate for Hermes Agent.
 OpenCode and Strands Agents have text tool-result hooks that run after tool
 execution and before the next model request.
 
@@ -45,6 +45,11 @@ a selected tool. With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
 result reached the next scripted model request and conversation history as
 returned. Restricted results and results with unavailable or incomplete coverage
 were replaced with a fixed error result at both boundaries. The turn continued.
+
+Strands 1.70.0 passes the raw result to its tracer and records it in
+event-loop metrics before the hook runs. Even with `STRANDS_OTEL_DISABLED=true`,
+`result.metrics.get_summary()` can contain withheld text. Omit or redact traces
+before logging or exporting metrics.
 
 ### Gemini CLI
 
@@ -185,8 +190,8 @@ it is not an input gate for Codex or Copilot harnesses. The adapter sends only
 explicit `safe: false` verdict. It does not separately inspect `event.messages`
 history or anything the agent reads or does later in the turn.
 
-The operator must start Little Canary in `block` mode and grant this
-non-bundled plugin `hooks.allowConversationAccess`. Service errors, malformed
+Grant the plugin `hooks.allowConversationAccess`. For rejection, use a service
+mode that can return `safe: false` (`block` or `full`). Service errors, malformed
 results, degraded coverage, and request bodies over the service's 64 KiB limit
 pass through with a warning. We verified blocking and a benign control through
 `openclaw agent --local` on OpenClaw 2026.9.5 using a loopback test service and

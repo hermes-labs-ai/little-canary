@@ -1,7 +1,7 @@
 """Host capability matrix acceptance tests (offline, no model call).
 
 The matrix in ``docs/host-capability-matrix.json`` is a set of claims about
-what nine hosts can do with an inbound prompt. These tests exist so that a
+what each host can do with a prompt or tool result. These tests ensure a
 claim cannot drift away from the artifact that is supposed to back it: every
 row that says Little Canary ships an adapter has to point at a real file that
 registers the named event, every row that says a host cannot refuse a prompt
@@ -273,6 +273,16 @@ def test_every_adapter_output_validates_against_the_codex_schema(index):
 @pytest.mark.parametrize("host_id", HOST_IDS)
 def test_every_host_is_named_in_the_matrix_page(host_id):
     assert HOSTS[host_id]["name"] in MATRIX_DOC.read_text()
+
+
+def test_strands_matrix_identifies_the_trace_boundary():
+    host = HOSTS["strands-agents"]
+    assert host["tool_result"]["event"] == "AfterToolCallEvent"
+    section = MATRIX_DOC.read_text().split(host["doc_anchor"], 1)[1].split("\n##", 1)[0]
+    # Turning off OpenTelemetry does not remove the SDK's in-memory traces.
+    for text in (" ".join(host["caveats"]), section):
+        assert "STRANDS_OTEL_DISABLED" in text
+        assert "get_summary()" in text
 
 
 def test_matrix_page_and_evidence_files_are_present():

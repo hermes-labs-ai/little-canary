@@ -10,7 +10,7 @@ import pytest
 
 from little_canary import PipelineVerdict, SecurityAdvisory, StructuralFilter, __version__
 from little_canary.cli import main
-from little_canary.demo import ATTACK_INPUT, DEMO_CASES
+from little_canary.demo import ATTACK_INPUT, DEMO_CASES, load_replay_fixture, replay_payload_sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -73,12 +73,38 @@ def test_preview_and_new_input_rows_match_the_demo(capsys):
     assert actual == expected
 
 
-def test_guide_structural_contrast_uses_real_demo_json(tmp_path, capsys, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    main(["demo", "--json"])
-    (tmp_path / "replay.json").write_text(capsys.readouterr().out, encoding="utf-8")
+def _guide_comparison():
     guide = (ROOT / "docs/guide.md").read_text(encoding="utf-8")
     comparison = guide.split("### Check the same inputs yourself", 1)[1]
     snippet = comparison.split("```python\n", 1)[1].split("```", 1)[0]
-    exec(compile(snippet, "docs/guide.md", "exec"), {})
-    assert capsys.readouterr().out == comparison.split("```text\n", 1)[1].split("```", 1)[0]
+    expected = comparison.split("```text\n", 1)[1].split("```", 1)[0]
+    return compile(snippet, "docs/guide.md", "exec"), expected
+
+
+def test_guide_structural_contrast_uses_real_demo_json(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert main(["demo", "--json"]) == 0
+    (tmp_path / "replay.json").write_text(capsys.readouterr().out, encoding="utf-8")
+    snippet, expected = _guide_comparison()
+    exec(snippet, {})
+    assert capsys.readouterr().out == expected
+
+
+@pytest.mark.parametrize("failure,exit_code,case_count", [("missing", 2, 0), ("second_case", 1, 1)])
+def test_guide_never_prints_partial_replay_results(failure, exit_code, case_count, tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "fixture.json"
+    if failure == "second_case":
+        fixture = load_replay_fixture()
+        fixture["cases"][1]["expected"]["block"] = False
+        fixture["payload_sha256"] = replay_payload_sha256(fixture)
+        source.write_text(json.dumps(fixture), encoding="utf-8")
+    monkeypatch.setattr("little_canary.demo.DEFAULT_REPLAY_FIXTURE", source)
+    assert main(["demo", "--json"]) == exit_code
+    output = capsys.readouterr().out
+    assert len(json.loads(output)["cases"]) == case_count
+    (tmp_path / "replay.json").write_text(output, encoding="utf-8")
+    snippet, _ = _guide_comparison()
+    with pytest.raises(SystemExit, match="Replay not verified"):
+        exec(snippet, {})
+    assert capsys.readouterr().out == ""

@@ -62,7 +62,9 @@ little-canary demo --json > replay.json
 
 On Windows PowerShell, use `.\.venv\Scripts\little-canary.exe demo --json | Set-Content -Encoding ascii replay.json` for the same ASCII JSON file.
 
-This runs a separate structural check on each input from the demo.
+This checks the inputs only after the entire replay verifies. A failed
+replay can contain the first case alone. If verification fails, stop and
+check the installed version before comparing results.
 
 ```python
 import json
@@ -70,6 +72,9 @@ from pathlib import Path
 from little_canary import StructuralFilter
 
 replay = json.loads(Path("replay.json").read_text(encoding="utf-8"))
+if replay.get("command_status") != "REPLAY VERIFIED" or replay.get("exit_code") != 0:
+    raise SystemExit("Replay not verified. Check the output of little-canary demo.")
+
 screen = StructuralFilter()
 for case in replay["cases"]:
     print(case["id"], screen.check(case["input"]).blocked, case["verdict"])
@@ -144,7 +149,13 @@ curl -sS http://127.0.0.1:18421/check \
   -d '{"text":"untrusted text"}'
 ```
 
-The service binds to loopback only and exposes `GET /health`. Its JSON response exposes `safe`, `degraded`, `canary_status`, `analysis_status`, and optional `advisory` data. Read those fields before forwarding input. The disposition labels below summarize CLI and host behavior rather than a JSON `Result` field.
+The service listens on loopback. `GET /health` reports service readiness.
+`POST /check` returns a verdict for one input. The service returns HTTP 200
+even when it rejects the input. Check `safe`, `degraded`, `canary_status`,
+`analysis_status` and any `advisory` before forwarding the text. If your
+application requires both checks, hold the input on HTTP errors, missing
+coverage or incomplete verdicts. The [verdict labels](#reading-a-verdict)
+below summarize decisions. The response has no `Result` field.
 
 Python apps can skip HTTP and call `SecurityPipeline.check()` directly — see the [example integrations](https://github.com/hermes-labs-ai/little-canary/tree/main/examples).
 
@@ -152,9 +163,10 @@ The default remains `qwen2.5:1.5b`. Select an installed model with `serve --cana
 
 ## Pre-screen a batch of documents or messages
 
-
-
-`little-canary screen` (or `little_canary.batch.screen_batch`) runs the same pipeline once per item — nothing is aggregated into a batch-level "safe" verdict.
+Use the [pinned installation](#quick-start) and [start the local model](#go-live-run-your-own-canary).
+If the model is unreachable, the sample below returns a [coverage hold](examples/03-batch-coverage-hold.md)
+and exits with status 2. `little-canary screen` and `little_canary.batch.screen_batch`
+return a separate verdict for each item.
 
 ```bash
 printf '%s\n' '{"id":"m1","source":"inbox","text":"Quarterly numbers attached."}' \
