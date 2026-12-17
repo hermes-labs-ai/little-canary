@@ -1,0 +1,96 @@
+name: Publish Little Canary for Pi
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Exact stable version on main and the latest GitHub release (without v)"
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency: publish-little-canary-pi
+
+jobs:
+  pack:
+    if: github.repository == 'hermes-labs-ai/little-canary' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.21.0"
+          package-manager-cache: false
+
+      - name: Check the stable release and its Pi runtime
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          test "$VERSION" = "$(node -p "require('./plugins/pi/package.json').version")"
+          test "$VERSION" = "$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          test "v$VERSION" = "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          git merge-base --is-ancestor "refs/tags/v$VERSION" HEAD
+          # Allow documentation and discovery metadata to evolve after the release.
+          git diff --exit-code "refs/tags/v$VERSION" HEAD -- plugins/pi/index.js plugins/pi/screen.js
+
+      - name: Test and verify the standalone package
+        id: archive
+        working-directory: plugins/pi
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          npm test
+          npm pack --ignore-scripts --json > "$RUNNER_TEMP/pack.json"
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const [pack] = require(process.env.RUNNER_TEMP + '/pack.json');
+          const manifest = require('./package.json');
+          assert.equal(pack.name, '@hermes-labs/little-canary-pi');
+          assert.equal(pack.version, process.env.VERSION);
+          assert.deepEqual(pack.files.map(f => f.path).sort(), ['LICENSE', 'README.md', 'index.js', 'package.json', 'screen.js']);
+          assert.ok(manifest.keywords.includes('pi-package'));
+          assert.deepEqual(manifest.pi, {extensions: ['./index.js']});
+          JS
+          mv "hermes-labs-little-canary-pi-${VERSION}.tgz" ../../pi.tgz
+          echo "sha256=$(sha256sum ../../pi.tgz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-package
+          path: pi.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.21.0"
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-package
+
+      - name: Publish the verified archive with npm trusted publishing
+        env:
+          SHA256: ${{ needs.pack.outputs.sha256 }}
+        run: |
+          [[ "$SHA256" =~ ^[a-f0-9]{64}$ ]] || exit 1
+          test "$SHA256" = "$(sha256sum pi.tgz | cut -d ' ' -f 1)"
+          npm publish ./pi.tgz --access public --ignore-scripts --provenance --registry=https://registry.npmjs.org/

@@ -55,8 +55,9 @@ export function createInputHandler({
       if (typeof verdict?.safe !== "boolean") throw new Error("invalid verdict");
 
       if (verdict.safe === false) {
-        report(ctx, "Little Canary blocked this input before Pi started the turn.", "error");
-        return { action: "handled" };
+        report(ctx, "Little Canary requested a stop for this input.", "error");
+        // Pi reads action. Oh My Pi reads handled.
+        return { action: "handled", handled: true };
       }
       if (verdict.degraded === true || verdict.canary_status !== "exercised") {
         report(ctx, "Little Canary coverage is incomplete; Pi continued.");

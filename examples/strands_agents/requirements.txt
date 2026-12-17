@@ -1,0 +1,2 @@
+strands-agents==1.70.0
+little-canary==0.5.2

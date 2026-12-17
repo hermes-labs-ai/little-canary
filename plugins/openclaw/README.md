@@ -3,15 +3,16 @@
 This native OpenClaw plugin screens the current prompt at `before_agent_run`,
 after OpenClaw builds the prompt and before supported embedded or CLI runners
 submit it to a model. It sends that prompt to a separately running Little
-Canary 0.5.1 service on loopback. An explicit unsafe verdict blocks the run.
+Canary 0.5.2 service on loopback. An explicit unsafe verdict blocks the run.
 
 ## Install
 
 Use OpenClaw 2026.9.5 or 2026.9.6 on a supported Node runtime. Install and
-start the Python service first:
+start the Python service first. Use the command below once PyPI lists 0.5.2.
+Until then, replace the first line with `python3 -m pip install little-canary==0.5.1`.
 
 ```sh
-python3 -m pip install little-canary==0.5.1
+python3 -m pip install little-canary==0.5.2
 ollama pull qwen2.5:1.5b
 little-canary serve --mode block --canary-model qwen2.5:1.5b
 ```
