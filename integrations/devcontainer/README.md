@@ -4,7 +4,7 @@ Install the Little Canary 0.6.0 CLI in a Debian or Ubuntu development
 container. The Feature uses the distribution Python (3.9+) to create a
 dedicated virtual environment in `/opt/little-canary-0.6.0`. It exposes
 only `/usr/local/bin/little-canary`. It leaves the project interpreter
-alone and refuses to replace another installation at that path.
+alone and refuses to reuse an existing launcher or environment.
 
 The build needs apt and PyPI access. No model, service, hook, or API key
 is configured. Run `little-canary demo` inside the finished container.
