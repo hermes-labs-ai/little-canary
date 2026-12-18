@@ -52,6 +52,9 @@ if (( ${#missing[@]} )); then
 fi
 
 umask 022
+mkdir -p /opt
+mkdir -- "$envdir"
+trap 'rm -rf -- "$envdir"' EXIT
 /usr/bin/python3 -I -m venv "$envdir"
 PIP_CONFIG_FILE=/dev/null "$envdir/bin/python" -I -m pip --isolated install --disable-pip-version-check \
     --no-cache-dir --no-input --only-binary=:all: "little-canary==$version"
@@ -61,3 +64,4 @@ chmod 0755 "$launcher"
 verify_installation
 mkdir -p /usr/local/bin
 ln -s "$launcher" "$target"
+trap - EXIT

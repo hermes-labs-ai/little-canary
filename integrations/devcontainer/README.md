@@ -25,7 +25,8 @@ The scenarios cover Debian, Ubuntu and a Python image with its own interpreter.
 ## Publish after review
 
 The Dev Container Feature workflow validates pull requests. Dispatch it
-manually on main after merge to validate again and publish to GHCR. Before
+manually on main after merge to validate again and publish to GHCR. If
+main advances before publication starts, dispatch a new run. Before
 submitting the collection to the public index, verify both the collection
 metadata and the Feature are publicly readable. Test this configuration
 in a clean workspace without registry credentials after publication:
