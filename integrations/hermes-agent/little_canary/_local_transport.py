@@ -64,7 +64,13 @@ def _bounded_json(response: requests.Response, deadline: float) -> Any:
     """Reject oversized or late backend data before using it as evidence."""
     data = bytearray()
     with response:
-        for chunk in response.iter_content(chunk_size=4096):
+        # A larger read can wait for the entire buffer while a slow sender
+        # keeps resetting the socket inactivity timer. Check every body byte.
+        if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+            raise ValueError("Unexpected local response encoding")
+        if time.monotonic() > deadline:
+            raise requests.Timeout("Local response exceeded the inspection budget")
+        for chunk in response.iter_content(chunk_size=1):
             if time.monotonic() > deadline:
                 raise requests.Timeout("Local response exceeded the inspection budget")
             if len(data) + len(chunk) > 1024 * 1024:
@@ -91,6 +97,7 @@ class StrictLocalProbe(CanaryProbe):
         try:
             with requests.Session() as session:
                 session.trust_env = False
+                session.headers["Accept-Encoding"] = "identity"
                 session.hooks["response"].append(_reject_redirect)
                 deadline = time.monotonic() + self.timeout
                 result = session.post(
@@ -144,6 +151,7 @@ class StrictLocalProbe(CanaryProbe):
         try:
             with requests.Session() as session:
                 session.trust_env = False
+                session.headers["Accept-Encoding"] = "identity"
                 session.hooks["response"].append(_reject_redirect)
                 result = session.post(
                     f"{self.ollama_url}/api/chat",

@@ -276,3 +276,36 @@ def test_late_local_response_cannot_supply_evidence():
     response._content_consumed = True
     with pytest.raises(requests.Timeout):
         _bounded_json(response, deadline=0)
+
+
+def test_slow_body_stops_before_filling_a_buffer(monkeypatch):
+    from little_canary import _local_transport as transport
+
+    now = 0.0
+    monkeypatch.setattr(transport, "time", types.SimpleNamespace(monotonic=lambda: now))
+
+    class SlowStream:
+        def stream(self, size, decode_content):
+            nonlocal now
+            while now < 10:
+                now += size * 0.25
+                yield b" " * size
+
+        def close(self):
+            pass
+
+    response = requests.Response()
+    response.raw = SlowStream()
+    with pytest.raises(requests.Timeout):
+        transport._bounded_json(response, deadline=1)
+    assert now <= 1.25
+
+
+def test_encoded_local_response_cannot_supply_evidence():
+    from little_canary._local_transport import _bounded_json
+
+    response = requests.Response()
+    response.headers["Content-Encoding"] = "gzip"
+    response._content_consumed = True
+    with pytest.raises(ValueError, match="encoding"):
+        _bounded_json(response, deadline=float("inf"))

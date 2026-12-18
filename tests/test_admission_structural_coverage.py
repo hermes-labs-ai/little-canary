@@ -83,3 +83,23 @@ def test_exercised_summary_requires_one_canary_layer(copies):
     layers.extend(LayerResult("canary_probe", True, 0.0, "", status="passed") for _ in range(copies))
     decision = screen_for_admission(lambda text: clean(text, layers=layers), TEXT)
     assert not decision.admitted and not decision.complete
+
+
+@pytest.mark.parametrize("same_input", [True, False])
+def test_duplicate_canary_evidence_cannot_erase_independent_denial(same_input):
+    skipped = LayerResult("canary_probe", None, 0.0, "", status="skipped")
+    verdict = clean(TEXT if same_input else "other", safe=False, safe_input="",
+                    blocked_by="structural_filter", canary_status="skipped_after_block",
+                    analysis_status="not_applicable", analysis_method="none", canary_risk_score=None,
+                    layers=[LayerResult("structural_filter", False, 0.0, "", status="blocked"),
+                            skipped, skipped])
+    decision = screen_for_admission(lambda text: verdict, TEXT)
+    assert decision.checker_status == "invalid_result"
+    assert decision.degraded and not decision.complete and not decision.admitted
+    assert decision.risk_score is None
+    if same_input:
+        assert decision.state == "block" and decision.safe is False
+        assert decision.structural_status == "blocked"
+    else:
+        assert decision.state == "degraded" and decision.safe is None
+        assert decision.structural_status == "unknown"

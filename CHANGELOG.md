@@ -20,10 +20,11 @@ Benchmark and latency figures in entries before `0.3.3` are historical release n
 ### Changed
 
 - Hermes Agent can use a host Ollama service from Docker. Check the endpoint before sending sensitive text.
-- The host adapters distinguish incomplete analysis from a clean inspection. A warning can still allow routing. The Strands example withholds selected results on incomplete coverage after tool execution.
+- The host adapters distinguish incomplete analysis from a clean inspection. The new Qwen Code hook honors an explicit `safe: false` even when the service omits coverage fields. A warning can still allow routing. The Strands example withholds selected results on incomplete coverage after tool execution.
 
 ### Compatibility
 
+- Ingest CLI output directories must support hard links, including with `--overwrite`. Existing outputs must be readable regular files on a platform with directory-relative file operations. The CLI checks hard-link support before removing previous outputs and refuses to overwrite files created during screening.
 - Test this checkout in a fresh Python environment with `python -m pip install .`. Update host plugins separately. Existing source examples with exact dependency pins use their own environments.
 - The 0.6.0 OpenClaw adapter targets OpenClaw 2026.12.8. The v0.5.1 source adapter covers OpenClaw 2026.9.5 and 2026.9.6.
 

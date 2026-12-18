@@ -255,3 +255,13 @@ def test_deadline_cannot_turn_partial_delivery_into_pass(backend, monkeypatch):
     monkeypatch.setattr(transport, "Timer", timer)
     result = CliRunner().invoke(cli, ["little-canary", "--stdin"], input=INPUT)
     assert (result.exit_code, result.stdout) == (3, "DEGRADED\n")
+
+
+def test_connection_time_counts_against_exchange_budget(backend, monkeypatch):
+    import llm_little_canary_ollama as transport
+
+    times = iter([0.0, 2.1])
+    monkeypatch.setattr(transport, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    with pytest.raises(TimeoutError), transport._direct_connection(11434, 2):
+        pytest.fail("A late connection must not receive a request")
+    assert backend.calls == []

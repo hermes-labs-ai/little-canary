@@ -1292,7 +1292,7 @@ def _write_temp(target: str, data: bytes, register: list[str] | None = None) -> 
     When ``register`` is given the temp path is appended to it right after
     creation, so a caller's cleanup sees it even if this function is interrupted.
     """
-    directory = os.path.dirname(os.path.abspath(target))
+    directory = os.path.realpath(os.path.dirname(target) or ".")
     fd, tmp = tempfile.mkstemp(dir=directory, prefix="." + os.path.basename(target) + ".", suffix=".tmp")
     if register is not None:
         register.append(tmp)
@@ -1330,7 +1330,7 @@ def _publish_temp(tmp: str, target: str, *, overwrite: bool) -> None:
         except OSError:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
-    directory = os.path.dirname(os.path.abspath(target))
+    directory = os.path.realpath(os.path.dirname(target) or ".")
     try:  # best-effort durability of the rename; not available everywhere
         dir_fd = os.open(directory, os.O_RDONLY)
     except OSError:
@@ -1427,37 +1427,55 @@ def publish(
     return digests
 
 
-def _rollback_target(target: str, identity: os.stat_result) -> None:
+def _rollback_target(target: str, identity: os.stat_result) -> bool:
     """Inspect ownership only after moving into a private, directory-pinned quarantine.
 
     A concurrent replacement is restored without clobbering a newer target. If
     restoration fails, retain it at the logged recovery path rather than delete it.
+    Return true only if the expected file was removed.
     """
-    parent = os.path.realpath(os.path.dirname(os.path.abspath(target)))
+    # Let the kernel resolve the original path, including any ".." after a
+    # symlink. A missing component must fail instead of being normalized away.
+    parent = os.path.dirname(target) or "."
     name = os.path.basename(target)
     quarantine = ".ingest-recovery-" + uuid.uuid4().hex
     recovery = os.path.join(parent, quarantine, "file")
     parent_fd = private_fd = None
     created = moved = retained = False
+    empty = None
     try:
         parent_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         os.mkdir(quarantine, 0o700, dir_fd=parent_fd)
         created = True
         private_fd = os.open(quarantine, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0), dir_fd=parent_fd)
+        # An existing regular destination prevents rename from displacing a
+        # directory that appeared after the caller selected the old file.
+        placeholder = os.open("file", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=private_fd)
+        try:
+            empty = os.fstat(placeholder)
+        finally:
+            os.close(placeholder)
         # Never check ownership at the shared pathname then delete that pathname.
         os.rename(name, "file", src_dir_fd=parent_fd, dst_dir_fd=private_fd)
         moved = True
         current = os.stat("file", dir_fd=private_fd, follow_symlinks=False)
-        if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+        owned = os.path.samestat(current, identity)
+        if not owned:
             os.link("file", name, src_dir_fd=private_fd, dst_dir_fd=parent_fd, follow_symlinks=False)
         os.unlink("file", dir_fd=private_fd)
         moved = False
+        return owned
     except OSError:
         retained = moved
         if retained:
             logger.error("Ingest rollback retained a concurrent file at %s", recovery)
+        return False
     finally:
         if private_fd is not None:
+            if not moved and empty is not None:
+                with contextlib.suppress(OSError):
+                    if os.path.samestat(empty, os.stat("file", dir_fd=private_fd, follow_symlinks=False)):
+                        os.unlink("file", dir_fd=private_fd)
             os.close(private_fd)
         if parent_fd is not None:
             if created and not retained:

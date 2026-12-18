@@ -78,7 +78,8 @@ An exercised check covers the captured projection. When the projection
 contains only a paste placeholder, the expanded clipboard text remains
 uninspected. An unchanged recalled line in the tested TUI supplied the field
 again and was screened again. When Qwen omits the captured field, the turn
-proceeds uninspected. Service failures and
+proceeds uninspected. An explicit Boolean `safe: false` withholds the turn even
+when missing coverage fields make inspection unavailable. Service failures and
 passing verdicts with incomplete coverage allow the turn and report
 `inspection=unavailable` in the optional local status file. This extension
 covers the submitted projection before the primary model request.

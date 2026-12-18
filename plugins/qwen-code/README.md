@@ -55,7 +55,7 @@ Use the status file to read the recorded results.
 | --- | --- |
 | `exercised` | The service completed the behavioral check on the text Qwen supplied in `submitted_prompt`. `safe: true` allows the turn and `safe: false` withholds it. |
 | `structural-only` | A structural rule withholds the turn before the behavioral check. |
-| `unavailable` | An incomplete check or service failure lets the turn continue unless a valid verdict explicitly rejects it. |
+| `unavailable` | The hook withholds the turn if the service returns the Boolean `safe: false`, even with missing coverage fields. Otherwise, an incomplete check or service failure lets the turn continue. |
 | `uninspected` | A disabled hook or missing captured text lets the turn continue without a Little Canary check. |
 
 The scope is the field Qwen supplies. An unchanged history resubmission in

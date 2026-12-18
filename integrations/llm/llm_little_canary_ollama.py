@@ -24,12 +24,15 @@ def _read_reply(response):
 
 @contextmanager
 def _direct_connection(port, timeout):
+    deadline = time.monotonic() + timeout
     with closing(HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
         connection.connect()
         connection.auto_open = False
         sock = connection.sock
         expired = Event()
-        deadline = time.monotonic() + timeout
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Ollama connection timed out")
 
         # The socket timeout alone is an inactivity limit, not a total budget.
         def expire():
@@ -37,7 +40,7 @@ def _direct_connection(port, timeout):
             with suppress(OSError):
                 sock.shutdown(socket.SHUT_RDWR)
 
-        timer = Timer(timeout, expire)
+        timer = Timer(remaining, expire)
         timer.start()
         try:
             yield connection

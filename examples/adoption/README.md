@@ -47,7 +47,10 @@ name or remote URL. Metadata and inference use the same owned transport with
 proxy inheritance and redirects disabled. The scanner never pulls models or
 starts a service. Consumers may import this shared API directly; host adapters follow separately.
 
-Backend responses are capped at 1 MiB each. The timeout limits connection and read inactivity and rejects data that arrives over budget at a chunk boundary. It is not a hard process deadline. Keep the backend stable throughout the run and use a supervisor if a hard deadline is required.
+The scanner requests uncompressed responses and caps each at 1 MiB. It checks
+the elapsed time as it reads the response body. The socket timeout limits
+connection and read inactivity. Headers, framing and successive requests can
+still extend the total runtime. Use a supervisor for a hard process deadline.
 
 The backend-declared model digest must be
 `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`

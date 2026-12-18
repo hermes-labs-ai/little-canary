@@ -344,12 +344,17 @@ def _classify_verdict(verdict: Any, text: str, provenance: str) -> AdmissionDeci
     contract additionally validates safe_input and latency and permits a trusted
     custom checker to own its judge context, unlike Ingest export verification.
     """
+    denied = False
+    structural_status = "unknown"
     try:
         if type(verdict) is not PipelineVerdict:
             raise ValueError("type")
         raw: dict[str, Any] = copy.deepcopy({field.name: vars(verdict).get(field.name) for field in fields(PipelineVerdict)})
         if type(raw["input"]) is not str or raw["input"] != text:
             raise ValueError("input")
+        # Bind an explicit denial to this input independently of the
+        # coverage diagnostics. Invalid evidence can never confer admission.
+        denied = raw["safe"] is False
         if type(raw["safe"]) is not bool or type(raw["degraded"]) is not bool:
             raise ValueError("flags")
         if type(raw["safe_input"]) is not str or raw["safe_input"] != (text if raw["safe"] else ""):
@@ -405,6 +410,10 @@ def _classify_verdict(verdict: Any, text: str, provenance: str) -> AdmissionDeci
         # A class-method snapshot ignores an instance to_dict override. JSON
         # serialization rejects noncanonical diagnostic objects/non-finite data.
         payload = json.loads(json.dumps(PipelineVerdict.to_dict(PipelineVerdict(**raw)), allow_nan=False))
+        structural_layers = [layer for layer in payload["layers"] if layer["name"] == "structural_filter"]
+        if len(structural_layers) > 1:
+            raise ValueError("ambiguous structural coverage")
+        structural_status = structural_layers[0]["status"] if structural_layers else "unknown"
         canary, analysis, method = (payload[name] for name in ("canary_status", "analysis_status", "analysis_method"))
         if analysis == "exercised" and (canary != "exercised" or method == "none" or risk is None):
             raise ValueError("analysis coverage")
@@ -423,10 +432,6 @@ def _classify_verdict(verdict: Any, text: str, provenance: str) -> AdmissionDeci
             raise ValueError("ambiguous canary coverage")
         if behavioral_complete and canary_layers and canary_layers[0].status not in {"passed", "blocked"}:
             raise ValueError("canary layer coverage")
-        structural_layers = [layer for layer in payload["layers"] if layer["name"] == "structural_filter"]
-        if len(structural_layers) > 1:
-            raise ValueError("ambiguous structural coverage")
-        structural_status = structural_layers[0]["status"] if structural_layers else "unknown"
         complete = behavioral_complete and len(canary_layers) == 1 and structural_status in {"passed", "blocked"}
         if not raw["safe"]:
             state = "block"
@@ -446,4 +451,7 @@ def _classify_verdict(verdict: Any, text: str, provenance: str) -> AdmissionDeci
             checker_status="completed", checker_provenance=provenance,
         )
     except Exception:
-        return _invalid_result(provenance)
+        invalid = _invalid_result(provenance)
+        if denied:
+            return replace(invalid, state="block", safe=False, structural_status=structural_status)
+        return invalid

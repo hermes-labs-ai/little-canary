@@ -17,7 +17,9 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import stat
 from collections.abc import Sequence
+from contextlib import ExitStack
 
 MIN_PORT = 0
 MAX_PORT = 65535
@@ -415,7 +417,7 @@ def _same_path(a: str, b: str) -> bool:
         return False
 
 
-def _check_ingest_targets(args) -> str | None:
+def _check_ingest_targets(args, previous: dict[str, os.stat_result], handles: ExitStack) -> str | None:
     """Return an error message if the output paths are unusable; nothing is written."""
     import sys
     from contextlib import suppress
@@ -431,6 +433,23 @@ def _check_ingest_targets(args) -> str | None:
         if _same_path(args.manifest, args.export):
             return "--manifest and --export must be different paths"
     for flag, path in targets:
+        if args.overwrite:
+            try:
+                # Keep the old inode alive until removal, even if the path
+                # is replaced while we check the other output directory.
+                if os.path.isdir(path):
+                    return f"{flag} {path} is a directory"
+                if not stat.S_ISREG(os.lstat(path).st_mode):
+                    return f"{flag} must be a regular file for overwrite"
+                fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+                handles.callback(os.close, fd)
+                previous[path] = os.fstat(fd)
+                if not stat.S_ISREG(previous[path].st_mode):
+                    return f"{flag} must be a regular file for overwrite"
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return f"cannot inspect previous {flag} file"
         if args.input != "-" and _same_path(path, args.input):
             return f"{flag} must not be the input file"
         if stdin_stat is not None:
@@ -446,6 +465,21 @@ def _check_ingest_targets(args) -> str | None:
         if os.path.lexists(path) and not args.overwrite:
             return f"{flag} {path} already exists (use --overwrite to replace it)"
     return None
+
+
+def _check_ingest_publication(path: str) -> None:
+    """Verify hard links before consenting away an existing output pair."""
+    import tempfile
+
+    directory = os.path.realpath(os.path.dirname(path) or ".")
+    with tempfile.TemporaryDirectory(dir=directory, prefix=".ingest-check-") as private:
+        source = os.path.join(private, "source")
+        with open(source, "xb"):
+            pass
+        try:
+            os.link(source, os.path.join(private, "link"))
+        except OSError as exc:
+            raise OSError(f"ingest publication requires hard links in {directory}") from exc
 
 
 def _ingest_exit_code(records) -> int:
@@ -514,17 +548,13 @@ def _run_ingest(args) -> int:
     from little_canary.ingest import (
         POLICY_NAME,
         IngestPolicy,
+        _rollback_target,
         ingest_records,
         publish,
         read_records,
         required_canary_context,
     )
     from little_canary.pipeline import SecurityPipeline
-
-    problem = _check_ingest_targets(args)
-    if problem is not None:
-        print(f"error: {problem}", file=sys.stderr)
-        return 3
 
     try:
         limits = {
@@ -542,12 +572,24 @@ def _run_ingest(args) -> int:
         policy = IngestPolicy(**limits)
         policy.validate()
         timeout = args.timeout if args.timeout is not None else _default_timeout()
-        if args.overwrite:
-            # Local configuration is valid; consent to replace means the previous pair
-            # is removed before the run starts, so a failed run never leaves a stale pair.
-            for path in (args.manifest, args.export):
-                if path is not None and os.path.lexists(path):
-                    os.unlink(path)
+        with ExitStack() as handles:
+            previous: dict[str, os.stat_result] = {}
+            problem = _check_ingest_targets(args, previous, handles)
+            if problem is not None:
+                print(f"error: {problem}", file=sys.stderr)
+                return 3
+            if args.overwrite:
+                # Check both filesystems before removing either old output.
+                for path in (args.manifest, args.export):
+                    if path is not None:
+                        _check_ingest_publication(path)
+                # Local configuration is valid; consent to replace means the previous pair
+                # is removed before the run starts, so a failed run never leaves a stale pair.
+                # Quarantine first so a replacement can never be unlinked at
+                # the shared pathname. New targets also fail publication.
+                for path, identity in previous.items():
+                    if not _rollback_target(path, identity):
+                        raise OSError(f"cannot safely remove previous output: {path}")
         pipeline = SecurityPipeline(
             canary_model=args.canary_model,
             ollama_url=args.ollama_url,
@@ -605,7 +647,9 @@ def _run_ingest(args) -> int:
         return 3
 
     try:
-        digests = publish(result, args.manifest, args.export, overwrite=args.overwrite)
+        # --overwrite applies only to the old pair removed before screening.
+        # Use atomic no-clobber publication for both CLI modes.
+        digests = publish(result, args.manifest, args.export, overwrite=False)
     except (OSError, ValueError) as exc:
         print(f"error: {exc}; nothing written", file=sys.stderr)
         return 3
