@@ -1510,11 +1510,11 @@ class _ClassSpoofCopiedCheck(_Wrapper):
 
 
 @pytest.mark.parametrize("shape", ["subclass_run_check", "instance_run_check",
-                                   "instance_probe_test", "subclass_getattribute",
+                                   "instance_probe_test", "instance_probe_request", "subclass_getattribute",
                                    "class_spoof_copied_check"])
 def test_gate_refuses_r1_private_hook_shapes(shape, monkeypatch):
     """R1: the gate keys on the exact check path. A subclass overriding
-    _run_check, an instance _run_check, an instance canary_probe.test, a
+    _run_check, an instance _run_check, instance canary probe hook overrides, a
     subclass rerouting via __getattribute__, and a __class__ spoof with the
     real check copied are all refused without the opt-in — even though each
     would reach a *different*, unsized object through a private hook."""
@@ -1527,6 +1527,9 @@ def test_gate_refuses_r1_private_hook_shapes(shape, monkeypatch):
     elif shape == "instance_probe_test":
         pipe = SecurityPipeline(canary_num_ctx=20000)
         pipe.canary_probe.test = lambda text: SecurityPipeline(canary_num_ctx=20000).canary_probe.test(text)
+    elif shape == "instance_probe_request":
+        pipe = SecurityPipeline(canary_num_ctx=20000)
+        monkeypatch.setattr(pipe.canary_probe, "_request", object())
     elif shape == "subclass_getattribute":
         pipe = _GetattributeReroute(canary_num_ctx=20000)
     else:
@@ -1921,3 +1924,42 @@ def test_gate_recheck_covers_the_caller_clock_and_model_swap(monkeypatch):
     with pytest.raises(ValueError, match="trained context length"):
         ingest_records(sized, swapping_records())
     assert queries == ["qwen2.5:1.5b", "tiny"]  # re-queried because the model changed
+
+
+def test_gate_rechecks_capacity_after_transport_change(monkeypatch):
+    from little_canary.canary import CanaryProbe
+    from little_canary.pipeline import SecurityPipeline
+
+    pipeline = SecurityPipeline(canary_num_ctx=20000)
+    visits = []
+
+    def capacity(probe):
+        visits.append(probe.direct_http)
+        return 2048 if probe.direct_http else 32768
+
+    def records():
+        yield "one"
+        pipeline.canary_probe.direct_http = True
+
+    monkeypatch.setattr(CanaryProbe, "context_length", capacity)
+    with pytest.raises(ValueError, match="trained context length"):
+        ingest_records(pipeline, records())
+    assert visits == [False, True]
+
+
+def test_context_query_keeps_the_transport_it_observed(monkeypatch):
+    from little_canary.canary import CanaryProbe
+    from little_canary.pipeline import SecurityPipeline
+
+    pipeline = SecurityPipeline(canary_num_ctx=20000)
+    visits = []
+
+    def capacity(probe):
+        visits.append(probe.direct_http)
+        pipeline.canary_probe.direct_http = True
+        return 2048 if probe.direct_http else 32768
+
+    monkeypatch.setattr(CanaryProbe, "context_length", capacity)
+    with pytest.raises(ValueError, match="trained context length"):
+        ingest_records(pipeline, ["one"])
+    assert visits == [False, True]

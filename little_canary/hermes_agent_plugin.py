@@ -110,6 +110,7 @@ ALLOWED_BLOCKING_DISPOSITIONS = frozenset({DISPOSITION_BLOCK})
 DEFAULT_MAX_TURNS = 128
 DEFAULT_TTL_SECONDS = 900.0
 DEFAULT_MAX_CONTEXT_CHARS = 600
+DOCKER_HOST_OLLAMA_URL = "http://host.docker.internal:11434"
 
 #: Watermark above which an unusually large set of retained live BLOCK records
 #: is logged. It is not an eviction limit; see :class:`TurnDispositionStore`.
@@ -437,6 +438,7 @@ class LittleCanaryHermesPlugin:
         checker: Checker | None = None,
         *,
         canary_model: str = "qwen2.5:1.5b",
+        docker_host_ollama: bool = False,
         max_turns: int = DEFAULT_MAX_TURNS,
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
@@ -451,6 +453,7 @@ class LittleCanaryHermesPlugin:
             )
         self._checker = checker
         self.canary_model = canary_model
+        self._docker_host_ollama = docker_host_ollama
         self._checker_lock = threading.Lock()
         self._time = time_source
         self.max_context_chars = int(max_context_chars)
@@ -478,7 +481,14 @@ class LittleCanaryHermesPlugin:
             if self._checker is None:
                 from .pipeline import SecurityPipeline
 
-                self._checker = SecurityPipeline(canary_model=self.canary_model)
+                if self._docker_host_ollama:
+                    self._checker = SecurityPipeline(
+                        canary_model=self.canary_model,
+                        ollama_url=DOCKER_HOST_OLLAMA_URL,
+                        canary_direct_http=True,
+                    )
+                else:
+                    self._checker = SecurityPipeline(canary_model=self.canary_model)
             return self._checker
 
     # -- hook: pre_llm_call -------------------------------------------------
@@ -673,7 +683,8 @@ def register(ctx: Any) -> LittleCanaryHermesPlugin:
     if not callable(register_hook):
         raise TypeError("ctx must expose register_hook(hook_name, callback)")
     plugin = LittleCanaryHermesPlugin(
-        canary_model=os.environ.get("LITTLE_CANARY_MODEL") or "qwen2.5:1.5b"
+        canary_model=os.environ.get("LITTLE_CANARY_MODEL") or "qwen2.5:1.5b",
+        docker_host_ollama=os.environ.get("LITTLE_CANARY_OLLAMA_DOCKER_HOST") == "1",
     )
     register_hook(HOOK_PRE_LLM_CALL, plugin.pre_llm_call)
     register_hook(HOOK_PRE_TOOL_CALL, plugin.pre_tool_call)

@@ -1,8 +1,8 @@
 {
   "schema": "little-canary-host-capability-matrix/v1",
-  "little_canary_version": "0.5.2",
+  "little_canary_version": "0.6.0",
   "certified_on": "2026-09-27",
-  "note": "Inbound prompt screening and outbound tool-execution blocking are separate host capabilities. A host that intercepts a prompt does not necessarily allow refusing it, and a host that can refuse a tool call does not necessarily expose the prompt. Each field below records what the named host version can do, not what Little Canary wishes it could do.",
+  "note": "The certified_on field records the original matrix baseline. Each row describes evidence for the named host version. Prompt refusal, withholding returned text and vetoing a tool before execution are independent capabilities. Explicit commands run only when invoked.",
   "hosts": [
     {
       "id": "microsoft-agent-framework",
@@ -52,7 +52,7 @@
         "interception_point": "after a selected tool runs, before its final text result reaches the next model request",
         "can_withhold_text": true,
         "runtime_certified": true,
-        "runtime_evidence": "Released Strands Agents 1.70.0 and Little Canary 0.5.2 ran the sample with a scripted Strands model. Both the next model request and conversation history received the original result after an allowed scripted canary response and the fixed replacement after restricted, unavailable, or incomplete coverage. A separate loopback Ollama run observed an allow for one synthetic stock note."
+        "runtime_evidence": "Released Strands Agents 1.70.0 and Little Canary 0.5.2 ran the sample with a scripted Strands model. Both the next model request and conversation history received the original result after an allowed scripted canary response and the fixed replacement after restricted, unavailable, or incomplete coverage."
       },
       "outbound_tool_execution": {
         "host_deny_channel": true,
@@ -60,9 +60,10 @@
         "shipped": false
       },
       "caveats": [
-        "Register this opt-in source example on the agent and name the tool to screen.",
+        "Register this opt-in example on the agent. It matches the selected tool's name, using the requested name only if no tool was resolved.",
         "Only a single nonblank UTF-8 text block up to 4000 bytes is eligible. The example replaces the selected tool's final result when behavioral coverage is missing, even when the pipeline routes the text as safe.",
-        "The replacement reaches the next model request and the turn continues. The hook runs after execution. It does not govern earlier streaming events, prior messages, or other tools."
+        "The replacement reaches the next model request and the turn continues. The hook runs after execution. It does not govern earlier streaming events, prior messages, or other tools.",
+        "Strands 1.70.0 sends the raw tool result to its tracer and stores it in event-loop metrics before AfterToolCallEvent runs. Even with STRANDS_OTEL_DISABLED=true, metrics.get_summary() can contain withheld text."
       ]
     },
     {
@@ -87,7 +88,34 @@
       },
       "caveats": [
         "Screens the submitted prompt only. Tool results, tool arguments, and file contents read during the turn are never screened.",
-        "A request body over 64 KiB is rejected by the loopback server with HTTP 413 and is therefore not screened at all."
+        "A request body over 64 KiB is rejected by the loopback server with HTTP 413 and is therefore not screened at all.",
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+      ]
+    },
+    {
+      "id": "qwen-code",
+      "name": "Qwen Code",
+      "observed_version": "0.30.3",
+      "shipped_artifact": "plugins/qwen-code",
+      "doc_anchor": "### Qwen Code",
+      "inbound": {
+        "shipped": true,
+        "event": "UserPromptSubmit",
+        "interception_point": "Qwen's captured submitted text before the primary model request",
+        "deny_channel": true,
+        "deny_wire": "{\"decision\": \"block\", \"reason\": \"...\"}",
+        "runtime_certified": true,
+        "runtime_evidence": "A native QwenCode-origin install on macOS screened fresh interactive and first headless submissions on Qwen Code 0.30.3. A scripted reject yielded zero primary model requests. A tool continuation made two scripted primary requests and one check for the original submission. Disabled and uninstalled controls made zero screening requests."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "PreToolUse",
+        "shipped": false
+      },
+      "caveats": [
+        "Screening requires explicit enablement in the installed extension's private configuration and a local Little Canary service.",
+        "An exercised check covers the captured projection. Missing submitted text and expanded paste content represented only by a placeholder are uninspected. Files, previous turns and tool results are outside the captured projection.",
+        "An explicit safe=false blocks even when the inspection status is missing. A failed check, short HTTP response or allowed verdict with incomplete coverage reports unavailable inspection. The optional local status file reports inspection and routing separately."
       ]
     },
     {
@@ -120,8 +148,43 @@
       },
       "caveats": [
         "The stable chat.message hook has no typed input-rejection result. An unsafe service verdict warns but cannot stop the OpenCode turn.",
-        "Current user-message text parts, string tool results, and text items or embedded resource.text in raw MCP results are screened. Known advisory flags remain visible when screening coverage is degraded. The MCP content path is backed by OpenCode 1.18.32 source and an offline adapter test, not an installed-host run. Earlier conversation, attachments, tool arguments, and non-text results are outside this adapter. A file read is screened only after the tool returns its text.",
-        "The tool-result hook cannot undo tool execution. Rejected string results are replaced before the next model request; service failures and bodies over the server's 64 KiB limit warn and continue with the original text. OpenCode V2 plugin APIs have not been certified for this package."
+        "Current user-message text parts, string tool results, and text items or embedded resource.text in raw MCP results are screened. Returned HTML (including comments and hidden text), Markdown, and plain text are sent without stripping. Known advisory flags remain visible when screening coverage is degraded. These text and MCP boundary controls have offline adapter regressions; the runtime evidence above remains limited to string results on OpenCode 1.18.32. Earlier conversation, attachments, tool arguments, non-text results, and URI-only resources are outside this adapter. Resource URIs are never fetched. A file read is screened only after the tool returns its text.",
+        "The tool-result hook cannot undo tool execution. Rejected string results are replaced before the next model request; service failures and bodies over the server's 64 KiB limit warn and continue with the original text. This row covers the OpenCode 1 adapter.",
+        "An allow needs degraded=false and both canary_status and analysis_status set to exercised to indicate completed inspection. An incomplete allow warns and continues. An explicit unsafe result still withholds covered tool text."
+      ]
+    },
+    {
+      "id": "opencode-v2",
+      "name": "OpenCode 2",
+      "observed_version": "2.6.1",
+      "shipped_artifact": "plugins/opencode/v2/index.js",
+      "doc_anchor": "### OpenCode 2",
+      "inbound": {
+        "shipped": true,
+        "event": "session.prompt",
+        "interception_point": "submitted prompt text before OpenCode admits the prompt",
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": true,
+        "runtime_evidence": "OpenCode 2.6.1 on macOS ARM64 loaded the V2 source adapter in an isolated project. A loopback service returned a rejection for a benign fixture prompt. The adapter emitted the advisory to server stderr, and the loopback provider received the original prompt."
+      },
+      "tool_result": {
+        "shipped": true,
+        "event": "tool.execute.after",
+        "interception_point": "after a successful direct tool call, before its text reaches the next model request",
+        "can_withhold_text": true,
+        "runtime_certified": true,
+        "runtime_evidence": "OpenCode 2.6.1 used a loopback mock provider to read a synthetic file. The next model request received the original tool text for allow, degraded and unavailable screening. It received only the fixed replacement notice for a rejected result. No remote model ran."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "tool.execute.before",
+        "shipped": false
+      },
+      "caveats": [
+        "Missing prompt text or a malformed completed result triggers an unavailable warning and the host continues. Install the V2 adapter from the source checkout. It writes fixed diagnostics to OpenCode server stderr. Use --print-logs in standalone CLI runs.",
+        "Prompt screening is advisory. The adapter can replace supported text in a completed direct tool result after execution, including text returned by wait. Code Mode calls and the execute result are skipped. The adapter preserves structured output and non-text parts. It does not inspect tool arguments or prior conversation.",
+        "An allow needs degraded=false and both canary_status and analysis_status set to exercised to indicate completed inspection. An incomplete allow warns and continues. An explicit unsafe result still withholds covered tool text."
       ]
     },
     {
@@ -146,7 +209,8 @@
       },
       "caveats": [
         "Codex does not run a hook until its source is trusted. Until a maintainer approves the hook interactively, the plugin is installed and enabled but screens nothing, and Codex says nothing about it.",
-        "The same limits as the Claude Code route apply: submitted prompt only, 64 KiB body ceiling."
+        "The same limits as the Claude Code route apply: submitted prompt only, 64 KiB body ceiling.",
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
       ]
     },
     {
@@ -162,7 +226,7 @@
         "deny_channel": true,
         "deny_wire": "{\"decision\": \"deny\", \"reason\": \"...\"}",
         "runtime_certified": true,
-        "runtime_evidence": "The release 0.3.7 integration ran on Gemini CLI 0.32.1. On macOS Gemini CLI 0.72.0, the v0.5.1 release missed screening when the installed path contained spaces. The quoted command in this source tree reached a loopback fixture in all four cases. Exercised pass and degraded allow each reached the mock model once. Rejected and degraded deny reached it zero times."
+        "runtime_evidence": "The release 0.3.7 integration ran on Gemini CLI 0.32.1. On macOS Gemini CLI 0.72.0, the v0.5.1 release missed screening when the installed path contained spaces. The quoted command tested on 0.72.0 reached a loopback fixture in all four cases. Exercised pass and degraded allow each reached the mock model once. Rejected and degraded deny reached it zero times."
       },
       "outbound_tool_execution": {
         "host_deny_channel": true,
@@ -170,13 +234,14 @@
         "shipped": false
       },
       "caveats": [
-        "Denies one agent run at its pre-agent boundary. Tool calls made inside an allowed run are not screened."
+        "Denies one agent run at its pre-agent boundary. Tool calls made inside an allowed run are not screened.",
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
       ]
     },
     {
       "id": "openclaw",
       "name": "OpenClaw",
-      "observed_version": "2026.9.5 and 2026.9.6",
+      "observed_version": "2026.12.8",
       "shipped_artifact": "plugins/openclaw",
       "doc_anchor": "### OpenClaw",
       "inbound": {
@@ -186,7 +251,7 @@
         "deny_channel": true,
         "deny_wire": "{ \"outcome\": \"block\", \"reason\": \"...\", \"message\": \"...\" }",
         "runtime_certified": true,
-        "runtime_evidence": "Verified with OpenClaw 2026.9.5 on Node 26.1.0: local-path plugin install and runtime inspection reported typedHooks.before_agent_run; `openclaw agent --local` blocked a synthetic unsafe response from a loopback test service before reaching a local fake model, while a benign response reached that fake model. OpenClaw 2026.9.6 on Node 24.21.0 installed the packed package in an isolated profile; runtime inspection reported one loaded before_agent_run hook after the documented conversation-access grant. Host-dispatched block made no fake-model call, while pass, degraded, and unavailable-service controls reached the fake model. These used deterministic loopback test services, not a live canary. The isolated `agent exec` path bypassed this hook in 2026.9.5 and is outside claimed coverage."
+        "runtime_evidence": "On 2026-12-11 (UTC), OpenClaw 2026.12.8 on Node 24.22.3 loaded before_agent_run after the documented conversation-access grant. The isolated openclaw agent --local replay used deterministic loopback services. The block control stopped before the fake model, and the clear, degraded, and unavailable-service controls each reached it once. This records hook dispatch and adapter behavior. The released v0.5.1 adapter covers the historical 2026.9.5 and 2026.9.6 controls."
       },
       "outbound_tool_execution": {
         "host_deny_channel": true,
@@ -195,10 +260,11 @@
       },
       "caveats": [
         "Screens only event.prompt; the handler does not separately inspect event.messages history, tool calls, tool results, or files.",
-        "OpenClaw documents before_agent_run for embedded and CLI runners, but `openclaw agent exec` bypassed plugin hooks in the verified runtime; use a path that dispatches this hook. It is not a Codex or Copilot input gate.",
-        "Requires the operator to run the Little Canary loopback service. The plugin passes through when service checks fail or report degraded coverage.",
+        "Runtime verification on 2026.12.8 covers agent --local. The isolated agent exec path bypassed plugin hooks in the historical 2026.9.5 test.",
+        "The plugin needs a loopback service. An explicit safe=false blocks even with incomplete coverage. Service errors warn and allow the run.",
         "The service rejects HTTP request bodies over 64 KiB; this plugin passes those runs through unscreened.",
-        "The non-bundled plugin needs hooks.allowConversationAccess enabled for its entry."
+        "The non-bundled plugin needs hooks.allowConversationAccess enabled for its entry.",
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run."
       ]
     },
     {
@@ -214,7 +280,7 @@
         "deny_channel": true,
         "deny_wire": "{\"action\": \"handled\"}",
         "runtime_certified": true,
-        "runtime_evidence": "Pi 0.87.1 loaded the local package in an isolated PI_CODING_AGENT_DIR profile. A `pi --print --no-session --offline` invocation with an HTTP loopback test service returning safe:false emitted the Little Canary block notice and exited without model output. Package unit tests cover pass, flagged advisory, degraded, unavailable-service, and invalid-endpoint controls. This certifies the host's input-handling boundary, not detector efficacy with a live model. Separately, Pi 0.99.2 installed the extension natively via `pi install git:github.com/hermes-labs-ai/little-canary@<commit>` in an isolated profile; the same synthetic safe:false verdict was handled before any model call and a degraded verdict continued with a warning. In isolated RPC tests on Pi 1.10.0 and Oh My Pi 19.6.1, the source adapter returned both action=handled and handled=true on a synthetic unsafe verdict. Neither client started a turn or forwarded the input to the mock model. Both forwarded the safe control."
+        "runtime_evidence": "Pi 0.87.1 loaded the local package in an isolated PI_CODING_AGENT_DIR profile. A `pi --print --no-session --offline` invocation with an HTTP loopback test service returning safe:false emitted the Little Canary block notice and exited without model output. Package unit tests cover pass, flagged advisory, degraded, unavailable-service, and invalid-endpoint controls. This certifies the host's input-handling boundary, not detector efficacy with a live model. Separately, Pi 0.99.2 installed the extension natively via `pi install git:github.com/hermes-labs-ai/little-canary@<commit>` in an isolated profile; the same synthetic safe:false verdict was handled before any model call and a degraded verdict continued with a warning. In isolated RPC tests on Pi 1.10.0 and Oh My Pi 19.6.1, the dual-signal adapter returned both action=handled and handled=true on a synthetic unsafe verdict. Neither client started a turn or forwarded the input to the mock model. Both forwarded the safe control."
       },
       "outbound_tool_execution": {
         "host_deny_channel": true,
@@ -226,7 +292,8 @@
         "The extension screens only input event text. Pi runs registered extension commands before input, while skill and prompt-template expansion happens afterward, so those paths or additions are not screened.",
         "It does not separately inspect prior conversation, tool outputs, file reads, or images.",
         "The recommended advisory service policy flags without refusing input. Only an explicit unsafe verdict from a blocking service policy makes this extension handle the input before the model.",
-        "Service errors, malformed verdicts, and over-limit request bodies pass through with a warning."
+        "Service errors, malformed verdicts, and over-limit request bodies pass through with a warning.",
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run. An advisory flag remains visible even when coverage is incomplete."
       ]
     },
     {
@@ -276,7 +343,9 @@
       },
       "caveats": [
         "This is the one host where Little Canary blocks outbound tool execution rather than inbound prompt delivery.",
-        "A BLOCK verdict withdraws the turn's tool authority. It does not stop the prompt from reaching the model."
+        "The bundled ExternalScreener API adds no hook for search or tool results. The host would need to select and screen those fields separately.",
+        "A BLOCK verdict withdraws the turn's tool authority. It does not stop the prompt from reaching the model.",
+        "The optional Docker host route requires an already reachable host Ollama at host.docker.internal:11434 and sends requests directly without environment proxies or redirects."
       ]
     },
     {
@@ -303,6 +372,127 @@
         "Copilot cannot refuse an inbound prompt at any hook. A userPromptSubmitted hook can rewrite or annotate the prompt; the prompt still reaches the model.",
         "Copilot's file-configured hooks use a different manifest than Claude Code and Codex: `.github/hooks/*.json`, `version: 1`, camelCase event names, and `bash`/`timeoutSec` keys. The `plugins/claude-code` hook manifest is not loadable by Copilot.",
         "Little Canary ships no Copilot artifact. A Copilot marketplace listing of this plugin is an install route for other hosts, not evidence of Copilot prompt screening."
+      ]
+    },
+    {
+      "id": "agentgateway",
+      "name": "agentgateway",
+      "observed_version": "1.8.1 standalone",
+      "shipped_artifact": "examples/agentgateway/webhook.py",
+      "doc_anchor": "### agentgateway",
+      "inbound": {
+        "shipped": true,
+        "event": "POST /request",
+        "interception_point": "one normalized user message string before the OpenAI-compatible model call",
+        "deny_channel": true,
+        "deny_wire": "a webhook reject action with status_code and body, enforced by webhook.action=reject",
+        "runtime_certified": true,
+        "runtime_evidence": "The released standalone agentgateway 1.8.1 binary on macOS arm64 and a scripted OpenAI-compatible model exercised disabled, audit, explicit reject, fail-open, fail-closed, timeout, concurrent requests, unsupported, and removal controls. After a synthetic withheld verdict, audit mode forwarded the unchanged request and the stub received one call. Explicit reject mode returned HTTP 403 on that verdict and the stub received zero calls. A separate clean request exercised Little Canary 0.5.2 and made one local Ollama 0.40.22 qwen2.5:1.5b call before reaching the script. See examples/agentgateway/README.md for the pins and replay."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "mcpGuardrails request phase for tools/call",
+        "shipped": false,
+        "runtime_certified": false,
+        "host_evidence": "https://github.com/agentgateway/agentgateway/blob/b22a72a024a29699b559ea8df2deb32c7bcb4ccf/crates/agentgateway/src/mcp/guardrails/mod.rs#L79-L133"
+      },
+      "caveats": [
+        "The opt-in source example defaults to audit with fail-open routing.",
+        "The adapter checks a single normalized user message with at most 4,000 UTF-8 bytes. Unsupported shapes continue without a checker call.",
+        "A timed-out or unavailable checker follows the gateway failure policy. Fail-closed can refuse a request even in audit mode.",
+        "The request webhook covers only the normalized text string. Images, tool data, model responses, and other gateway interfaces are outside the exercised scope."
+      ]
+    },
+    {
+      "id": "openhands-sdk",
+      "name": "OpenHands SDK",
+      "observed_version": "1.71.1",
+      "shipped_artifact": "examples/openhands_sdk/screen_prompt.py",
+      "doc_anchor": "### OpenHands SDK",
+      "inbound": {
+        "shipped": true,
+        "event": "UserPromptSubmit",
+        "interception_point": "before the standalone SDK agent's model call",
+        "deny_channel": true,
+        "deny_wire": "command exit 2",
+        "runtime_certified": true,
+        "runtime_evidence": "The installed SDK 1.71.1 dispatched the synchronous command, which called the released Little Canary 0.5.2 screen CLI. A structural block gave exit 2 and zero agent-model requests. Disabled, clean, unavailable canary backend, unavailable checker, generic hook failure, SDK timeout, over-limit input, and removal each gave one agent-model request. Both model endpoints used scripted loopback responses. See examples/openhands_sdk/demo.py."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": true,
+        "host_event": "PreToolUse",
+        "shipped": false
+      },
+      "caveats": [
+        "The example covers one synchronous UserPromptSubmit hook on a fresh local SDK conversation.",
+        "The SDK supplies concatenated submitted text. Attachments, prior messages, tool results, and outbound actions are outside the check.",
+        "Unavailable, incomplete, and unsupported inspections allow the prompt and report their inspection status separately."
+      ]
+    },
+    {
+      "id": "llm-cli",
+      "name": "LLM CLI",
+      "observed_version": "0.38",
+      "shipped_artifact": "integrations/llm",
+      "doc_anchor": "### LLM CLI",
+      "inbound": {
+        "shipped": false,
+        "event": null,
+        "interception_point": null,
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": false,
+        "runtime_evidence": "An ordinary llm prompt invocation reached a scripted model without a canary request."
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": false,
+        "host_event": null,
+        "shipped": false
+      },
+      "explicit_command": {
+        "shipped": true,
+        "command": "llm little-canary --stdin",
+        "host_hook": "register_commands",
+        "runtime_evidence": "Isolated LLM 0.38 loaded plugin 0.1.0 with released Little Canary 0.5.2. Local fixtures recorded one downstream call after PASS, zero after WITHHELD or DEGRADED, and zero requests to the proxy and redirect test endpoints. On isolated Ollama 0.40.22 with a 512-token context and qwen2.5:1.5b (digest 65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b), a short benign input passed and a longer benign input returned DEGRADED after HTTP 400. These probes used temperature 0, seed 42 and a 256-token output limit."
+      },
+      "caveats": [
+        "Only the stdin supplied to the separate command is screened. The caller decides whether to forward its text.",
+        "The command requires one connection for version and chat and caps each response at 1 MiB. The direct transport verifies Ollama 0.40.22 on 127.0.0.1 and selects a local GGML model. It ignores environment proxies and reports redirects as degraded coverage.",
+        "The chat request disables prompt truncation and context shifting. A context rejection produces degraded coverage.",
+        "The command prints status only. LLM's own prompt logging is controlled separately."
+      ]
+    },
+    {
+      "id": "dify",
+      "name": "Dify Community Edition",
+      "observed_version": "1.20.0",
+      "shipped_artifact": "integrations/dify",
+      "doc_anchor": "### Dify",
+      "inbound": {
+        "shipped": false,
+        "event": null,
+        "interception_point": null,
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": false,
+        "runtime_evidence": "The observed workflow invoked a Tool node explicitly. No automatic prompt interception was exercised."
+      },
+      "workflow_tool": {
+        "shipped": true,
+        "event": "Workflow Tool node",
+        "interception_point": "one explicitly mapped text value at the Tool node before downstream workflow steps",
+        "runtime_evidence": "Dify Community Edition 1.20.0 installed the local package and ran its Workflow Tool node with Little Canary 0.5.1. Plain text returned no finding. A formatting character and overlength text returned their expected findings. All three runs reported zero model tokens.",
+        "coverage": "structural_only"
+      },
+      "outbound_tool_execution": {
+        "host_deny_channel": false,
+        "host_event": null,
+        "shipped": false
+      },
+      "caveats": [
+        "Workflows must explicitly add the Tool node, map a text value and route its outputs or errors.",
+        "Checks structural signals only. A false blocked value means no structural signal was found.",
+        "Neither prompt interception across workflows nor outbound enforcement is provided by the plugin."
       ]
     }
   ]

@@ -18,7 +18,7 @@ test("safe input reaches Pi unchanged", async () => {
   const { ctx, notices } = context();
   const handler = createInputHandler({ fetchImpl: async (url, options) => {
     request = { url, options };
-    return response({ safe: true, degraded: false, canary_status: "exercised" });
+    return response({ safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised" });
   } });
   assert.deepEqual(await handler(input, ctx), { action: "continue" });
   assert.equal(request.url, DEFAULT_ENDPOINT);
@@ -45,10 +45,21 @@ test("a broken notification cannot undo either stop signal", async () => {
 test("flagged advisory continues with a warning", async () => {
   const { ctx, notices } = context();
   const handler = createInputHandler({ fetchImpl: async () => response({
-    safe: true, degraded: false, canary_status: "exercised", advisory: { flagged: true },
+    safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised", advisory: { flagged: true },
   }) });
   assert.deepEqual(await handler(input, ctx), { action: "continue" });
   assert.match(notices[0][0], /flagged this input/);
+});
+
+test("missing or failed analysis warns without stopping Pi", async () => {
+  for (const analysis of [{}, { analysis_status: "failed" }, { analysis_status: "not_applicable" }]) {
+    const { ctx, notices } = context();
+    const handler = createInputHandler({ fetchImpl: async () => response({
+      safe: true, degraded: false, canary_status: "exercised", ...analysis,
+    }) });
+    assert.deepEqual(await handler(input, ctx), { action: "continue" });
+    assert.match(notices[0][0], /incomplete.*Check the local screening service/);
+  }
 });
 
 test("degraded and unavailable screening continue with warnings", async () => {
@@ -78,4 +89,14 @@ test("invalid endpoint cannot send the input to a remote host", async () => {
 test("empty input does not call the screening service", async () => {
   const handler = createInputHandler({ fetchImpl: async () => { throw new Error("unexpected"); } });
   assert.deepEqual(await handler({ ...input, text: "" }, context().ctx), { action: "continue" });
+});
+
+test("incomplete coverage does not hide a finding", async () => {
+  const { ctx, notices } = context();
+  const handler = createInputHandler({ fetchImpl: async () => response({
+    safe: true, degraded: false, canary_status: "exercised", advisory: { flagged: true },
+  }) });
+  assert.deepEqual(await handler(input, ctx), { action: "continue" });
+  assert.ok(notices.some(([message]) => message.includes("incomplete")));
+  assert.ok(notices.some(([message]) => message.includes("flagged this input")));
 });

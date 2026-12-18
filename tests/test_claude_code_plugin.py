@@ -61,7 +61,7 @@ def _opener(verdict: dict[str, object]):
 
 
 def _exercised(safe: bool, **extra: object) -> dict[str, object]:
-    verdict: dict[str, object] = {"safe": safe, "degraded": False, "canary_status": "exercised"}
+    verdict: dict[str, object] = {"safe": safe, "degraded": False, "canary_status": "exercised", "analysis_status": "exercised"}
     verdict.update(extra)
     return verdict
 
@@ -147,7 +147,7 @@ def test_hook_script_depends_only_on_the_standard_library() -> None:
             imported.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             imported.add((node.module or "").split(".")[0])
-    assert imported <= {"__future__", "json", "os", "sys", "typing", "urllib"}
+    assert imported <= {"__future__", "http", "json", "os", "sys", "typing", "urllib"}
 
 
 # --- adapter -----------------------------------------------------------------
@@ -184,6 +184,39 @@ def test_degraded_coverage_obeys_explicit_failure_policy(failure_mode: str, bloc
     assert (result.get("decision") == "block") is blocked
     text = result["reason"] if blocked else result["systemMessage"]
     assert "behavioral coverage was not exercised" in text
+
+
+@pytest.mark.parametrize("failure_mode", ["allow", "deny"])
+def test_degraded_coverage_preserves_existing_advisory(failure_mode: str) -> None:
+    verdict = {
+        "safe": True,
+        "degraded": True,
+        "canary_status": "failed",
+        "advisory": {"flagged": True, "message": "private detail"},
+    }
+    result = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=_opener(verdict))
+    assert (result.get("decision") == "block") is (failure_mode == "deny")
+    text = result["reason"] if failure_mode == "deny" else result["systemMessage"]
+    assert "flagged this prompt" in text
+    assert "coverage was not exercised in full" in text
+    assert "private detail" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("analysis", [{}, {"analysis_status": "failed"}, {"analysis_status": "not_applicable"}])
+def test_incomplete_analysis_obeys_failure_policy(analysis: dict[str, object]) -> None:
+    verdict = {"safe": True, "degraded": False, "canary_status": "exercised", **analysis}
+    allowed = evaluate(_input(), {}, opener=_opener(verdict))
+    assert allowed.get("decision", "allow") == "allow"
+    assert "Check the local screening service" in allowed["systemMessage"]
+    rejected = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": "deny"}, opener=_opener(verdict))
+    assert rejected["decision"] == "block"
+    assert "fail-closed" in rejected["reason"]
+
+
+def test_explicit_unsafe_verdict_takes_priority_over_missing_coverage() -> None:
+    result = evaluate(_input(), {}, opener=_opener({"safe": False}))
+    assert result["decision"] == "block"
+    assert "rejected this prompt" in result["reason"]
 
 
 def test_transport_failure_is_bounded_and_fail_open_by_default() -> None:
@@ -304,3 +337,29 @@ def test_command_protocol_reports_invalid_failure_mode_instead_of_coercing_it() 
     assert "decision" not in output
     assert "invalid adapter configuration (failure mode must be 'allow' or 'deny')" in output["systemMessage"]
     assert proc.stderr == ""
+
+
+def test_short_http_response_cannot_report_complete_coverage():
+    response = _Response({
+        "safe": True, "degraded": False, "canary_status": "exercised", "analysis_status": "exercised",
+    })
+    response.length = 1
+    result = evaluate(_input(), {}, opener=lambda *_args, **_kwargs: response)
+    assert "unavailable" in str(result).lower()
+
+
+
+def test_incomplete_http_read_uses_the_configured_failure_policy():
+    from http.client import IncompleteRead
+
+    class InterruptedResponse(_Response):
+        def read(self, size: int) -> bytes:
+            raise IncompleteRead(b"")
+
+    result = evaluate(
+        _input(),
+        {"LITTLE_CANARY_FAILURE_MODE": "deny"},
+        opener=lambda *_args, **_kwargs: InterruptedResponse({}),
+    )
+    assert result["decision"] == "block"
+    assert "unavailable" in str(result).lower()

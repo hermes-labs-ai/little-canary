@@ -502,12 +502,13 @@ def test_overwrite_successful_rerun_replaces_both(paths, capsys):
 # -- two-phase publication ------------------------------------------------------------
 
 
-@pytest.mark.parametrize("func,overwrite", [("link", []), ("replace", ["--overwrite"])])
-def test_interrupt_during_manifest_publish_leaves_nothing(paths, capsys, monkeypatch, func, overwrite):
+@pytest.mark.parametrize("overwrite", [[], ["--overwrite"]])
+def test_interrupt_during_manifest_publish_leaves_nothing(paths, capsys, monkeypatch, overwrite):
     if overwrite:  # a previous pair exists and is consented away
         paths.manifest.write_text("previous", encoding="utf-8")
         paths.export.write_text("previous", encoding="utf-8")
-    real = getattr(os, func)
+    # Both CLI modes publish without clobbering new output files.
+    real = os.link
     published = []
 
     def interrupting(src, dst, *a, **kw):
@@ -516,7 +517,7 @@ def test_interrupt_during_manifest_publish_leaves_nothing(paths, capsys, monkeyp
             raise KeyboardInterrupt
         return real(src, dst, *a, **kw)
 
-    monkeypatch.setattr(os, func, interrupting)
+    monkeypatch.setattr(os, "link", interrupting)
     paths.input.write_text(_jsonl("fine"), encoding="utf-8")
     with pytest.raises(KeyboardInterrupt):
         _run(["ingest", str(paths.input), "--manifest", str(paths.manifest),
@@ -782,3 +783,270 @@ def test_ingest_help_pins_line_refusal_and_unverifiable_context_exit_3(capsys):
     assert "refuses the whole run" in item_help
     exit_3 = out.split("3: nothing was written", 1)[1].split("positional arguments", 1)[0]
     assert "unverifiable canary context" in exit_3
+
+
+@pytest.mark.parametrize("target", ["manifest", "export"])
+def test_overwrite_protects_redirected_stdin(tmp_path, monkeypatch, target):
+    source = tmp_path / "records.jsonl"
+    source.write_text('"office hours"\n')
+    manifest, export = tmp_path / "manifest", tmp_path / "export"
+    os.link(source, manifest if target == "manifest" else export)
+    with source.open() as stream:
+        monkeypatch.setattr("sys.stdin", stream)
+        assert main(["ingest", "-", "--manifest", str(manifest), "--export", str(export), "--overwrite"]) == 3
+    assert (manifest if target == "manifest" else export).samefile(source)
+    assert source.read_text() == '"office hours"\n'
+
+
+@pytest.mark.parametrize("target", ["manifest", "export"])
+def test_overwrite_preserves_files_arriving_during_inspection(paths, capsys, target):
+    destination = getattr(paths, target)
+    destination.write_text("old output")
+
+    class ConcurrentWriter(FakePipeline):
+        def check(self, text):
+            destination.write_text("new file")
+            return super().check(text)
+
+    code, _, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest),
+                               "--export", str(paths.export), "--overwrite"],
+                              capsys, stdin=_jsonl("one"), pipeline=ConcurrentWriter())
+    assert pipeline.calls == 1 and code == 3
+    assert destination.read_text() == "new file"
+    assert not (paths.export if target == "manifest" else paths.manifest).exists()
+
+
+def test_existing_outputs_require_directory_relative_operations(paths, capsys, monkeypatch):
+    monkeypatch.setattr("little_canary.cli._OVERWRITE_SUPPORT", False)
+    paths.manifest.write_text("old manifest")
+    paths.export.write_text("old export")
+    code, out, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest),
+                                "--export", str(paths.export), "--overwrite"],
+                               capsys, stdin=_jsonl("one"))
+    assert code == 3 and "directory-relative" in out.err and pipeline.calls == 0
+    assert paths.manifest.read_text() == "old manifest"
+    assert paths.export.read_text() == "old export"
+
+
+def test_new_output_checks_hard_links_before_screening(paths, capsys, monkeypatch):
+    def unsupported(src, dst):
+        raise OSError(errno.EPERM, "links unsupported")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    code, out, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest)],
+                               capsys, stdin=_jsonl("one"))
+    assert code == 3 and "requires hard links" in out.err and pipeline.calls == 0
+    assert not list(paths.dir.iterdir())
+
+
+def test_overwrite_checks_second_filesystem_before_removing_pair(paths, capsys, monkeypatch):
+    paths.manifest.write_text("old manifest")
+    paths.export.write_text("old export")
+    real = os.link
+    calls = []
+
+    def unsupported(src, dst, *args, **kwargs):
+        calls.append(dst)
+        if len(calls) == 2:
+            raise OSError(errno.EPERM, "links unsupported")
+        return real(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "link", unsupported)
+    code, out, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest),
+                                "--export", str(paths.export), "--overwrite"],
+                               capsys, stdin=_jsonl("one"))
+    assert code == 3 and "requires hard links" in out.err and pipeline.calls == 0
+    assert paths.manifest.read_text() == "old manifest"
+    assert paths.export.read_text() == "old export"
+    assert sorted(p.name for p in paths.dir.iterdir()) == ["export.json", "manifest.json"]
+
+
+def test_overwrite_cannot_clobber_input_moved_during_publication(paths, capsys, monkeypatch):
+    paths.input.write_text(_jsonl("one"))
+    real = os.link
+
+    def rotate(src, dst, *args, **kwargs):
+        if os.fspath(dst) == str(paths.manifest):
+            paths.input.rename(paths.manifest)
+        return real(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "link", rotate)
+    with paths.input.open() as stream:
+        code, _, _ = _run(["ingest", "-", "--manifest", str(paths.manifest),
+                            "--export", str(paths.export), "--overwrite"], capsys, stdin=stream)
+    assert code == 3 and paths.manifest.read_text() == _jsonl("one")
+    assert not paths.export.exists()
+
+
+def test_overwrite_checks_original_identity_after_filesystem_probe(paths, capsys, monkeypatch):
+    from little_canary import cli
+
+    paths.input.write_text(_jsonl("one"))
+    paths.manifest.write_text("old manifest")
+    paths.export.write_text("old export")
+    real = cli._check_ingest_publication
+
+    def rotate(path):
+        real(path)
+        if path == str(paths.export):
+            paths.input.replace(paths.manifest)
+
+    monkeypatch.setattr(cli, "_check_ingest_publication", rotate)
+    with paths.input.open() as stream:
+        code, _, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest),
+                                   "--export", str(paths.export), "--overwrite"], capsys, stdin=stream)
+    assert code == 3 and pipeline.calls == 0
+    assert paths.manifest.read_text() == _jsonl("one")
+    assert paths.export.read_text() == "old export"
+
+
+def test_overwrite_resolves_symlink_before_parent_traversal(paths, capsys):
+    child = paths.dir / "other" / "child"
+    child.mkdir(parents=True)
+    alias = paths.dir / "alias"
+    alias.symlink_to(child, target_is_directory=True)
+    requested = alias / ".." / paths.manifest.name
+    paths.manifest.write_text("separate entry")
+    os.link(paths.manifest, requested)
+    code, _, _ = _run(["ingest", "-", "--manifest", str(requested), "--overwrite"],
+                      capsys, stdin=_jsonl("one"))
+    assert code == 0 and paths.manifest.read_text() == "separate entry"
+    assert json.loads(requested.read_text())["counts"]["admitted"] == 1
+
+
+def test_overwrite_never_moves_a_replacement_directory(paths, capsys, monkeypatch):
+    from little_canary import cli
+
+    paths.manifest.write_text("previous")
+    real = cli._check_ingest_publication
+
+    def rotate(path):
+        real(path)
+        paths.manifest.unlink()
+        paths.manifest.mkdir()
+        (paths.manifest / "new").write_text("preserve")
+
+    monkeypatch.setattr(cli, "_check_ingest_publication", rotate)
+    code, _, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest), "--overwrite"],
+                              capsys, stdin=_jsonl("one"))
+    assert code == 3 and pipeline.calls == 0
+    assert (paths.manifest / "new").read_text() == "preserve"
+    assert list(paths.dir.iterdir()) == [paths.manifest]
+
+
+def test_overwrite_missing_symlink_component_never_collapses_to_another_parent(paths, capsys, monkeypatch):
+    from little_canary import cli
+
+    child = paths.dir / "other" / "child"
+    child.mkdir(parents=True)
+    alias = paths.dir / "alias"
+    alias.symlink_to(child, target_is_directory=True)
+    requested = alias / ".." / paths.manifest.name
+    requested.write_text("moved elsewhere")
+    real = cli._check_ingest_publication
+
+    def rotate(path):
+        real(path)
+        requested.rename(paths.manifest)
+        alias.unlink()
+
+    monkeypatch.setattr(cli, "_check_ingest_publication", rotate)
+    code, _, pipeline = _run(["ingest", "-", "--manifest", str(requested), "--overwrite"],
+                              capsys, stdin=_jsonl("one"))
+    assert code == 3 and pipeline.calls == 0
+    assert paths.manifest.read_text() == "moved elsewhere"
+
+
+def test_distinct_output_parents_after_symlink_traversal(paths, capsys):
+    child = paths.dir / "nested" / "child"
+    child.mkdir(parents=True)
+    alias = paths.dir / "alias"
+    alias.symlink_to(child, target_is_directory=True)
+    export = alias / ".." / paths.manifest.name
+    paths.manifest.write_text("previous manifest")
+    export.write_text("previous export")
+    code, _, _ = _run(["ingest", "-", "--manifest", str(paths.manifest),
+                        "--export", str(export), "--overwrite"], capsys, stdin=_jsonl("one"))
+    assert code == 0
+    assert json.loads(paths.manifest.read_text())["counts"]["admitted"] == 1
+    assert "one" in export.read_text()
+
+
+def test_publication_uses_original_parent_for_both_outputs(paths, capsys, monkeypatch):
+    alias = paths.dir / "alias"
+    first = paths.dir / "first"
+    second = paths.dir / "second"
+    first.mkdir()
+    second.mkdir()
+    alias.symlink_to(first, target_is_directory=True)
+    real = os.link
+
+    def change_parent(src, dst, *args, **kwargs):
+        real(src, dst, *args, **kwargs)
+        if os.path.basename(dst) == "export.json":
+            alias.unlink()
+            alias.symlink_to(second, target_is_directory=True)
+
+    monkeypatch.setattr(os, "link", change_parent)
+    code, _, _ = _run(["ingest", "-", "--manifest", str(alias / "manifest.json"),
+                        "--export", str(alias / "export.json")], capsys, stdin=_jsonl("one"))
+    assert code == 0 and sorted(p.name for p in first.iterdir()) == ["export.json", "manifest.json"]
+    assert not list(second.iterdir())
+
+
+def test_redirected_input_is_checked_against_pinned_output(paths, capsys, monkeypatch):
+    paths.manifest.write_text(_jsonl("one"))
+    saved = paths.dir / "saved"
+    real = os.fstat
+
+    with paths.manifest.open() as stream, monkeypatch.context() as scoped:
+        input_fd = stream.fileno()
+        source = real(input_fd)
+
+        def replace_after_pin(fd):
+            info = real(fd)
+            if fd != input_fd and not saved.exists() and os.path.samestat(info, source):
+                paths.manifest.rename(saved)
+                paths.manifest.write_text("different")
+            return info
+
+        scoped.setattr(os, "fstat", replace_after_pin)
+        code, out, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest), "--overwrite"],
+                                   capsys, stdin=stream)
+    assert code == 3 and "must not be the input file" in out.err and pipeline.calls == 0
+    assert saved.read_text() == _jsonl("one") and paths.manifest.read_text() == "different"
+
+
+def test_invalid_input_symlink_is_reported_as_input_failure_after_overwrite(paths, capsys):
+    paths.input.symlink_to(paths.input)
+    paths.manifest.write_text("old manifest")
+    paths.export.write_text("old export")
+    code, out, pipeline = _run(["ingest", str(paths.input), "--manifest", str(paths.manifest),
+                                "--export", str(paths.export), "--overwrite"], capsys)
+    assert code == 3 and pipeline.calls == 0
+    assert "cannot inspect previous" not in out.err
+    assert not paths.manifest.exists() and not paths.export.exists()
+
+
+@pytest.mark.parametrize("spelling", ["export.json", "./export.json", ".//export.json"])
+def test_pair_shares_parent_resolution_even_if_alias_switches_between_arguments(paths, capsys, monkeypatch, spelling):
+    alias = paths.dir / "current"
+    first, second = paths.dir / "first", paths.dir / "second"
+    first.mkdir()
+    second.mkdir()
+    alias.symlink_to(first, target_is_directory=True)
+    resolve = ingest_module._publication_target
+
+    def switch_after_first_argument(path, parents):
+        target = resolve(path, parents)
+        if os.fspath(path) == str(alias / "manifest.json"):
+            alias.unlink()
+            alias.symlink_to(second, target_is_directory=True)
+        return target
+
+    monkeypatch.setattr(ingest_module, "_publication_target", switch_after_first_argument)
+    code, _, _ = _run(["ingest", "-", "--manifest", str(alias / "manifest.json"),
+                        "--export", f"{alias}/{spelling}"], capsys, stdin=_jsonl("one"))
+    assert code == 0 and alias.samefile(second)
+    assert sorted(p.name for p in first.iterdir()) == ["export.json", "manifest.json"]
+    assert not list(second.iterdir())

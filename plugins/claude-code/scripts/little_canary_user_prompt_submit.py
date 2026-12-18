@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -69,6 +70,10 @@ def _settings(env: dict[str, str]) -> tuple[str, int]:
 
 def _read_json_response(response: Any) -> dict[str, Any]:
     payload = response.read(MAX_RESPONSE_BYTES + 1)
+    # A bounded HTTPResponse.read can stop before the declared length.
+    remaining = getattr(response, "length", None)
+    if isinstance(remaining, int) and remaining > 0:
+        raise ValueError("incomplete screening response")
     if len(payload) > MAX_RESPONSE_BYTES:
         raise ValueError("response exceeded 65536 bytes")
     decoded = json.loads(payload)
@@ -109,6 +114,8 @@ def evaluate(
         with opener(request, timeout=timeout_ms / 1000) as response:
             verdict = _read_json_response(response)
     except (
+        HTTPException,
+        RecursionError,
         HTTPError,
         URLError,
         TimeoutError,
@@ -120,17 +127,23 @@ def evaluate(
         return _failure(type(exc).__name__, failure_mode)
 
     safe = verdict.get("safe")
-    degraded = verdict.get("degraded")
-    canary_status = verdict.get("canary_status")
-    if not isinstance(safe, bool) or not isinstance(degraded, bool) or not isinstance(canary_status, str):
-        return _failure("verdict omitted required coverage fields", failure_mode)
-    if not safe:
+    if safe is False:
         return _block("Little Canary rejected this prompt before Claude Code started the turn.")
-    if degraded or canary_status != "exercised":
-        return _failure("behavioral coverage was not exercised", failure_mode)
-
+    if safe is not True:
+        return _failure("invalid routing decision. Check the local screening service", failure_mode)
     advisory = verdict.get("advisory")
-    if isinstance(advisory, dict) and advisory.get("flagged") is True:
+    flagged = isinstance(advisory, dict) and advisory.get("flagged") is True
+    if (
+        verdict.get("degraded") is not False
+        or verdict.get("canary_status") != "exercised"
+        or verdict.get("analysis_status") != "exercised"
+    ):
+        reason = "behavioral coverage was not exercised in full"
+        if flagged:
+            reason += ". Little Canary flagged this prompt"
+        return _failure(f"{reason}. Check the local screening service", failure_mode)
+
+    if flagged:
         return _allow(system_message="Little Canary flagged this prompt but the server's routing policy allowed it.")
     return _allow()
 

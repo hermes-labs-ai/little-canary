@@ -5,10 +5,15 @@ Prompt injection detection library for LLM apps and agents.
 Package: `little-canary`, Python 3.9+.
 
 ```sh
-python -m pip install 'little-canary==0.5.1'
+python -m pip install 'little-canary==0.6.0'
 little-canary --version
-little-canary demo
+little-canary demo --replay --json
 ```
+
+Expect `command_status="REPLAY VERIFIED"`, `model_call=false`, `egress="none"`, and case verdicts PASS and BLOCK. The analyzer checks two recorded replies. No host action occurs.
+- [A separate 0.5.1 experiment](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/schema_probe) reproduces a miss. Risk zero also occurs on benign text.
+- [Python routing example](https://github.com/hermes-labs-ai/little-canary#screen-your-own-input) shows how to withhold on a finding or incomplete coverage. `safe` alone can be true during a failure.
+- [Host capabilities](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md) distinguish inbound refusal from tool restrictions.
 
 Use this repo when you need to:
 - screen inbound untrusted text before it reaches a main model
@@ -17,6 +22,9 @@ Use this repo when you need to:
 
 Primary entry points:
 - Python API via `SecurityPipeline`
+- local field checks via `ExternalScreener().screen(text)` (structural only)
+- JSONL batches via `little-canary screen --filter-only` (no model, unexercised items cause exit 2)
+- opt-in strict admission via `little_canary.admission.prepare_scanner`
 - offline replay demo via `little-canary demo` (no model, no network; ships a packaged recorded capture)
 - no-model structural screening via `StructuralFilter().check(text)` (`blocked`, `reasons`, `input_sanitized`) or `SecurityPipeline(enable_canary=False)`; pattern matching only, so a clean result is not a behavioral PASS and the canary reports `disabled`
 - loopback live contrast via `little-canary demo --live` (requires Ollama + a pulled canary model)
