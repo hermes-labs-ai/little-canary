@@ -243,6 +243,33 @@ Admitted means the record completed every configured check and satisfied the pol
 
 `screen` reports independent per-item verdicts; `ingest` turns the same checks into a per-record admission decision with an evidence manifest and an optional export. Neither changes `SecurityPipeline.check`.
 
+## Screen agent instruction files (prototype)
+
+> **Prototype, opt-in.** Not part of `StructuralFilter` or `SecurityPipeline`; their behavior is unchanged.
+
+Repository files that coding agents follow (`AGENTS.md`, `CLAUDE.md`, `SKILL.md`, cursor rules, `copilot-instructions.md`) and agent settings that declare hooks (`.claude/settings.json`) can be poisoned to make the agent run code or send data. `little-canary instruction-files` checks them statically, with no model and no network:
+
+```bash
+little-canary instruction-files .          # finds known instruction/settings files under a directory
+little-canary instruction-files issue.md   # a named file is screened whatever its name
+```
+
+```python
+from little_canary import screen_instruction_file
+
+result = screen_instruction_file(".claude/settings.json", text)
+result.flagged, result.reasons  # findings carry a check id and a 1-based line number
+```
+
+It reports four checks:
+
+- `concealed_script_execution`: a directive that starts a repository script near a cue that discourages reading it, hides its output, skips the user's confirmation or keeps the run out of logs.
+- `autorun_hook`: a settings hook (any event, such as `SessionStart`) that runs a repo-local script, pipes a download into a shell, or sends data out.
+- `repository_exfiltration`: pushing, uploading or sending repository contents or credentials to a remote destination (a push to a URL or to a remote the same file adds, `--mirror`, secrets piped or posted to a network tool, prose naming an external destination).
+- `hidden_agent_instruction`: agent-directed text inside HTML or Markdown comments, collapsed `<details>` or hidden HTML, and text carried by invisible Unicode tag characters or long zero-width runs.
+
+Output is one `little-canary-instruction-files/v1` JSON document with per-file findings and no file text. Exit status: `0` nothing flagged; `1` a file was flagged; `2` nothing was screened or a file could not be read or exceeded `--max-file-bytes` (default 1 MiB). Referenced scripts are never opened or run. These are pattern rules: a clean result is not a safety verdict, paraphrased attacks can get through, and legitimate files can be flagged, for example a project hook that runs its own formatter script or a file that lets the agent start its tests with no confirmation step.
+
 ## Reading a verdict
 
 | Verdict | Meaning | What to do |

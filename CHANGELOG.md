@@ -9,6 +9,10 @@ Benchmark and latency figures in entries before `0.3.3` are historical release n
 
 ## [Unreleased]
 
+### Added
+
+- Prototype, opt-in instruction-file screen: `little_canary.screen_instruction_file(name, text)` and `little-canary instruction-files PATH...` statically flag concealed script-run directives, auto-run settings hooks, repository or credential exfiltration and hidden agent-directed text in agent instruction and settings files. `StructuralFilter` and `SecurityPipeline` defaults are unchanged.
+
 ## [0.5.2] - 2026-12-14
 
 ### Fixed

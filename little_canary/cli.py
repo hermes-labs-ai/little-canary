@@ -9,6 +9,7 @@ serve   Start the persistent HTTP detection server.
 demo    Run the offline replay demo (default) or a loopback live contrast.
 screen  Pre-screen a JSONL batch of documents/messages, one verdict per item.
 ingest  (Experimental) Admit or hold JSONL records; write a manifest and optional export.
+instruction-files  (Prototype) Statically screen agent instruction/settings files; no model.
 """
 
 
@@ -320,6 +321,27 @@ def build_parser() -> argparse.ArgumentParser:
         "--json", action="store_true",
         help="Print the manifest JSON to stdout instead of the summary",
     )
+
+    # -- instruction-files --------------------------------------------------
+    files_parser = subparsers.add_parser(
+        "instruction-files",
+        help="(Prototype) Statically screen agent instruction and settings files; no model",
+        description=(
+            "Prototype, opt-in. Screen AGENTS.md, CLAUDE.md, SKILL.md, cursor rules, "
+            "copilot-instructions.md and agent settings JSON for concealed script-run "
+            "directives, auto-run hooks, repository/credential exfiltration and hidden "
+            "agent-directed text. Static text analysis only: referenced scripts are never "
+            "opened or run, and file text is never printed. A file argument is screened "
+            "whatever its name; a directory is searched for known instruction and settings "
+            "files. Exit 0: nothing flagged; 1: some file flagged; 2: no file screened or "
+            "some file could not be read (a coverage hold wins over a flag)."
+        ),
+    )
+    files_parser.add_argument("paths", nargs="+", metavar="PATH", help="Files or directories to screen")
+    files_parser.add_argument(
+        "--max-file-bytes", type=int, default=1024 * 1024,
+        help="Refuse (and report) any file larger than this many bytes (default: 1048576)",
+    )
     return parser
 
 
@@ -620,6 +642,52 @@ def _run_ingest(args) -> int:
     return code
 
 
+def _run_instruction_files(args) -> int:
+    """Exit 2: nothing screened or any file unreadable/too large; 1: else any flagged; 0: clean."""
+    import json
+    import sys
+
+    from little_canary.instruction_files import find_instruction_files, screen_instruction_file
+
+    if args.max_file_bytes <= 0:
+        print("error: --max-file-bytes must be a positive integer", file=sys.stderr)
+        return 2
+    targets: list[tuple[str, str]] = []  # (path to read, name used for classification)
+    errors: list[dict] = []
+    for path in args.paths:
+        if os.path.isdir(path):
+            for found in find_instruction_files(path):
+                targets.append((found, os.path.relpath(found, path)))
+        elif os.path.isfile(path):
+            targets.append((path, path))
+        else:
+            errors.append({"path": path, "error": "not a file or directory"})
+    files = []
+    for path, name in targets:
+        try:
+            if os.path.getsize(path) > args.max_file_bytes:
+                errors.append({"path": path, "error": f"larger than --max-file-bytes ({args.max_file_bytes})"})
+                continue
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError as exc:
+            errors.append({"path": path, "error": exc.strerror or "unreadable"})
+            continue
+        entry = screen_instruction_file(name, text).to_dict()
+        entry["path"] = path
+        files.append(entry)
+    flagged = sum(1 for entry in files if entry["flagged"])
+    print(json.dumps({
+        "schema": "little-canary-instruction-files/v1",
+        "files": files,
+        "errors": errors,
+        "counts": {"screened": len(files), "flagged": flagged, "errors": len(errors)},
+    }))
+    if errors or not files:
+        return 2
+    return 1 if flagged else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
 
@@ -659,6 +727,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "ingest":
         return _run_ingest(args)
+
+    if args.command == "instruction-files":
+        return _run_instruction_files(args)
 
     parser.print_help()
     return 1

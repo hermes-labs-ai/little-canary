@@ -35,6 +35,7 @@ from .ingest import (
     write_export,
     write_manifest,
 )
+from .instruction_files import InstructionFileResult, screen_instruction_file
 from .judge import LLMJudge
 from .openai_provider import OpenAICanaryProbe, OpenAILLMJudge
 from .pipeline import LayerResult, PipelineVerdict, SecurityAdvisory, SecurityPipeline
@@ -54,6 +55,7 @@ __all__ = [
     "IngestPolicy",
     "IngestRecord",
     "IngestResult",
+    "InstructionFileResult",
     "LayerResult",
     "LLMJudge",
     "OpenAICanaryProbe",
@@ -64,6 +66,7 @@ __all__ = [
     "StructuralFilter",
     "ingest_records",
     "publish",
+    "screen_instruction_file",
     "required_canary_context",
     "screen_batch",
     "verify_export",
