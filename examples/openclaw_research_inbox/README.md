@@ -32,10 +32,15 @@ gateway, model, key or external delivery is needed. Keep the fixture
 unchanged for these assertions.
 
 To run the workflow through an OpenClaw gateway, [enable Lobster and allow
-its tool](https://docs.openclaw.ai/tools/lobster#enable). From this example
-directory with `.venv` set up, use `{"action":"run","pipeline":"./brief.lobster"}`.
-Review the returned items, then use
-the tool's resume action with the returned token and your decision.
+its tool](https://docs.openclaw.ai/tools/lobster#enable). Start the gateway in
+the repository root and set up `.venv` in the example directory as above.
+
+```json
+{"action":"run","cwd":"examples/openclaw_research_inbox","pipeline":"./brief.lobster"}
+```
+
+Review the returned items, then use the tool's resume action with the same
+`cwd`, the returned token and your decision.
 Keep the token private. Only run a workflow file you have reviewed.
 
 ## Read the result
