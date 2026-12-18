@@ -31,10 +31,10 @@ locally and calls its run and resume operations. No live chat account,
 gateway, model, key or external delivery is needed. Keep the fixture
 unchanged for these assertions.
 
-In an OpenClaw workspace with the optional Lobster plugin enabled and
-this directory as the working directory, the equivalent tool arguments
-are `{"action":"run","pipeline":"./brief.lobster"}`. Set up `.venv` in this
-directory as above. Review the returned items, then use
+To run the workflow through an OpenClaw gateway, [enable Lobster and allow
+its tool](https://docs.openclaw.ai/tools/lobster#enable). From this example
+directory with `.venv` set up, use `{"action":"run","pipeline":"./brief.lobster"}`.
+Review the returned items, then use
 the tool's resume action with the returned token and your decision.
 Keep the token private. Only run a workflow file you have reviewed.
 
