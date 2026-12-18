@@ -1005,7 +1005,8 @@ def test_invalid_input_symlink_is_reported_as_input_failure_after_overwrite(path
     assert not paths.manifest.exists() and not paths.export.exists()
 
 
-def test_pair_shares_parent_resolution_even_if_alias_switches_between_arguments(paths, capsys, monkeypatch):
+@pytest.mark.parametrize("spelling", ["export.json", "./export.json", ".//export.json"])
+def test_pair_shares_parent_resolution_even_if_alias_switches_between_arguments(paths, capsys, monkeypatch, spelling):
     alias = paths.dir / "current"
     first, second = paths.dir / "first", paths.dir / "second"
     first.mkdir()
@@ -1022,7 +1023,7 @@ def test_pair_shares_parent_resolution_even_if_alias_switches_between_arguments(
 
     monkeypatch.setattr(ingest_module, "_publication_target", switch_after_first_argument)
     code, _, _ = _run(["ingest", "-", "--manifest", str(alias / "manifest.json"),
-                        "--export", str(alias / "export.json")], capsys, stdin=_jsonl("one"))
+                        "--export", f"{alias}/{spelling}"], capsys, stdin=_jsonl("one"))
     assert code == 0 and alias.samefile(second)
     assert sorted(p.name for p in first.iterdir()) == ["export.json", "manifest.json"]
     assert not list(second.iterdir())

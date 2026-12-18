@@ -1355,8 +1355,12 @@ def _atomic_write(path: str | os.PathLike[str], data: bytes, *, overwrite: bool)
 
 def _publication_target(path: str | os.PathLike[str], parents: dict[str, str]) -> str:
     """Resolve the parent once, preserving the final directory entry."""
+    from pathlib import Path
+
     parent, name = os.path.split(os.fspath(path))
-    parent = parent or "."
+    # Collapse "." and repeated separators while retaining ".." after
+    # symlinks. abspath/normpath would discard that significant component.
+    parent = os.fspath(Path(parent))
     # Both members of a pair share the same resolution. A symlink switch
     # between arguments must not split the pair across two directories.
     if parent not in parents:
