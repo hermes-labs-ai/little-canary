@@ -816,6 +816,29 @@ def test_overwrite_preserves_files_arriving_during_inspection(paths, capsys, tar
     assert not (paths.export if target == "manifest" else paths.manifest).exists()
 
 
+def test_existing_outputs_require_directory_relative_operations(paths, capsys, monkeypatch):
+    monkeypatch.setattr("little_canary.cli._OVERWRITE_SUPPORT", False)
+    paths.manifest.write_text("old manifest")
+    paths.export.write_text("old export")
+    code, out, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest),
+                                "--export", str(paths.export), "--overwrite"],
+                               capsys, stdin=_jsonl("one"))
+    assert code == 3 and "directory-relative" in out.err and pipeline.calls == 0
+    assert paths.manifest.read_text() == "old manifest"
+    assert paths.export.read_text() == "old export"
+
+
+def test_new_output_checks_hard_links_before_screening(paths, capsys, monkeypatch):
+    def unsupported(src, dst):
+        raise OSError(errno.EPERM, "links unsupported")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    code, out, pipeline = _run(["ingest", "-", "--manifest", str(paths.manifest)],
+                               capsys, stdin=_jsonl("one"))
+    assert code == 3 and "requires hard links" in out.err and pipeline.calls == 0
+    assert not list(paths.dir.iterdir())
+
+
 def test_overwrite_checks_second_filesystem_before_removing_pair(paths, capsys, monkeypatch):
     paths.manifest.write_text("old manifest")
     paths.export.write_text("old export")

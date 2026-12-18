@@ -22,8 +22,12 @@ function partHasText(part) {
 }
 
 async function screenToolResult(event) {
-  if (event.status !== "completed" || event.codemode || event.tool === "execute") return;
+  if (event?.status !== "completed" || event.codemode || event.tool === "execute") return;
   const result = event.result;
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    warn(toolWarnings.unavailable);
+    return;
+  }
   const output = typeof result.output === "string" ? result.output : "";
   const content = result.content;
   const parts = Array.isArray(content)
@@ -52,7 +56,12 @@ export default {
   id: "little-canary",
   async setup(ctx) {
     await ctx.session.hook("prompt", async (event) => {
-      const warning = await screenMessage(event.prompt.text, directScreening);
+      const text = event?.prompt?.text;
+      if (typeof text !== "string") {
+        warn("Prompt screening unavailable. OpenCode continued.");
+        return;
+      }
+      const warning = await screenMessage(text, directScreening);
       if (warning) warn(warning);
     });
     await ctx.tool.hook("execute.after", screenToolResult);

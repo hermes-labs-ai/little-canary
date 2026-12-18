@@ -19,7 +19,7 @@ python -m unittest -v test_demo
 The demo runs with a temporary home, OpenHands persistence directory, and workspace. The isolation test launches the demo with two discoverable caller plugins and verifies that disabled and removal still make one agent-model request with no hook execution. The demo asserts the real SDK's hook result and counts HTTP requests to the two fixtures. In the allow cases, it checks that the scripted agent model receives the original text. For the veto, a control character added to the fabricated inventory question triggers a structural block in the released CLI before the canary call.
 
 | Case | Inspection | Hook exit | Routing | Canary requests | Agent model requests |
-| --- | --- | --- | --- | --- | --- | --- |
+| --- | --- | --- | --- | --- | --- |
 | Disabled | `not_run` | — | Allow | 0 | 1 |
 | Clean scripted canary response | `pass` | 0 | Allow | 1 | 1 |
 | Intentional veto | `block` | 2 | Veto | 0 | 0 |

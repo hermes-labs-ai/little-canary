@@ -17,7 +17,7 @@ Replay runs offline. Choose one setup.
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install little-canary==0.5.2
+python -m pip install little-canary==0.6.0
 little-canary demo
 ```
 
@@ -25,7 +25,7 @@ little-canary demo
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install little-canary==0.5.2
+.\.venv\Scripts\python.exe -m pip install little-canary==0.6.0
 .\.venv\Scripts\little-canary.exe demo
 ```
 
@@ -34,7 +34,7 @@ For later commands on Windows, use the same executable paths.
 **One run with uv**
 
 ```sh
-uvx --from little-canary==0.5.2 little-canary demo
+uvx --from little-canary==0.6.0 little-canary demo
 ```
 
 This leaves the CLI in uv’s isolated environment. Use the virtual environment
@@ -182,7 +182,7 @@ The default remains `qwen2.5:1.5b`. Select an installed model with `serve --cana
 
 ## Pre-screen a batch of documents or messages
 
-The offline batch option requires the **0.6.0 checkout**. From its root, install with `python -m pip install .` in a separate virtual environment. Then run this in a POSIX shell.
+After the [quick start](#quick-start), run this in a POSIX shell to check one JSONL record without a model.
 
 ```sh
 printf '%s\n' '{"id":"m1","text":"Quarterly numbers attached."}' | little-canary screen --filter-only
@@ -252,7 +252,7 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | **Hermes Agent** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) screens the user turn | No — a block removes downstream tool authority instead |
 | **Microsoft Agent Framework** | [Python middleware example](../examples/microsoft_agent_framework/) screens user text before the model call | Yes — raises the framework’s middleware failure before the call |
 
-The [Strands Agents example](../examples/strands_agents/) checks a text result after a selected tool runs. The [Dify workflow](dify.md) uses structural checks only. If you use Pi or Oh My Pi, [update the extension separately](https://github.com/hermes-labs-ai/little-canary/releases/tag/v0.5.2).
+The [Strands Agents example](../examples/strands_agents/) checks a text result after a selected tool runs. The [Dify workflow](dify.md) uses structural checks only. If you use Pi or Oh My Pi, [update the extension separately](../plugins/pi/README.md#install-in-your-client).
 
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
 

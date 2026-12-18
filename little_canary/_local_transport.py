@@ -4,17 +4,15 @@ Ordinary CanaryProbe and SecurityPipeline transport defaults are unchanged.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
-import re
 import time
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests  # type: ignore[import-untyped]
 
-from .canary import CanaryProbe, CanaryResult
+from .canary import CanaryProbe, CanaryResult, _declared_metadata, _validated_context_limit
 
 logger = logging.getLogger(__name__)
 
@@ -32,24 +30,6 @@ def literal_loopback_endpoint(endpoint: str) -> str:
     if port is not None and not 1 <= port <= 65535:
         raise ValueError("Strict native admission requires a valid loopback port")
     return endpoint.rstrip("/")
-
-
-def _validated_context_limit(info: dict[str, Any]) -> int | None:
-    """Select the declared architecture's capacity without borrowing another."""
-    if "general.architecture" in info:
-        architecture = info["general.architecture"]
-        if type(architecture) is not str or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", architecture) is None:
-            return None
-        value = info.get(f"{architecture}.context_length")
-    else:
-        candidates = [(key, value) for key, value in info.items()
-                      if type(key) is str and key.endswith(".context_length")]
-        if len(candidates) != 1:
-            return None
-        key, value = candidates[0]
-        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*\.context_length", key) is None:
-            return None
-    return value if type(value) is int and value > 0 else None
 
 
 def _reject_redirect(response: requests.Response, **kwargs: Any) -> None:
@@ -114,7 +94,6 @@ class StrictLocalProbe(CanaryProbe):
                 limit = _validated_context_limit(info)
                 if limit is None:
                     return None
-                metadata: dict[str, Any] = {"context_length": limit}
                 if include_identity:
                     template = data.get("template")
                     if not isinstance(template, str) or not template:
@@ -125,14 +104,8 @@ class StrictLocalProbe(CanaryProbe):
                         tags.close()
                         return None
                     catalog = _bounded_json(tags, deadline)
-                    models = catalog.get("models") if isinstance(catalog, dict) else None
-                    if not isinstance(models, list):
-                        return None
-                    digests = [item.get("digest") for item in models if isinstance(item, dict) and item.get("name") == self.model]
-                    if len(digests) != 1 or not isinstance(digests[0], str):
-                        return None
-                    metadata.update(model_digest=digests[0], template_sha256=hashlib.sha256(template.encode()).hexdigest())
-                return metadata
+                    return _declared_metadata(self.model, limit, template, catalog)
+                return {"context_length": limit}
         except (requests.RequestException, ValueError, TypeError, RecursionError):
             return None
 

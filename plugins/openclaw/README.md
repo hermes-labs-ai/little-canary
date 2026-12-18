@@ -16,8 +16,8 @@ ollama pull qwen2.5:1.5b
 little-canary serve --mode block --canary-model qwen2.5:1.5b
 ```
 
-The service requirement is `little-canary==0.6.0`. Until publication, use
-the checkout above. Confirm with `little-canary --version`.
+The service requirement is `little-canary==0.6.0`. Confirm with
+`little-canary --version`.
 
 From the same checkout, install the adapter and grant the conversation hook
 access it needs:

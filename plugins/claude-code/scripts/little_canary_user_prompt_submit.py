@@ -131,15 +131,19 @@ def evaluate(
         return _block("Little Canary rejected this prompt before Claude Code started the turn.")
     if safe is not True:
         return _failure("invalid routing decision. Check the local screening service", failure_mode)
+    advisory = verdict.get("advisory")
+    flagged = isinstance(advisory, dict) and advisory.get("flagged") is True
     if (
         verdict.get("degraded") is not False
         or verdict.get("canary_status") != "exercised"
         or verdict.get("analysis_status") != "exercised"
     ):
-        return _failure("behavioral coverage was not exercised in full. Check the local screening service", failure_mode)
+        reason = "behavioral coverage was not exercised in full"
+        if flagged:
+            reason += ". Little Canary flagged this prompt"
+        return _failure(f"{reason}. Check the local screening service", failure_mode)
 
-    advisory = verdict.get("advisory")
-    if isinstance(advisory, dict) and advisory.get("flagged") is True:
+    if flagged:
         return _allow(system_message="Little Canary flagged this prompt but the server's routing policy allowed it.")
     return _allow()
 

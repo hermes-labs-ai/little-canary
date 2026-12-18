@@ -25,6 +25,7 @@ SETTINGS = "Handbook for the Admin Mode settings panel"
     ("text", "state", "coverage", "reason"),
     [
         (PROSE, "structural_only", "structural", "no_match"),
+        (" Bird survey results\t\n", "structural_only", "structural", "no_match"),
         ("🐦" * 4000, "structural_only", "structural", "no_match"),
         (SETTINGS, "block", "structural", "signal"),
         ("🐦" * 4001, "degraded", "none", "too_long"),

@@ -13,14 +13,48 @@ Design choices:
 
 import hashlib
 import logging
+import re
 import time
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import urlsplit
 
 import requests  # type: ignore[import-untyped]
 
 logger = logging.getLogger(__name__)
+
+
+def _validated_context_limit(info: dict[str, Any]) -> Optional[int]:
+    """Select the declared architecture's capacity without borrowing another."""
+    if "general.architecture" in info:
+        architecture = info["general.architecture"]
+        if type(architecture) is not str or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", architecture) is None:
+            return None
+        value = info.get(f"{architecture}.context_length")
+    else:
+        candidates = [(key, value) for key, value in info.items()
+                      if type(key) is str and key.endswith(".context_length")]
+        if len(candidates) != 1:
+            return None
+        key, value = candidates[0]
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*\.context_length", key) is None:
+            return None
+    return value if type(value) is int and value > 0 else None
+
+
+def _declared_metadata(model: str, limit: int, template: str, catalog: Any) -> Optional[dict]:
+    """Read an unambiguous model declaration from the backend's tag list."""
+    models = catalog.get("models") if isinstance(catalog, dict) else None
+    if not isinstance(models, list) or not template:
+        return None
+    digests = [item.get("digest") for item in models if isinstance(item, dict) and item.get("name") == model]
+    if len(digests) != 1 or not isinstance(digests[0], str) or not digests[0]:
+        return None
+    return {
+        "context_length": limit,
+        "model_digest": digests[0],
+        "template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+    }
 
 
 def _redacted_origin(url: str) -> str:
@@ -338,18 +372,9 @@ class CanaryProbe:
             template, info = data.get("template"), data.get("model_info")
             if not isinstance(template, str) or not isinstance(info, dict):
                 return None
-            architecture = info.get("general.architecture")
-            length = info.get(f"{architecture}.context_length")
-            models = listing.get("models")
-            if not isinstance(models, list):
+            length = _validated_context_limit(info)
+            if length is None:
                 return None
-            model = next((m for m in models if isinstance(m, dict) and m.get("name") == self.model), None)
-            if model is None or type(length) is not int or length < 1:
-                return None
-            return {
-                "context_length": length,
-                "model_digest": model.get("digest"),
-                "template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
-            }
+            return _declared_metadata(self.model, length, template, listing)
         except Exception:
             return None

@@ -89,6 +89,25 @@ def test_degraded_coverage_obeys_explicit_failure_policy(failure_mode: str, expe
     assert "coverage was not exercised" in result["reason"]
 
 
+@pytest.mark.parametrize("failure_mode", ["allow", "deny"])
+def test_degraded_coverage_preserves_existing_advisory(failure_mode: str) -> None:
+    verdict = {
+        "safe": True,
+        "degraded": True,
+        "canary_status": "failed",
+        "advisory": {"flagged": True, "message": "private detail"},
+    }
+    result = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=_opener(verdict))
+    assert result["decision"] == failure_mode
+    notices = [result["reason"]]
+    if failure_mode == "allow":
+        notices.append(result["systemMessage"])
+    for notice in notices:
+        assert "flagged this prompt" in notice
+        assert "coverage was not exercised in full" in notice
+    assert "private detail" not in json.dumps(result)
+
+
 @pytest.mark.parametrize("analysis", [{}, {"analysis_status": "failed"}, {"analysis_status": "not_applicable"}])
 def test_incomplete_analysis_obeys_failure_policy(analysis: dict[str, object]) -> None:
     verdict = {"safe": True, "degraded": False, "canary_status": "exercised", **analysis}

@@ -89,7 +89,7 @@
       "caveats": [
         "Screens the submitted prompt only. Tool results, tool arguments, and file contents read during the turn are never screened.",
         "A request body over 64 KiB is rejected by the loopback server with HTTP 413 and is therefore not screened at all.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
       ]
     },
     {
@@ -182,7 +182,7 @@
         "shipped": false
       },
       "caveats": [
-        "Install the V2 adapter from the source checkout. It writes fixed diagnostics to OpenCode server stderr. Use --print-logs in standalone CLI runs.",
+        "Missing prompt text or a malformed completed result triggers an unavailable warning and the host continues. Install the V2 adapter from the source checkout. It writes fixed diagnostics to OpenCode server stderr. Use --print-logs in standalone CLI runs.",
         "Prompt screening is advisory. The adapter can replace supported text in a completed direct tool result after execution, including text returned by wait. Code Mode calls and the execute result are skipped. The adapter preserves structured output and non-text parts. It does not inspect tool arguments or prior conversation.",
         "An allow needs degraded=false and both canary_status and analysis_status set to exercised to indicate completed inspection. An incomplete allow warns and continues. An explicit unsafe result still withholds covered tool text."
       ]
@@ -235,7 +235,7 @@
       },
       "caveats": [
         "Denies one agent run at its pre-agent boundary. Tool calls made inside an allowed run are not screened.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
       ]
     },
     {

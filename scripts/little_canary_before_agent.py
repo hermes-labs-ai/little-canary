@@ -130,15 +130,19 @@ def evaluate(
         return _output("deny", "Little Canary rejected this prompt before the Gemini agent started.")
     if safe is not True:
         return _failure("invalid routing decision. Check the local screening service", failure_mode)
+    advisory = verdict.get("advisory")
+    flagged = isinstance(advisory, dict) and advisory.get("flagged") is True
     if (
         verdict.get("degraded") is not False
         or verdict.get("canary_status") != "exercised"
         or verdict.get("analysis_status") != "exercised"
     ):
-        return _failure("behavioral coverage was not exercised in full. Check the local screening service", failure_mode)
+        reason = "behavioral coverage was not exercised in full"
+        if flagged:
+            reason += ". Little Canary flagged this prompt"
+        return _failure(f"{reason}. Check the local screening service", failure_mode)
 
-    advisory = verdict.get("advisory")
-    if isinstance(advisory, dict) and advisory.get("flagged") is True:
+    if flagged:
         return _output(
             "allow",
             "Little Canary allowed this prompt with an advisory.",

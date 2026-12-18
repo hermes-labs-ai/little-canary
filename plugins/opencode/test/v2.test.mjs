@@ -116,3 +116,24 @@ test("V2 screens duplicate representations once and withholds both copies", asyn
   assert.match(event.result.output, /Little Canary withheld/);
   assert.deepEqual(event.result.content.map((part) => part.text), [event.result.output, event.result.output]);
 });
+
+test("V2 warns and continues when a prompt event has no text field", async (t) => {
+  const { prompt, seen, warnings } = await install(t, { safe: false });
+  const events = [{}, { prompt: null }, { prompt: { text: 12 } }, null];
+  for (const event of events) await prompt(event);
+  assert.deepEqual(seen, []);
+  assert.equal(warnings.length, events.length);
+  for (const line of warnings) assert.match(line, /Prompt screening unavailable/);
+});
+
+test("V2 warns and preserves completed events missing a result object", async (t) => {
+  const { after, seen, warnings } = await install(t, { safe: false });
+  for (const result of [undefined, null, "unexpected"]) {
+    const event = { status: "completed", result };
+    await after(event);
+    assert.equal(event.result, result);
+  }
+  assert.deepEqual(seen, []);
+  assert.equal(warnings.length, 3);
+  for (const line of warnings) assert.match(line, /Tool-result screening unavailable/);
+});

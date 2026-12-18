@@ -24,6 +24,9 @@ from contextlib import ExitStack
 MIN_PORT = 0
 MAX_PORT = 65535
 
+# Existing outputs are removed through a directory-pinned quarantine.
+_OVERWRITE_SUPPORT = {os.open, os.mkdir, os.rename, os.stat, os.link, os.unlink, os.rmdir} <= os.supports_dir_fd
+
 #: Default per-call canary timeout (seconds) for the CLI demo and server.
 #: Worst single call measured on CPU-only hardware was ~383 s for a full
 #: 256-token canary response; 600 s leaves headroom while staying bounded.
@@ -201,7 +204,7 @@ def build_parser() -> argparse.ArgumentParser:
     screen_parser.add_argument(
         "--filter-only",
         action="store_true",
-        help="Use only the local structural filter. No model or network; inconclusive coverage exits 2.",
+        help="Use only the local structural filter. No model or network. Model, URL and timeout options are ignored. Inconclusive coverage exits 2.",
     )
     screen_parser.add_argument(
         "--canary-model", default="qwen2.5:1.5b",
@@ -264,8 +267,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite", action="store_true",
         help=(
             "Replace existing manifest/export files: once the limits are validated, "
-            "the previous pair is removed before the run starts, so a failed run never "
-            "leaves a stale pair (default: refuse)"
+            "the previous pair is removed before the run starts. All outputs require "
+            "hard links. Replacing existing files requires directory-relative operations "
+            "and readable regular files. Removal is not atomic (default: refuse)."
         ),
     )
     ingest_parser.add_argument(
@@ -477,7 +481,7 @@ def _check_ingest_targets(args, previous: dict[str, os.stat_result], handles: Ex
 
 
 def _check_ingest_publication(path: str) -> None:
-    """Verify hard links before consenting away an existing output pair."""
+    """Verify hard links before screening or removing any previous output."""
     import tempfile
 
     directory = os.path.realpath(os.path.dirname(path) or ".")
@@ -588,6 +592,8 @@ def _run_ingest(args) -> int:
             if problem is not None:
                 print(f"error: {problem}", file=sys.stderr)
                 return 3
+            if previous and not _OVERWRITE_SUPPORT:
+                raise OSError("--overwrite of existing files requires directory-relative file operations")
             # Pin existing files using the supplied paths before resolving
             # parents for publication. Cleanup uses the original paths.
             parents: dict[str, str] = {}
@@ -598,13 +604,14 @@ def _run_ingest(args) -> int:
                     if not os.access(parent, os.W_OK):
                         raise OSError(f"--{option} directory is not writable: {parent}")
                     setattr(args, option, _publication_target(path, parents))
+            # Both modes publish with hard links. Check both destinations
+            # before any model work or removal of an existing pair.
+            for path in (args.manifest, args.export):
+                if path is not None:
+                    _check_ingest_publication(path)
             if args.overwrite:
-                # Check both filesystems before removing either old output.
-                for path in (args.manifest, args.export):
-                    if path is not None:
-                        _check_ingest_publication(path)
-                # Local configuration is valid; consent to replace means the previous pair
-                # is removed before the run starts, so a failed run never leaves a stale pair.
+                # Remove previous outputs before screening. Removal of the
+                # pair is not atomic if the second file cannot be removed.
                 # Quarantine first so a replacement can never be unlinked at
                 # the shared pathname. New targets also fail publication.
                 for path, identity in previous.items():

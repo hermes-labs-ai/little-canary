@@ -2,13 +2,34 @@
 
 This opt-in API admits complete checked text under an explicit strict
 application policy. It leaves ordinary runtime fail-open defaults unchanged.
-For 0.6.0 use `python -m pip install -e .` from this checkout.
+Install with `python -m pip install little-canary==0.6.0`. With the pinned
+model below already running on local Ollama, try a single benign report.
+
+```python
+from little_canary import SecurityPipeline
+from little_canary.admission import prepare_scanner
+
+scanner = prepare_scanner(SecurityPipeline(
+    ollama_url="http://127.0.0.1:11434",
+    canary_model="qwen2.5:1.5b",
+    canary_num_ctx=32768,
+    canary_timeout=60,
+))
+decision = scanner.screen("Summarize this quarterly report for the finance team.")
+print("admit" if decision.admitted else "hold", decision.state)
+```
+
+Omitting the explicit context size causes a hold. This [one observed run](benign-report.json)
+records the model and template identifiers for the first case in [fixtures.json](fixtures.json).
+A new run can produce a different decision.
 
 `little_canary.admission.prepare_scanner(checker)` captures a run's inspection
 configuration without backend I/O. Call it at the host entry before reading or
 copying caller-owned data, then call `scanner.screen(text)` for each complete
 plain string. `screen_for_admission(checker, text)` is the one-shot equivalent.
 The scanner rejects empty, invalid UTF-8 and over-64-KiB input before inspection.
+The default structural filter also blocks text longer than 4,000 characters,
+even when it fits the byte budget.
 
 A strict `pass` requires a canonical `PipelineVerdict` bound to the exact
 submitted text and safe input, finite nonnegative latency, `safe=True`,
@@ -84,7 +105,7 @@ to custom code. Consumers' host transformations after the scanner handoff remain
 
 ## Reproduce and interpret evidence
 
-[`fixtures.json`](fixtures.json) freezes synthetic inputs for admission checks.
+[`fixtures.json`](fixtures.json) lists synthetic inputs for manual admission checks.
 Controlled checker results test decision routing without a model or a
 network call. Run the offline tests with:
 

@@ -40,3 +40,20 @@ def test_metadata_uses_direct_transport_when_configured():
         calls = session.request.call_args_list
         assert [c.args[0] for c in calls] == ["post", "get"]
         assert all(c.kwargs["allow_redirects"] is False for c in calls)
+
+
+def test_metadata_rejects_duplicate_tags_and_invalid_architecture():
+    info = {"general.architecture": "qwen2", "qwen2.context_length": 32768}
+    show = Mock(status_code=200)
+    show.json.return_value = {"template": "template", "model_info": info}
+    tags = Mock(status_code=200)
+    item = {"name": "qwen2.5:1.5b", "digest": "digest"}
+    tags.json.return_value = {"models": [item, item]}
+    with patch("little_canary.canary.requests.post", return_value=show), patch(
+        "little_canary.canary.requests.get", return_value=tags
+    ):
+        assert CanaryProbe().context_metadata() is None
+        tags.json.return_value = {"models": [item]}
+        info["general.architecture"] = "bad arch"
+        info["bad arch.context_length"] = 32768
+        assert CanaryProbe().context_metadata() is None

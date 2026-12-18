@@ -186,6 +186,22 @@ def test_degraded_coverage_obeys_explicit_failure_policy(failure_mode: str, bloc
     assert "behavioral coverage was not exercised" in text
 
 
+@pytest.mark.parametrize("failure_mode", ["allow", "deny"])
+def test_degraded_coverage_preserves_existing_advisory(failure_mode: str) -> None:
+    verdict = {
+        "safe": True,
+        "degraded": True,
+        "canary_status": "failed",
+        "advisory": {"flagged": True, "message": "private detail"},
+    }
+    result = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=_opener(verdict))
+    assert (result.get("decision") == "block") is (failure_mode == "deny")
+    text = result["reason"] if failure_mode == "deny" else result["systemMessage"]
+    assert "flagged this prompt" in text
+    assert "coverage was not exercised in full" in text
+    assert "private detail" not in json.dumps(result)
+
+
 @pytest.mark.parametrize("analysis", [{}, {"analysis_status": "failed"}, {"analysis_status": "not_applicable"}])
 def test_incomplete_analysis_obeys_failure_policy(analysis: dict[str, object]) -> None:
     verdict = {"safe": True, "degraded": False, "canary_status": "exercised", **analysis}

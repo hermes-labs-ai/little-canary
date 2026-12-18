@@ -13,8 +13,8 @@ safe control to a local model stub.
 
 ## Install in your client
 
-Use one install method per profile. Once npm lists version 0.6.0, choose
-your client below. Check that it lists version 0.6.0 and restart the client.
+Use one install method per profile. Choose your client below, confirm that
+it lists version 0.6.0 and restart the client.
 The extension needs a [running screening service](#run-the-screening-service).
 
 **Oh My Pi**
@@ -31,9 +31,10 @@ pi install npm:@hermes-labs/little-canary-pi@0.6.0
 pi list
 ```
 
-If npm does not have 0.6.0 yet, use the
+For a source installation, use the
 [Oh My Pi source install](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md#oh-my-pi)
-or pin the corrected source in Pi.
+or use this historical Pi revision to reproduce the dual-host fix. Its source
+manifest still says 0.5.1. The 0.5.1 npm package lacks that fix.
 
 ```sh
 pi install git:github.com/hermes-labs-ai/little-canary@1407c0f3c578ed02c1fedf0b96c023aa5391f321
@@ -46,13 +47,13 @@ Run the recorded Python analyzer check with [uv](https://docs.astral.sh/uv/).
 Install the Python service separately from the extension.
 
 ```sh
-uvx --from little-canary==0.5.2 little-canary demo --replay
+uvx --from little-canary==0.6.0 little-canary demo --replay
 ```
 
 With Python and pip, install the same release and run the CLI.
 
 ```sh
-python -m pip install little-canary==0.5.2
+python -m pip install little-canary==0.6.0
 little-canary demo --replay
 ```
 

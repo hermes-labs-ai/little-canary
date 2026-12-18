@@ -15,7 +15,7 @@ Use Python 3.9+ in a fresh environment. On macOS or Linux, run these commands in
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
-python -m pip install little-canary==0.5.2
+python -m pip install little-canary==0.6.0
 little-canary demo
 ```
 
@@ -99,7 +99,7 @@ Check what actually reaches your next model request. Try an ordinary paragraph, 
 
 ## Choose a screening method
 
-These 0.6.0 features require the source checkout. In a fresh virtual environment, run `python -m pip install .` from the checkout root. The published 0.5.2 quick start above works independently.
+Use the same environment you created for the [quick start](#quick-start-2-minutes). The first two options run locally without a model.
 
 | Input | Start here | What the result tells you |
 | --- | --- | --- |

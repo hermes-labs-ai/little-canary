@@ -24,7 +24,7 @@ Use the same interpreter, machine and fixtures for comparisons.
 
 ## Local API and host policy
 
-Install the 0.6.0 checkout with `python -m pip install .` on Python 3.9+. The earlier
+Install with `python -m pip install little-canary==0.6.0` on Python 3.9+. The earlier
 0.5.2 wheel exposes `StructuralFilter` but lacks `ExternalScreener`.
 The base package still installs Requests for model features. Importing
 these structural classes needs only the standard library.

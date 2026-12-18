@@ -56,6 +56,7 @@ __all__ = [
 # Keep the typed API visible without loading the HTTP client or model providers
 # for callers that only need local structural checks.
 if TYPE_CHECKING:
+    from . import admission as admission
     from .analyzer import BehavioralAnalyzer
     from .audit_logger import AuditLogger
     from .batch import BatchItem, BatchResult, screen_batch
@@ -119,13 +120,15 @@ else:
         "VERDICT_UNSCREENED": "canary_guard",
     }
 
+    _SUBMODULES = frozenset(_EXPORTS.values()) | {"admission"}
+
     def __dir__() -> list[str]:
-        return sorted(set(globals()).union(_EXPORTS, _EXPORTS.values()))
+        return sorted(set(globals()).union(_EXPORTS, _SUBMODULES))
 
     def __getattr__(name: str):
         # Direct submodule attributes (e.g. little_canary.pipeline) were also
         # available after importing the original eager package.
-        if name in _EXPORTS.values():
+        if name in _SUBMODULES:
             return _import_module(f".{name}", __name__)
         if name not in _EXPORTS:
             raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -45,6 +45,8 @@ def test_public_exports_and_submodules_remain_available():
             """
 import little_canary
 
+assert "admission" in dir(little_canary)
+assert callable(little_canary.admission.prepare_scanner)
 assert little_canary.pipeline.SecurityPipeline is little_canary.SecurityPipeline
 assert not hasattr(little_canary, "unknown_api")
 from little_canary import *
