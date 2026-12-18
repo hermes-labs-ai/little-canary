@@ -1,0 +1,34 @@
+name: OpenClaw research inbox
+on:
+  pull_request:
+    paths:
+      - "examples/openclaw_research_inbox/**"
+      - ".github/workflows/openclaw-inbox.yml"
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/openclaw_research_inbox
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.21.0"
+          package-manager-cache: false
+      - name: Screen the four synthetic records
+        run: |
+          python3 -m venv .venv
+          ./.venv/bin/python3 -m pip install --only-binary=:all: little-canary==0.6.0
+          ./.venv/bin/python3 -m unittest -v
+      - name: Check decline and approval with the OpenClaw Lobster plugin
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund
+          node run.mjs --test
+          closed_input=$(node run.mjs </dev/null)
+          grep -F 'Declined         |  No digest' <<< "$closed_input"
