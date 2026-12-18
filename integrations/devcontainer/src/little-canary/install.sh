@@ -3,7 +3,16 @@
 set -euo pipefail
 readonly version=0.6.0
 readonly envdir="/opt/little-canary-$version"
+readonly launcher="$envdir/bin/little-canary-isolated"
 readonly target=/usr/local/bin/little-canary
+
+verify_installation() {
+    if [[ "$("$launcher" --version)" != "little-canary $version" ]]; then
+        echo "Expected Little Canary $version in $envdir." >&2
+        return 1
+    fi
+    "$launcher" demo --json >/dev/null
+}
 
 if (( EUID != 0 )); then
     echo "Install this Feature as root during the container build." >&2
@@ -17,11 +26,11 @@ case "$ID" in
 esac
 
 if [[ -e "$target" || -L "$target" ]]; then
-    if [[ "$(readlink "$target" || true)" != "$envdir/bin/little-canary" ]]; then
+    if [[ "$(readlink "$target" || true)" != "$launcher" ]]; then
         echo "Refusing to replace an existing $target." >&2
         exit 1
     fi
-    "$target" demo --json >/dev/null
+    verify_installation
     exit 0
 fi
 if [[ -e "$envdir" || -L "$envdir" ]]; then
@@ -44,9 +53,11 @@ fi
 
 umask 022
 /usr/bin/python3 -I -m venv "$envdir"
-"$envdir/bin/python" -I -m pip --isolated install --disable-pip-version-check \
+PIP_CONFIG_FILE=/dev/null "$envdir/bin/python" -I -m pip --isolated install --disable-pip-version-check \
     --no-cache-dir --no-input --only-binary=:all: "little-canary==$version"
-"$envdir/bin/python" -I -m pip check
-"$envdir/bin/little-canary" demo --json >/dev/null
+PIP_CONFIG_FILE=/dev/null "$envdir/bin/python" -I -m pip --isolated check
+printf '#!/bin/sh\nexec "%s/bin/python" -I -m little_canary.cli "$@"\n' "$envdir" > "$launcher"
+chmod 0755 "$launcher"
+verify_installation
 mkdir -p /usr/local/bin
-ln -s "$envdir/bin/little-canary" "$target"
+ln -s "$launcher" "$target"

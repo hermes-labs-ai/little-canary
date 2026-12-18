@@ -12,7 +12,9 @@ assert [c["verdict"] for c in r["cases"]] == ["PASS", "BLOCK"]
 '
 }
 
-check "isolated CLI" test "$(readlink -f "$(command -v little-canary)")" = /opt/little-canary-0.6.0/bin/little-canary
+launcher=$(readlink -f "$(command -v little-canary)")
+check "isolated CLI" test "$launcher" = /opt/little-canary-0.6.0/bin/little-canary-isolated
+check "isolated Python" grep -Fq -- '-I -m little_canary.cli' "$launcher"
 check "release" test "$(little-canary --version)" = "little-canary 0.6.0"
 check "offline replay" verify_replay
 reportResults
