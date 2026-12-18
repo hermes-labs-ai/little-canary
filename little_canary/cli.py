@@ -590,13 +590,14 @@ def _run_ingest(args) -> int:
                 return 3
             # Pin existing files using the supplied paths before resolving
             # parents for publication. Cleanup uses the original paths.
+            parents: dict[str, str] = {}
             for option in ("manifest", "export"):
                 path = getattr(args, option)
                 if path is not None:
                     parent = os.path.dirname(path) or "."
                     if not os.access(parent, os.W_OK):
                         raise OSError(f"--{option} directory is not writable: {parent}")
-                    setattr(args, option, _publication_target(path))
+                    setattr(args, option, _publication_target(path, parents))
             if args.overwrite:
                 # Check both filesystems before removing either old output.
                 for path in (args.manifest, args.export):

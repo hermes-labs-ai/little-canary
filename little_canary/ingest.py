@@ -1353,17 +1353,21 @@ def _atomic_write(path: str | os.PathLike[str], data: bytes, *, overwrite: bool)
     return hashlib.sha256(data).hexdigest()
 
 
-def _publication_target(path: str | os.PathLike[str]) -> str:
+def _publication_target(path: str | os.PathLike[str], parents: dict[str, str]) -> str:
     """Resolve the parent once, preserving the final directory entry."""
     parent, name = os.path.split(os.fspath(path))
     parent = parent or "."
-    original = os.stat(parent)
-    resolved = os.path.realpath(parent)
-    if not os.path.samestat(original, os.stat(resolved)):
-        raise OSError("Output directory changed during resolution")
+    # Both members of a pair share the same resolution. A symlink switch
+    # between arguments must not split the pair across two directories.
+    if parent not in parents:
+        original = os.stat(parent)
+        resolved = os.path.realpath(parent)
+        if not os.path.samestat(original, os.stat(resolved)):
+            raise OSError("Output directory changed during resolution")
+        parents[parent] = resolved
     if name in {"", ".", ".."}:
         raise ValueError("Expected an output filename")
-    return os.path.join(resolved, name)
+    return os.path.join(parents[parent], name)
 
 
 def publish(
@@ -1391,8 +1395,9 @@ def publish(
         raise ValueError("export requires a complete ingest run")
     if export_path is not None and os.fspath(manifest_path) == os.fspath(export_path):
         raise ValueError("manifest and export paths must be different files")
-    manifest_target = _publication_target(manifest_path)
-    export_target = _publication_target(export_path) if export_path is not None else None
+    parents: dict[str, str] = {}
+    manifest_target = _publication_target(manifest_path, parents)
+    export_target = _publication_target(export_path, parents) if export_path is not None else None
     result.export_requested = export_target is not None
     if export_target is not None and _same_file(manifest_target, export_target):
         raise ValueError("manifest and export paths must be different files")
