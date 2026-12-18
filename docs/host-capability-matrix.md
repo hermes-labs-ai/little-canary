@@ -40,7 +40,7 @@ original matrix baseline. Individual rows describe later runs where available.
 | agentgateway | 1.8.1 standalone | `POST /request` guardrail webhook | **yes** — explicit `reject` mode | standalone Python example | no |
 | OpenHands SDK | 1.71.1 | `UserPromptSubmit` | **yes** — exit 2 | standalone command-hook example | no |
 | LLM CLI | 0.38 | — | — | standalone stdin command | no |
-| Dify Community Edition | 1.20.0 | Workflow Tool node | **no** — workflow controls routing | yes, structural-only Tool node | no |
+| Dify Community Edition | 1.20.0 | — | **no** — workflow controls routing | explicit structural-only Tool node | no |
 
 ### How 0.6.0 handles incomplete coverage
 

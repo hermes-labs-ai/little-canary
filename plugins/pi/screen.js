@@ -65,7 +65,8 @@ export function createInputHandler({
         verdict.analysis_status !== "exercised"
       ) {
         report(ctx, "Little Canary coverage is incomplete. Pi continued. Check the local screening service.");
-      } else if (verdict.advisory?.flagged === true) {
+      }
+      if (verdict.advisory?.flagged === true) {
         report(ctx, "Little Canary flagged this input; Pi continued.");
       }
       return { action: "continue" };

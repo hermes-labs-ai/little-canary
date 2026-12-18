@@ -47,6 +47,8 @@ name or remote URL. Metadata and inference use the same owned transport with
 proxy inheritance and redirects disabled. The scanner never pulls models or
 starts a service. Consumers may import this shared API directly; host adapters follow separately.
 
+Backend responses are capped at 1 MiB each. The timeout limits connection and read inactivity and rejects data that arrives over budget at a chunk boundary. It is not a hard process deadline. Keep the backend stable throughout the run and use a supervisor if a hard deadline is required.
+
 The backend-declared model digest must be
 `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`
 and its template SHA-256 must be
@@ -70,7 +72,7 @@ authentication.
 Arbitrary callables and bound methods are instead explicitly trusted custom
 checkers. They must honor their complete-text contract; their internals are not
 cloned or authenticated. Their canonical verdict must include one `LayerResult`
-named `structural_filter`; absent, skipped or disabled structural coverage holds
+named `structural_filter` and one named `canary_probe`. Missing, duplicate or skipped layer evidence holds
 admission even when the canary ran. Formatting an attestation does not prove
 that a checker actually executed its declared work. They report `checker_provenance=trusted_checker`,
 `context_preflight_passed=null` and `backend_observation=not_observed`, even if a

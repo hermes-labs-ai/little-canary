@@ -199,3 +199,29 @@ def test_manifest_command_handles_spaces_in_extension_path(tmp_path: Path) -> No
     assert json.loads(proc.stdout)["decision"] == "allow"
     assert "invalid adapter configuration" in proc.stdout
     assert proc.stderr == ""
+
+
+def test_short_http_response_cannot_report_complete_coverage():
+    response = _Response({
+        "safe": True, "degraded": False, "canary_status": "exercised", "analysis_status": "exercised",
+    })
+    response.length = 1
+    result = evaluate(_input(), {}, opener=lambda *_args, **_kwargs: response)
+    assert "unavailable" in str(result).lower()
+
+
+
+def test_incomplete_http_read_uses_the_configured_failure_policy():
+    from http.client import IncompleteRead
+
+    class InterruptedResponse(_Response):
+        def read(self, size: int) -> bytes:
+            raise IncompleteRead(b"")
+
+    result = evaluate(
+        _input(),
+        {"LITTLE_CANARY_FAILURE_MODE": "deny"},
+        opener=lambda *_args, **_kwargs: InterruptedResponse({}),
+    )
+    assert result["decision"] == "deny"
+    assert "unavailable" in str(result).lower()

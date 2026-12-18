@@ -1,13 +1,51 @@
 """Loopback transport for the released Little Canary pipeline."""
 
 import json
+import socket
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager, suppress
 from http.client import HTTPConnection, HTTPException
+from threading import Event, Timer
 
 from little_canary import CanaryProbe, CanaryResult
 
 SUPPORTED_OLLAMA_VERSION = "0.40.22"
+
+
+MAX_REPLY_BYTES = 1024 * 1024
+
+
+def _read_reply(response):
+    body = response.read(MAX_REPLY_BYTES + 1)
+    if len(body) > MAX_REPLY_BYTES or response.length:
+        raise ValueError("Incomplete or oversized reply")
+    return json.loads(body)
+
+
+@contextmanager
+def _direct_connection(port, timeout):
+    with closing(HTTPConnection("127.0.0.1", port, timeout=timeout)) as connection:
+        connection.connect()
+        connection.auto_open = False
+        sock = connection.sock
+        expired = Event()
+        deadline = time.monotonic() + timeout
+
+        # The socket timeout alone is an inactivity limit, not a total budget.
+        def expire():
+            expired.set()
+            with suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+
+        timer = Timer(timeout, expire)
+        timer.start()
+        try:
+            yield connection
+        finally:
+            timer.cancel()
+            timer.join()
+        if expired.is_set() or time.monotonic() >= deadline:
+            raise TimeoutError("Ollama exchange timed out")
 
 
 def _supports_context_controls(connection: HTTPConnection) -> bool:
@@ -16,8 +54,8 @@ def _supports_context_controls(connection: HTTPConnection) -> bool:
         if response.status != 200:
             return False
         try:
-            payload = json.load(response)
-        except ValueError:
+            payload = _read_reply(response)
+        except (ValueError, RecursionError):
             return False
     return isinstance(payload, dict) and payload.get("version") == SUPPORTED_OLLAMA_VERSION
 
@@ -73,8 +111,8 @@ class LoopbackOllamaProbe(CanaryProbe):
             }
         ).encode()
         # HTTPConnection connects directly and returns redirects as responses.
-        with closing(HTTPConnection("127.0.0.1", self._port, timeout=self.timeout)) as connection:
-            if not _supports_context_controls(connection):
+        with _direct_connection(self._port, self.timeout) as connection:
+            if not _supports_context_controls(connection) or connection.sock is None:
                 return "", "unverified_backend"
             connection.request("POST", "/api/chat", body, {"Content-Type": "application/json"})
             with closing(connection.getresponse()) as response:
@@ -83,8 +121,8 @@ class LoopbackOllamaProbe(CanaryProbe):
                 if response.status != 200:
                     return "", "http_error"
                 try:
-                    payload = json.load(response)
-                except ValueError:
+                    payload = _read_reply(response)
+                except (ValueError, RecursionError):
                     return "", "invalid_response"
 
         if not isinstance(payload, dict):

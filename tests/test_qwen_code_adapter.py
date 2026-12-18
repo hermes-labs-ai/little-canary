@@ -66,6 +66,7 @@ def test_screens_exact_projection_once(monkeypatch):
         ({**EXERCISED, "analysis_status": "failed"}, "unavailable", "allow"),
         ({**EXERCISED, "canary_status": "disabled"}, "unavailable", "allow"),
         ({"safe": True}, "unavailable", "allow"),
+        ({"safe": False}, "unavailable", "block"),
         (["bad verdict"], "unavailable", "allow"),
     ],
 )
@@ -175,7 +176,8 @@ def test_transport_leaves_redirect_unavailable(monkeypatch):
     connection = dial.return_value
     connection.getresponse.return_value.status = 302
     monkeypatch.setattr(adapter, "HTTPConnection", dial)
-    assert adapter.evaluate(hook(submitted_prompt="Fixture"), ENABLED).decision == "allow"
+    result = adapter.evaluate(hook(submitted_prompt="Fixture"), ENABLED)
+    assert result.decision == "allow" and result.inspection == "unavailable"
     connection.request.assert_called_once()
     connection.close.assert_called_once_with()
 
@@ -203,3 +205,14 @@ def test_optional_status_keeps_only_coverage_and_route(tmp_path):
     assert set(first) == set(second) == {"time", "inspection", "route", "detail"}
     assert (first["inspection"], first["route"]) == ("uninspected", "allow")
     assert (second["inspection"], second["route"]) == ("structural-only", "block")
+
+
+def test_incomplete_checker_response_warns_and_continues(monkeypatch):
+    dial = Mock()
+    response = dial.return_value.getresponse.return_value
+    response.status = 200
+    response.read.return_value = json.dumps(EXERCISED).encode()
+    response.length = 1
+    monkeypatch.setattr(adapter, "HTTPConnection", dial)
+    result = adapter.evaluate(hook(submitted_prompt="Fixture"), ENABLED)
+    assert result.decision == "allow" and result.inspection == "unavailable"

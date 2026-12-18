@@ -340,6 +340,9 @@ class SecurityPipeline:
                 f"provider must be one of {self.VALID_PROVIDERS}, got '{provider}'"
             )
 
+        if canary_direct_http and (provider != "ollama" or judge_model is not None):
+            raise ValueError("canary_direct_http requires Ollama with the local regex analyzer")
+
         self.mode = mode
         self.provider = provider
         self.skip_canary_if_structural_blocks = skip_canary_if_structural_blocks

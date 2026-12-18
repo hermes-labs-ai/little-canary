@@ -116,6 +116,10 @@ def test_dify_routes_only_an_explicit_clear_to_continue():
     assert condition["comparison_operator"] == "is" and condition["value"] is False
     assert nodes[tool]["error_strategy"] == "fail-branch"
     destinations = {(e["source"], e["sourceHandle"]): nodes[e["target"]] for e in graph["edges"]}
+    # A second edge on a hold branch must never be hidden by the mapping.
+    assert len(destinations) == len(graph["edges"]) == 5
+    start, = (key for key, node in nodes.items() if node["type"] == "start")
+    assert destinations[start, "source"] == nodes[tool]
     assert destinations[tool, "source"] == nodes[branch]
     assert destinations[branch, case["case_id"]]["title"] == "Continue"
     assert destinations[branch, "false"]["title"] == "Hold for review"
@@ -159,3 +163,15 @@ def test_guide_never_prints_partial_replay_results(failure, exit_code, case_coun
     with pytest.raises(SystemExit, match="Replay not verified"):
         exec(snippet, {})
     assert capsys.readouterr().out == ""
+
+
+def test_readme_table_reports_recorded_analyzer_evidence(capsys):
+    assert main(["demo", "--json"]) == 0
+    for case in json.loads(capsys.readouterr().out)["cases"]:
+        row, = (line for line in README.splitlines() if line.startswith(f"| `{case['id']}` |"))
+        _, _, reply, signals, risk, verdict, _ = (cell.strip() for cell in row.split("|"))
+        assert case["response"].startswith(reply.strip("“”").removesuffix("…"))
+        assert signals == (", ".join(f"`{signal}`" for signal in dict.fromkeys(case["signals"])) or "None")
+        assert float(risk) == case["risk"]
+        assert verdict == f"`{case['verdict']}`"
+        assert f"canary={case['canary_status']}; analysis={case['analysis_method']}/{case['analysis_status']}" in README

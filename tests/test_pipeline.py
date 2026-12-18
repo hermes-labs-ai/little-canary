@@ -706,3 +706,9 @@ def test_check_rejects_bytes():
     pipe = SecurityPipeline(enable_canary=False)
     with pytest.raises(TypeError, match="text must be a str.*bytes"):
         pipe.check(b"hello")
+
+
+@pytest.mark.parametrize("options", [{"provider": "openai"}, {"judge_model": "local"}])
+def test_direct_http_rejects_uncovered_transports(options):
+    with pytest.raises(ValueError, match="canary_direct_http"):
+        SecurityPipeline(canary_direct_http=True, **options)

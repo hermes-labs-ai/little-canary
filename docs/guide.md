@@ -258,14 +258,16 @@ For an offline walkthrough in a host that supports Agent Skills, install the [Li
 
 ### Gemini CLI install
 
-Start the local service above in blocking mode, then install this repository as a Gemini CLI extension:
+The command hook runs `python3` from Gemini’s PATH. Run `python3 --version` in the same environment and confirm Python 3.9+ before installing. On Windows, the `py -3` launcher alone does not satisfy this requirement. If the hook cannot start, even `LITTLE_CANARY_FAILURE_MODE=deny` cannot emit a denial.
+
+Start the local service above in blocking mode, then install this repository as a Gemini CLI extension.
 
 ```bash
 gemini extensions install https://github.com/hermes-labs-ai/little-canary
 gemini extensions list
 ```
 
-The extension calls `http://127.0.0.1:18421/check` and screens the current prompt before the agent loop. A rejecting verdict denies the run. Screening failures, including a passing verdict without exercised behavioral coverage, let the run continue with a warning by default; set `LITTLE_CANARY_FAILURE_MODE=deny` in the Gemini process environment to deny those failures instead.
+Verify a synthetic request reaches the service and that a synthetic rejection stops the run. An installed extension can still have an inactive hook. The extension calls `http://127.0.0.1:18421/check` and screens the current prompt before the agent loop. A rejecting verdict denies the run. Screening failures, including a passing verdict without exercised behavioral coverage, let the run continue with a warning by default; set `LITTLE_CANARY_FAILURE_MODE=deny` in the Gemini process environment to deny those failures instead.
 
 
 <details>

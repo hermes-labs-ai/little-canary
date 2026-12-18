@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+from http.client import HTTPException
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -69,6 +70,10 @@ def _settings(env: dict[str, str]) -> tuple[str, int]:
 
 def _read_json_response(response: Any) -> dict[str, Any]:
     payload = response.read(MAX_RESPONSE_BYTES + 1)
+    # A bounded HTTPResponse.read can stop before the declared length.
+    remaining = getattr(response, "length", None)
+    if isinstance(remaining, int) and remaining > 0:
+        raise ValueError("incomplete screening response")
     if len(payload) > MAX_RESPONSE_BYTES:
         raise ValueError("response exceeded 65536 bytes")
     decoded = json.loads(payload)
@@ -109,6 +114,8 @@ def evaluate(
         with opener(request, timeout=timeout_ms / 1000) as response:
             verdict = _read_json_response(response)
     except (
+        HTTPException,
+        RecursionError,
         HTTPError,
         URLError,
         TimeoutError,

@@ -49,7 +49,15 @@ assert little_canary.pipeline.SecurityPipeline is little_canary.SecurityPipeline
 assert not hasattr(little_canary, "unknown_api")
 from little_canary import *
 
-assert set(little_canary.__all__) <= set(globals())
+# Snapshot of the public names in the published 0.5.2 wheel.
+previous = set('''
+AuditLogger BatchItem BatchResult CanaryGuard CanaryProbe CanaryResult BehavioralAnalyzer
+GuardResult IngestPolicy IngestRecord IngestResult LayerResult LLMJudge OpenAICanaryProbe
+OpenAILLMJudge PipelineVerdict SecurityPipeline SecurityAdvisory StructuralFilter ingest_records
+publish required_canary_context screen_batch verify_export write_export write_manifest
+VERDICT_DEGRADED VERDICT_STRUCTURAL_ONLY VERDICT_UNSCREENED
+'''.split())
+assert previous <= set(little_canary.__all__) <= set(globals())
 for name in little_canary.__all__:
     assert globals()[name] is vars(little_canary)[name]
 assert ingest_records is little_canary.ingest.ingest_records

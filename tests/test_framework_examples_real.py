@@ -11,13 +11,14 @@ from unittest.mock import Mock, call
 
 import pytest
 
-pytest.importorskip("fastapi")
 pytest.importorskip("httpx")
-pytest.importorskip("langchain_core")
 
-from fastapi.testclient import TestClient  # noqa: E402
-from langchain_core.messages import HumanMessage, SystemMessage  # noqa: E402
-from langchain_core.runnables import RunnableLambda, RunnableSequence  # noqa: E402
+try:
+    from fastapi.testclient import TestClient
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from langchain_core.runnables import RunnableLambda, RunnableSequence
+except ImportError as exc:
+    pytest.skip(f"Install requirements-framework-examples.txt: {exc}", allow_module_level=True)
 
 from examples.fastapi_example import create_app  # noqa: E402
 from examples.langchain_example import build_chain  # noqa: E402

@@ -90,3 +90,13 @@ test("empty input does not call the screening service", async () => {
   const handler = createInputHandler({ fetchImpl: async () => { throw new Error("unexpected"); } });
   assert.deepEqual(await handler({ ...input, text: "" }, context().ctx), { action: "continue" });
 });
+
+test("incomplete coverage does not hide a finding", async () => {
+  const { ctx, notices } = context();
+  const handler = createInputHandler({ fetchImpl: async () => response({
+    safe: true, degraded: false, canary_status: "exercised", advisory: { flagged: true },
+  }) });
+  assert.deepEqual(await handler(input, ctx), { action: "continue" });
+  assert.ok(notices.some(([message]) => message.includes("incomplete")));
+  assert.ok(notices.some(([message]) => message.includes("flagged this input")));
+});

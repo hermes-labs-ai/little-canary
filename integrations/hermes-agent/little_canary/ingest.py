@@ -1051,8 +1051,8 @@ def _check_canary_context(
 ) -> tuple[Any, ...] | None:
     """Refuse before any check unless the canary can read every whole segment.
 
-    Returns ``(probe, model, ollama_url, trained_context_length)`` for an Ollama
-    canary so a later re-check of the same probe object, model and endpoint can
+    Returns ``(probe, model, ollama_url, direct_http, trained_context_length)`` for an Ollama
+    canary so a later re-check of the same probe, model, endpoint and transport can
     reuse the trained length (``verified``) instead of querying ``/api/show``
     again; ``None`` otherwise.
 
@@ -1108,15 +1108,14 @@ def _check_canary_context(
             f"the canary context window (num_ctx={have}) cannot hold a whole segment; "
             f"construct SecurityPipeline(canary_num_ctx={needed}) or larger, or lower segment_chars"
         )
-    if (
-        verified is not None
-        and verified[0] is probe
-        and verified[1] == getattr(probe, "model", None)
-        and verified[2] == getattr(probe, "ollama_url", None)
-    ):
-        trained: int | None = verified[3]
+    # Bind the metadata request and its cache key to the same transport snapshot.
+    lookup = copy.copy(probe)
+    identity = (lookup.model, lookup.ollama_url, lookup.direct_http)
+    if verified is not None and verified[0] is probe and verified[1:4] == identity:
+        trained: int | None = verified[4]
     else:
-        trained = probe.context_length()
+        trained = lookup.context_length()
+        probe.last_context_length = lookup.last_context_length
     if trained is None:
         raise ValueError(
             "could not verify the canary model's context length (backend unreachable or "
@@ -1127,7 +1126,7 @@ def _check_canary_context(
             f"the canary model's trained context length ({trained}) is smaller than the "
             f"{needed} tokens a whole segment may need; lower segment_chars or use a larger-context model"
         )
-    return (probe, getattr(probe, "model", None), getattr(probe, "ollama_url", None), trained)
+    return (probe, *identity, trained)
 
 
 def ingest_records(

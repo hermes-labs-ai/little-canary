@@ -199,7 +199,7 @@ jobs:
         run: |
           python -m pip install . -r requirements-framework-examples.txt
           python -m pip check
-          python -c "import fastapi, httpx, langchain_core"
+          python -c "from fastapi.testclient import TestClient; from langchain_core.messages import HumanMessage, SystemMessage; from langchain_core.runnables import RunnableLambda, RunnableSequence"
 
       - name: Exercise real FastAPI and LangChain examples offline
         env:

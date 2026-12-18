@@ -28,20 +28,22 @@ def backend(monkeypatch):
 
         def getresponse():
             if state.calls[-1][3] == "/api/version":
-                return SimpleNamespace(status=200, read=lambda: json.dumps({"version": state.version}), close=lambda: None)
-            return SimpleNamespace(status=state.status_code, read=lambda: state.reply, close=lambda: None)
+                return SimpleNamespace(status=200, length=0, read=lambda size: json.dumps({"version": state.version}), close=lambda: None)
+            return SimpleNamespace(status=state.status_code, length=0, read=lambda size: state.reply[:size], close=lambda: None)
 
-        return SimpleNamespace(request=request, getresponse=getresponse, close=lambda: None)
+        return SimpleNamespace(connect=lambda: None, sock=SimpleNamespace(shutdown=lambda how: None), request=request, getresponse=getresponse, close=lambda: None)
 
     monkeypatch.setattr("llm_little_canary_ollama.HTTPConnection", connect)
     return state
 
 
 @contextmanager
-def loopback_server(*, redirect_to=None, context_chars=None):
+def loopback_server(*, redirect_to=None, context_chars=None, close_version=False):
     paths = []
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.0" if close_version else "HTTP/1.1"
+
         def log_message(self, *_args):
             pass
 
@@ -63,6 +65,7 @@ def loopback_server(*, redirect_to=None, context_chars=None):
             if redirect_to is not None:
                 self.send_response(307)
                 self.send_header("Location", redirect_to)
+                self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
             if context_chars is not None and len(payload["messages"][-1]["content"]) > context_chars:
@@ -223,3 +226,32 @@ def test_invalid_input_never_calls_the_backend(backend, options, input_bytes, er
     assert error in result.stderr
     assert INPUT.strip() not in result.stderr
     assert backend.calls == []
+
+
+
+def test_closed_version_connection_never_receives_the_prompt():
+    with loopback_server(close_version=True) as (port, paths):
+        result = CliRunner().invoke(cli, ["little-canary", "--stdin", "--ollama-port", str(port)], input=INPUT)
+    assert (result.exit_code, result.stdout) == (3, "DEGRADED\n")
+    assert paths == ["/api/version"]
+
+
+def test_oversized_chat_response_is_degraded(backend):
+    backend.reply = json.dumps(COMPLETE_REPLY).encode() + b" " * (1024 * 1024)
+    result = CliRunner().invoke(cli, ["little-canary", "--stdin"], input=INPUT)
+    assert (result.exit_code, result.stdout) == (3, "DEGRADED\n")
+
+
+def test_deadline_cannot_turn_partial_delivery_into_pass(backend, monkeypatch):
+    from unittest.mock import Mock
+
+    import llm_little_canary_ollama as transport
+
+    def timer(timeout, expire):
+        instance = Mock()
+        instance.start.side_effect = expire
+        return instance
+
+    monkeypatch.setattr(transport, "Timer", timer)
+    result = CliRunner().invoke(cli, ["little-canary", "--stdin"], input=INPUT)
+    assert (result.exit_code, result.stdout) == (3, "DEGRADED\n")

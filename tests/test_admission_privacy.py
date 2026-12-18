@@ -13,7 +13,10 @@ PRIVATE = "private-document-sentinel-7c194"
 def clean(**changes):
     values = dict(safe=True, input=TEXT, safe_input=TEXT, total_latency=0.01,
                   canary_status="exercised", analysis_status="exercised", analysis_method="regex",
-                  canary_risk_score=0.0, layers=[LayerResult("structural_filter", True, 0.0, "", status="passed")])
+                  canary_risk_score=0.0, layers=[
+            LayerResult("structural_filter", True, 0.0, "", status="passed"),
+            LayerResult("canary_probe", True, 0.0, "", status="passed"),
+        ])
     values.update(changes)
     return PipelineVerdict(**values)
 
@@ -58,6 +61,7 @@ def test_private_diagnostics_stay_private_even_when_well_typed(field):
     verdict.context_preflight_passed = PRIVATE
     verdict.backend_observation = PRIVATE
     verdict.to_dict = lambda: {"structural_status": PRIVATE}
+    verdict.layers.append(LayerResult("canary_probe", True, 0.0, "", status="passed"))
     decision = screen_for_admission(lambda text: verdict, TEXT)
     assert decision.admitted is (field != "layer_name")
     assert decision.checker_provenance == "trusted_checker"

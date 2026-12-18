@@ -23,7 +23,10 @@ def clean(text=TEXT, **changes):
     values = dict(safe=True, input=text, safe_input=text, total_latency=0.01,
                   canary_risk_score=0.0, canary_status="exercised", analysis_status="exercised",
                   analysis_method="regex",
-                  layers=[LayerResult("structural_filter", True, 0.0, "", status="passed")])
+                  layers=[
+            LayerResult("structural_filter", True, 0.0, "", status="passed"),
+            LayerResult("canary_probe", True, 0.0, "", status="passed"),
+        ])
     values.update(changes)
     return PipelineVerdict(**values)
 
@@ -59,6 +62,7 @@ def http(monkeypatch):
         else:
             pytest.fail("Unexpected transport target: " + request.url)
         response._content = json.dumps(data).encode()
+        response._content_consumed = True
         response.headers["Content-Type"] = "application/json"
         return response
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", send)
@@ -70,6 +74,8 @@ def test_owned_native_sends_whole_text_without_proxies_or_redirects(http, monkey
     monkeypatch.setenv("HTTP_PROXY", "http://remote.invalid:9988")
     monkeypatch.setenv("ALL_PROXY", "http://remote.invalid:9988")
     monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.setenv("http_proxy", "http://remote.invalid:9988")
     result = prepare_scanner(native()).screen(TEXT)
     assert result.admitted and result.complete
     assert result.checker_provenance == "native_owned"
@@ -253,3 +259,20 @@ def test_invalid_text_is_rejected_before_checking():
     for text in ("", "\ud800", "x" * 65537):
         result = screen_for_admission(never, text)
         assert not result.admitted and result.checker_status == "rejected"
+
+
+def test_oversize_local_response_cannot_admit(http):
+    _, control = http
+    control["chat_content"] = "x" * (1024 * 1024)
+    result = prepare_scanner(native()).screen(TEXT)
+    assert result.degraded and not result.admitted and result.risk_score is None
+
+
+def test_late_local_response_cannot_supply_evidence():
+    from little_canary._local_transport import _bounded_json
+
+    response = requests.Response()
+    response._content = b"{}"
+    response._content_consumed = True
+    with pytest.raises(requests.Timeout):
+        _bounded_json(response, deadline=0)

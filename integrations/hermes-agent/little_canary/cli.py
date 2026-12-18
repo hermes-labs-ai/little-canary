@@ -417,6 +417,14 @@ def _same_path(a: str, b: str) -> bool:
 
 def _check_ingest_targets(args) -> str | None:
     """Return an error message if the output paths are unusable; nothing is written."""
+    import sys
+    from contextlib import suppress
+
+    stdin_stat = None
+    if args.input == "-":
+        # In-memory streams such as StringIO have no backing descriptor.
+        with suppress(AttributeError, OSError, ValueError):
+            stdin_stat = os.fstat(sys.stdin.fileno())
     targets = [("--manifest", args.manifest)]
     if args.export is not None:
         targets.append(("--export", args.export))
@@ -425,6 +433,14 @@ def _check_ingest_targets(args) -> str | None:
     for flag, path in targets:
         if args.input != "-" and _same_path(path, args.input):
             return f"{flag} must not be the input file"
+        if stdin_stat is not None:
+            try:
+                if os.path.samestat(stdin_stat, os.stat(path)):
+                    return f"{flag} must not be the input file"
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return f"cannot check {flag} against the input file"
         if os.path.isdir(path):
             return f"{flag} {path} is a directory"
         if os.path.lexists(path) and not args.overwrite:

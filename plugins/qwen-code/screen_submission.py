@@ -133,6 +133,10 @@ def check_local(text: str, port: int) -> object:
         if response.status != 200:
             raise ValueError("screening request failed")
         payload = response.read(MAX_RESPONSE_BYTES + 1)
+        # A bounded HTTPResponse.read can stop before the declared length.
+        remaining = getattr(response, "length", None)
+        if isinstance(remaining, int) and remaining > 0:
+            raise ValueError("incomplete screening response")
         if len(payload) > MAX_RESPONSE_BYTES:
             raise ValueError("verdict too large")
         return json.loads(payload)
@@ -148,7 +152,8 @@ def route_verdict(verdict: object) -> ScreeningResult:
         or not isinstance(verdict.get("canary_status"), str)
         or not isinstance(verdict.get("analysis_status"), str)
     ):
-        return ScreeningResult("unavailable", "invalid verdict")
+        decision = "block" if isinstance(verdict, dict) and verdict.get("safe") is False else "allow"
+        return ScreeningResult("unavailable", "invalid verdict", decision)
 
     decision = "allow" if verdict["safe"] else "block"
     canary = verdict["canary_status"]

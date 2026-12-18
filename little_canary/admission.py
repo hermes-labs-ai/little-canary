@@ -418,16 +418,16 @@ def _classify_verdict(verdict: Any, text: str, provenance: str) -> AdmissionDeci
             raise ValueError("failed coverage")
         behavioral_complete = (raw["degraded"] is False and canary == analysis == "exercised"
                                and method in {"regex", "llm_judge"} and risk is not None)
-        if behavioral_complete and any(
-            layer.layer_name == "canary_probe" and layer.status not in {"passed", "blocked"}
-            for layer in raw["layers"]
-        ):
+        canary_layers = [layer for layer in raw["layers"] if layer.layer_name == "canary_probe"]
+        if len(canary_layers) > 1:
+            raise ValueError("ambiguous canary coverage")
+        if behavioral_complete and canary_layers and canary_layers[0].status not in {"passed", "blocked"}:
             raise ValueError("canary layer coverage")
         structural_layers = [layer for layer in payload["layers"] if layer["name"] == "structural_filter"]
         if len(structural_layers) > 1:
             raise ValueError("ambiguous structural coverage")
         structural_status = structural_layers[0]["status"] if structural_layers else "unknown"
-        complete = behavioral_complete and structural_status in {"passed", "blocked"}
+        complete = behavioral_complete and len(canary_layers) == 1 and structural_status in {"passed", "blocked"}
         if not raw["safe"]:
             state = "block"
         elif raw["degraded"]:

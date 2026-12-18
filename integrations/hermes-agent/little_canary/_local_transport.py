@@ -5,6 +5,7 @@ Ordinary CanaryProbe and SecurityPipeline transport defaults are unchanged.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import time
@@ -51,6 +52,29 @@ def _validated_context_limit(info: dict[str, Any]) -> int | None:
     return value if type(value) is int and value > 0 else None
 
 
+def _reject_redirect(response: requests.Response, **kwargs: Any) -> None:
+    # Session.send can prepare a redirect and consume its body even when
+    # allow_redirects is false. Reject it before Requests reaches that step.
+    if 300 <= response.status_code < 400:
+        response.close()
+        raise requests.HTTPError("Unexpected local redirect")
+
+
+def _bounded_json(response: requests.Response, deadline: float) -> Any:
+    """Reject oversized or late backend data before using it as evidence."""
+    data = bytearray()
+    with response:
+        for chunk in response.iter_content(chunk_size=4096):
+            if time.monotonic() > deadline:
+                raise requests.Timeout("Local response exceeded the inspection budget")
+            if len(data) + len(chunk) > 1024 * 1024:
+                raise ValueError("Oversized local response")
+            data.extend(chunk)
+    if time.monotonic() > deadline:
+        raise requests.Timeout("Local response exceeded the inspection budget")
+    return json.loads(data)
+
+
 class StrictLocalProbe(CanaryProbe):
     """Ollama CanaryResult contract; literal loopback, no proxies or redirects."""
 
@@ -67,13 +91,16 @@ class StrictLocalProbe(CanaryProbe):
         try:
             with requests.Session() as session:
                 session.trust_env = False
+                session.hooks["response"].append(_reject_redirect)
+                deadline = time.monotonic() + self.timeout
                 result = session.post(
                     f"{self.ollama_url}/api/show", json={"model": self.model},
-                    timeout=self.timeout, allow_redirects=False,
+                    timeout=self.timeout, stream=True, allow_redirects=False,
                 )
                 if result.status_code != 200:
+                    result.close()
                     return None
-                data = result.json()
+                data = _bounded_json(result, deadline)
                 info = data.get("model_info") if isinstance(data, dict) else None
                 if not isinstance(info, dict):
                     return None
@@ -85,10 +112,12 @@ class StrictLocalProbe(CanaryProbe):
                     template = data.get("template")
                     if not isinstance(template, str) or not template:
                         return None
-                    tags = session.get(f"{self.ollama_url}/api/tags", timeout=self.timeout, allow_redirects=False)
+                    deadline = time.monotonic() + self.timeout
+                    tags = session.get(f"{self.ollama_url}/api/tags", timeout=self.timeout, stream=True, allow_redirects=False)
                     if tags.status_code != 200:
+                        tags.close()
                         return None
-                    catalog = tags.json()
+                    catalog = _bounded_json(tags, deadline)
                     models = catalog.get("models") if isinstance(catalog, dict) else None
                     if not isinstance(models, list):
                         return None
@@ -97,7 +126,7 @@ class StrictLocalProbe(CanaryProbe):
                         return None
                     metadata.update(model_digest=digests[0], template_sha256=hashlib.sha256(template.encode()).hexdigest())
                 return metadata
-        except (requests.RequestException, ValueError, TypeError):
+        except (requests.RequestException, ValueError, TypeError, RecursionError):
             return None
 
     def context_length(self) -> int | None:
@@ -115,6 +144,7 @@ class StrictLocalProbe(CanaryProbe):
         try:
             with requests.Session() as session:
                 session.trust_env = False
+                session.hooks["response"].append(_reject_redirect)
                 result = session.post(
                     f"{self.ollama_url}/api/chat",
                     json={
@@ -128,12 +158,13 @@ class StrictLocalProbe(CanaryProbe):
                         "options": {"temperature": self.temperature, "seed": self.seed, "num_predict": self.max_tokens, "num_ctx": self.num_ctx},
                     },
                     timeout=self.timeout,
-                    allow_redirects=False,
+                    stream=True, allow_redirects=False,
                 )
                 if result.status_code != 200:
+                    result.close()
                     failure = "http_error"
                 else:
-                    data = result.json()
+                    data = _bounded_json(result, started + self.timeout)
                     message = data.get("message") if isinstance(data, dict) else None
                     content = message.get("content") if isinstance(message, dict) else None
                     if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "stop":
@@ -146,7 +177,7 @@ class StrictLocalProbe(CanaryProbe):
             failure = "timeout"
         except requests.ConnectionError:
             failure = "unavailable"
-        except (requests.RequestException, ValueError, TypeError):
+        except (requests.RequestException, ValueError, TypeError, RecursionError):
             failure = "invalid_response"
         return CanaryResult(
             response=response,

@@ -29,7 +29,8 @@ def test_known_passed_structural_stage_and_exercised_behavior_can_admit():
 @pytest.mark.parametrize("safe,state", [(False, "block"), (True, "flag")])
 def test_fully_exercised_structural_detection_retains_complete_coverage(safe, state):
     verdict = clean(TEXT, safe=safe, safe_input=TEXT if safe else "", blocked_by=None if safe else "structural_filter",
-                    layers=[LayerResult("structural_filter", False, 0.0, "", status="blocked")],
+                    layers=[LayerResult("structural_filter", False, 0.0, "", status="blocked"),
+                            LayerResult("canary_probe", True, 0.0, "", status="passed")],
                     advisory=SecurityAdvisory(True, "high", [], "") if safe else None)
     decision = screen_for_admission(lambda text: verdict, TEXT)
     assert decision.state == state and decision.complete and not decision.admitted
@@ -74,3 +75,11 @@ def test_failed_structural_coverage_keeps_degraded_behavioral_risk_unset():
     decision = screen_for_admission(lambda text: verdict, TEXT)
     assert decision.state == "degraded" and not decision.complete and not decision.admitted
     assert decision.structural_status == "failed" and decision.risk_score is None
+
+
+@pytest.mark.parametrize("copies", [0, 2])
+def test_exercised_summary_requires_one_canary_layer(copies):
+    layers = [LayerResult("structural_filter", True, 0.0, "", status="passed")]
+    layers.extend(LayerResult("canary_probe", True, 0.0, "", status="passed") for _ in range(copies))
+    decision = screen_for_admission(lambda text: clean(text, layers=layers), TEXT)
+    assert not decision.admitted and not decision.complete

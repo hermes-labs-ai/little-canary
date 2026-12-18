@@ -89,7 +89,7 @@
       "caveats": [
         "Screens the submitted prompt only. Tool results, tool arguments, and file contents read during the turn are never screened.",
         "A request body over 64 KiB is rejected by the loopback server with HTTP 413 and is therefore not screened at all.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
       ]
     },
     {
@@ -115,7 +115,7 @@
       "caveats": [
         "Screening requires explicit enablement in the installed extension's private configuration and a local Little Canary service.",
         "An exercised check covers the captured projection. Missing submitted text and expanded paste content represented only by a placeholder are uninspected. Files, previous turns and tool results are outside the captured projection.",
-        "A failed check or passing verdict with incomplete coverage allows the turn. The optional local status file reports inspection and routing separately."
+        "An explicit safe=false blocks even when the inspection status is missing. A failed check, short HTTP response or allowed verdict with incomplete coverage reports unavailable inspection. The optional local status file reports inspection and routing separately."
       ]
     },
     {
@@ -210,7 +210,7 @@
       "caveats": [
         "Codex does not run a hook until its source is trusted. Until a maintainer approves the hook interactively, the plugin is installed and enabled but screens nothing, and Codex says nothing about it.",
         "The same limits as the Claude Code route apply: submitted prompt only, 64 KiB body ceiling.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
       ]
     },
     {
@@ -235,7 +235,7 @@
       },
       "caveats": [
         "Denies one agent run at its pre-agent boundary. Tool calls made inside an allowed run are not screened.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
       ]
     },
     {
@@ -293,7 +293,7 @@
         "It does not separately inspect prior conversation, tool outputs, file reads, or images.",
         "The recommended advisory service policy flags without refusing input. Only an explicit unsafe verdict from a blocking service policy makes this extension handle the input before the model.",
         "Service errors, malformed verdicts, and over-limit request bodies pass through with a warning.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run. An advisory flag remains visible even when coverage is incomplete."
       ]
     },
     {
@@ -457,7 +457,7 @@
       },
       "caveats": [
         "Only the stdin supplied to the separate command is screened. The caller decides whether to forward its text.",
-        "The direct transport verifies Ollama 0.40.22 on 127.0.0.1 and selects a local GGML model. It ignores environment proxies and reports redirects as degraded coverage.",
+        "The command requires one connection for version and chat and caps each response at 1 MiB. The direct transport verifies Ollama 0.40.22 on 127.0.0.1 and selects a local GGML model. It ignores environment proxies and reports redirects as degraded coverage.",
         "The chat request disables prompt truncation and context shifting. A context rejection produces degraded coverage.",
         "The command prints status only. LLM's own prompt logging is controlled separately."
       ]
@@ -469,13 +469,20 @@
       "shipped_artifact": "integrations/dify",
       "doc_anchor": "### Dify",
       "inbound": {
+        "shipped": false,
+        "event": null,
+        "interception_point": null,
+        "deny_channel": false,
+        "deny_wire": null,
+        "runtime_certified": false,
+        "runtime_evidence": "The observed workflow invoked a Tool node explicitly. No automatic prompt interception was exercised."
+      },
+      "workflow_tool": {
         "shipped": true,
         "event": "Workflow Tool node",
         "interception_point": "one explicitly mapped text value at the Tool node before downstream workflow steps",
-        "deny_channel": false,
-        "deny_wire": null,
-        "runtime_certified": true,
-        "runtime_evidence": "Dify Community Edition 1.20.0 installed the local package and ran its Workflow Tool node with Little Canary 0.5.1. Plain text returned no finding. A formatting character and overlength text returned their expected findings. All three runs reported zero model tokens."
+        "runtime_evidence": "Dify Community Edition 1.20.0 installed the local package and ran its Workflow Tool node with Little Canary 0.5.1. Plain text returned no finding. A formatting character and overlength text returned their expected findings. All three runs reported zero model tokens.",
+        "coverage": "structural_only"
       },
       "outbound_tool_execution": {
         "host_deny_channel": false,

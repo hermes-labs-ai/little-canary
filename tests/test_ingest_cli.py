@@ -782,3 +782,16 @@ def test_ingest_help_pins_line_refusal_and_unverifiable_context_exit_3(capsys):
     assert "refuses the whole run" in item_help
     exit_3 = out.split("3: nothing was written", 1)[1].split("positional arguments", 1)[0]
     assert "unverifiable canary context" in exit_3
+
+
+@pytest.mark.parametrize("target", ["manifest", "export"])
+def test_overwrite_protects_redirected_stdin(tmp_path, monkeypatch, target):
+    source = tmp_path / "records.jsonl"
+    source.write_text('"office hours"\n')
+    manifest, export = tmp_path / "manifest", tmp_path / "export"
+    os.link(source, manifest if target == "manifest" else export)
+    with source.open() as stream:
+        monkeypatch.setattr("sys.stdin", stream)
+        assert main(["ingest", "-", "--manifest", str(manifest), "--export", str(export), "--overwrite"]) == 3
+    assert (manifest if target == "manifest" else export).samefile(source)
+    assert source.read_text() == '"office hours"\n'

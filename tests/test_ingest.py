@@ -1924,3 +1924,42 @@ def test_gate_recheck_covers_the_caller_clock_and_model_swap(monkeypatch):
     with pytest.raises(ValueError, match="trained context length"):
         ingest_records(sized, swapping_records())
     assert queries == ["qwen2.5:1.5b", "tiny"]  # re-queried because the model changed
+
+
+def test_gate_rechecks_capacity_after_transport_change(monkeypatch):
+    from little_canary.canary import CanaryProbe
+    from little_canary.pipeline import SecurityPipeline
+
+    pipeline = SecurityPipeline(canary_num_ctx=20000)
+    visits = []
+
+    def capacity(probe):
+        visits.append(probe.direct_http)
+        return 2048 if probe.direct_http else 32768
+
+    def records():
+        yield "one"
+        pipeline.canary_probe.direct_http = True
+
+    monkeypatch.setattr(CanaryProbe, "context_length", capacity)
+    with pytest.raises(ValueError, match="trained context length"):
+        ingest_records(pipeline, records())
+    assert visits == [False, True]
+
+
+def test_context_query_keeps_the_transport_it_observed(monkeypatch):
+    from little_canary.canary import CanaryProbe
+    from little_canary.pipeline import SecurityPipeline
+
+    pipeline = SecurityPipeline(canary_num_ctx=20000)
+    visits = []
+
+    def capacity(probe):
+        visits.append(probe.direct_http)
+        pipeline.canary_probe.direct_http = True
+        return 2048 if probe.direct_http else 32768
+
+    monkeypatch.setattr(CanaryProbe, "context_length", capacity)
+    with pytest.raises(ValueError, match="trained context length"):
+        ingest_records(pipeline, ["one"])
+    assert visits == [False, True]

@@ -18,7 +18,10 @@ def clean(text="text"):
     return PipelineVerdict(
         safe=True, input=text, safe_input=text, total_latency=0.01,
         canary_risk_score=0.0, canary_status="exercised", analysis_status="exercised",
-        analysis_method="regex", layers=[LayerResult("structural_filter", True, 0.0, "", status="passed")],
+        analysis_method="regex", layers=[
+            LayerResult("structural_filter", True, 0.0, "", status="passed"),
+            LayerResult("canary_probe", True, 0.0, "", status="passed"),
+        ],
     )
 
 
@@ -217,4 +220,15 @@ def test_unavailable_context_preserves_structural_detection_without_inference(ht
     assert result.context_preflight_passed is False and result.backend_observation == "preflight_unavailable"
     assert result.checker_status == "partial" and result.structural_status == "blocked"
     assert result.canary_status == result.analysis_status == "not_attempted"
+    assert not any(request.url.endswith("/api/chat") for request, _ in calls)
+
+
+
+def test_input_length_is_included_in_context_preflight(http):
+    calls, _ = http
+    pipeline = native()
+    pipeline.canary_probe.num_ctx = 4096
+    result = prepare_scanner(pipeline).screen("x" * 2300)
+    assert result.context_preflight_passed is False
+    assert not result.admitted and not result.complete and result.risk_score is None
     assert not any(request.url.endswith("/api/chat") for request, _ in calls)

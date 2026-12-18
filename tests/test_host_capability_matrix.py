@@ -119,7 +119,7 @@ def test_a_certified_row_carries_its_evidence(host_id):
 def test_shipped_claim_matches_the_filesystem(host_id):
     host = HOSTS[host_id]
     artifact = host["shipped_artifact"]
-    boundaries = ("inbound", "outbound_tool_execution", "tool_result", "explicit_command")
+    boundaries = ("inbound", "outbound_tool_execution", "tool_result", "explicit_command", "workflow_tool")
     if any(host.get(boundary, {}).get("shipped", False) for boundary in boundaries):
         assert artifact, f"{host_id} claims a shipped adapter but names no artifact"
         assert (ROOT / artifact).exists(), f"{host_id} names a missing artifact: {artifact}"
@@ -348,3 +348,14 @@ def test_copilot_evidence_shows_no_prompt_deny_channel():
     assert "decision" not in body
     assert "modifiedPrompt" in body
     assert "permissionDecision" in text, "the PreToolUse contrast must stay in the excerpt"
+
+
+
+def test_dify_checks_only_an_explicitly_mapped_workflow_value():
+    host = HOSTS["dify"]
+    assert host["inbound"]["shipped"] is False
+    assert host["inbound"]["runtime_certified"] is False
+    assert host["inbound"]["deny_channel"] is False
+    assert host["workflow_tool"]["shipped"] is True
+    assert host["workflow_tool"]["coverage"] == "structural_only"
+    assert host["observed_version"] in host["workflow_tool"]["runtime_evidence"]
