@@ -1,14 +1,19 @@
 // Exercise the official OpenClaw Lobster tool with a local registration harness.
 // The only public inputs are the synthetic records shipped beside this file.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 const root = new URL("./node_modules/@openclaw/lobster/", import.meta.url);
 const pkg = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
-const { default: plugin } = await import(new URL(pkg.openclaw.extensions[0], root));
+// The npm manifest can retain a development .ts path. Use the built runtime.
+const paths = [pkg.openclaw.runtimeExtensions?.[0], pkg.main, "./dist/index.js", "./index.js", "./dist/index.mjs", "./index.mjs"];
+const files = await readdir(root, { recursive: true });
+const entry = paths.find(p => p && /\.m?js$/.test(p) && files.includes(p.replace(/^\.\//, "")));
+assert.ok(entry, "Missing compiled Lobster entry in " + files.slice(0, 20).join(", "));
+const { default: plugin } = await import(new URL(entry, root));
 let tool;
 await plugin.register({
   registerTool(factory) {
