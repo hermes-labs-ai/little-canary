@@ -46,11 +46,33 @@ test("fails open without following a redirect from the loopback service", async 
   assert.equal(request.url, `${DEFAULT_SERVICE_URL}/check`);
 });
 
-test("passes a benign prompt when the service reports safe", async () => {
+test("an exercised probe and analysis allow the run without a warning", async () => {
+  const warnings = [];
   const handler = createBeforeAgentRunHandler({
-    fetchImpl: async () => response({ safe: true, degraded: false }),
+    logger: { warn: (message) => warnings.push(message) },
+    fetchImpl: async () => response({
+      safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised",
+    }),
   });
   assert.deepEqual(await handler({ prompt: "What is two plus two?" }), { outcome: "pass" });
+  assert.deepEqual(warnings, []);
+});
+
+test("incomplete coverage warns without stopping OpenClaw", async () => {
+  for (const coverage of [
+    { canary_status: "exercised" },
+    { canary_status: "exercised", analysis_status: "failed" },
+    { canary_status: "disabled", analysis_status: "not_applicable" },
+    { analysis_status: "exercised" },
+  ]) {
+    const warnings = [];
+    const handler = createBeforeAgentRunHandler({
+      logger: { warn: (message) => warnings.push(message) },
+      fetchImpl: async () => response({ safe: true, degraded: false, ...coverage }),
+    });
+    assert.deepEqual(await handler({ prompt: "hello" }), { outcome: "pass" });
+    assert.match(warnings[0], /incomplete.*Check the local screening service/);
+  }
 });
 
 test("fails open on degraded coverage, service errors, and malformed responses", async (t) => {

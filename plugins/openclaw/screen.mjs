@@ -75,8 +75,12 @@ export function createBeforeAgentRunHandler({
           message: BLOCK_MESSAGE,
         };
       }
-      if (verdict.degraded === true) {
-        warn(logger, "screening coverage is degraded; allowing run");
+      if (
+        verdict.degraded !== false ||
+        verdict.canary_status !== "exercised" ||
+        verdict.analysis_status !== "exercised"
+      ) {
+        warn(logger, "Screening coverage is incomplete. Allowing run. Check the local screening service.");
       }
       return { outcome: "pass" };
     } catch (error) {

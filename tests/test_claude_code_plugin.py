@@ -61,7 +61,7 @@ def _opener(verdict: dict[str, object]):
 
 
 def _exercised(safe: bool, **extra: object) -> dict[str, object]:
-    verdict: dict[str, object] = {"safe": safe, "degraded": False, "canary_status": "exercised"}
+    verdict: dict[str, object] = {"safe": safe, "degraded": False, "canary_status": "exercised", "analysis_status": "exercised"}
     verdict.update(extra)
     return verdict
 
@@ -184,6 +184,23 @@ def test_degraded_coverage_obeys_explicit_failure_policy(failure_mode: str, bloc
     assert (result.get("decision") == "block") is blocked
     text = result["reason"] if blocked else result["systemMessage"]
     assert "behavioral coverage was not exercised" in text
+
+
+@pytest.mark.parametrize("analysis", [{}, {"analysis_status": "failed"}, {"analysis_status": "not_applicable"}])
+def test_incomplete_analysis_obeys_failure_policy(analysis: dict[str, object]) -> None:
+    verdict = {"safe": True, "degraded": False, "canary_status": "exercised", **analysis}
+    allowed = evaluate(_input(), {}, opener=_opener(verdict))
+    assert allowed.get("decision", "allow") == "allow"
+    assert "Check the local screening service" in allowed["systemMessage"]
+    rejected = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": "deny"}, opener=_opener(verdict))
+    assert rejected["decision"] == "block"
+    assert "fail-closed" in rejected["reason"]
+
+
+def test_explicit_unsafe_verdict_takes_priority_over_missing_coverage() -> None:
+    result = evaluate(_input(), {}, opener=_opener({"safe": False}))
+    assert result["decision"] == "block"
+    assert "rejected this prompt" in result["reason"]
 
 
 def test_transport_failure_is_bounded_and_fail_open_by_default() -> None:

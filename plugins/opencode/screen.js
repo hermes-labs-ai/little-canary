@@ -36,7 +36,11 @@ export async function checkText(text, {
     const verdict = await response.json();
     if (typeof verdict?.safe !== "boolean") throw new Error("invalid verdict");
     if (verdict.safe === false) return "block";
-    if (verdict.degraded === true || verdict.canary_status !== "exercised") {
+    if (
+      verdict.degraded !== false ||
+      verdict.canary_status !== "exercised" ||
+      verdict.analysis_status !== "exercised"
+    ) {
       return verdict.advisory?.flagged === true ? "flag-degraded" : "degraded";
     }
     if (verdict.advisory?.flagged === true) return "flag";

@@ -223,7 +223,10 @@ class StructuralFilter:
                 "Encoding: base64-encoded payload with decode cue"
             ),
             (
-                r"(?:(?:[A-Za-z0-9+/]{4}){15,}(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=))",
+                # search() is unanchored. Every longer match ends with
+                # exactly 62 alphabet characters and ==, or 63 and =.
+                # Check just that suffix to avoid rescanning long identifiers.
+                r"[A-Za-z0-9+/]{62}(?:==|[A-Za-z0-9+/]=)",
                 "Encoding: long base64 string (60+ chars with padding)"
             ),
             (

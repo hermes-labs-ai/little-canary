@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Benchmark and latency figures in entries before `0.3.3` are historical release notes, not current support or performance claims.
 
-## [Unreleased]
+## [0.6.0] - Unreleased
+
+### Added
+
+- Check individual fields locally with `ExternalScreener`. The result distinguishes a structural match, no match and missing coverage without returning the field.
+- Use `little_canary.admission.prepare_scanner` for opt-in strict admission. Incomplete evidence holds the item. Existing pipeline routing stays fail-open by default.
+- The demo prints the two replay inputs. The guide walks through a separate twelve-reply experiment that reproduces a miss.
+- Added source integrations for Qwen Code, OpenCode 2, Dify and LLM, plus OpenHands SDK, Strands and agentgateway examples. See the [host matrix](docs/host-capability-matrix.md) for the versions, interception points and limits.
+- `little-canary screen --filter-only` screens real JSONL batches using the local structural filter with no model or backend connection. Structural matches still block or flag according to mode, and unmatched items remain `unexercised` with exit status 2 for incomplete behavioral coverage.
+
+### Changed
+
+- Hermes Agent can use a host Ollama service from Docker. Check the endpoint before sending sensitive text.
+- The host adapters distinguish incomplete analysis from a clean inspection. A warning can still allow routing. The Strands example withholds selected results on incomplete coverage after tool execution.
+
+### Compatibility
+
+- Test this checkout in a fresh Python environment with `python -m pip install .`. Update host plugins separately. Existing source examples with exact dependency pins use their own environments.
+- The 0.6.0 OpenClaw adapter targets OpenClaw 2026.12.8. The v0.5.1 source adapter covers OpenClaw 2026.9.5 and 2026.9.6.
 
 ## [0.5.2] - 2026-12-14
 

@@ -1,0 +1,2 @@
+dify-plugin==0.11.1
+little-canary==0.5.1

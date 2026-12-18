@@ -1,0 +1,7 @@
+# Source guides and transcripts exercised by the first-use tests.
+include llms.txt
+include assets/preview-source.txt assets/preview-spec.md
+include docs/guide.md docs/ingest.md docs/evaluation.md
+include docs/dify.md docs/dify.yml
+include docs/host-capability-matrix.md
+include plugins/openclaw/README.md

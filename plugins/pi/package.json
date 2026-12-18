@@ -1,6 +1,6 @@
 {
   "name": "@hermes-labs/little-canary-pi",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "type": "module",
   "description": "Screen Pi and Oh My Pi input for prompt injection with a local Little Canary service",
   "license": "Apache-2.0",

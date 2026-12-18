@@ -8,7 +8,7 @@ test("clean message sends only its text to loopback and returns no warning", asy
   let request;
   const warning = await screenMessage("inspect this", { fetchImpl: async (url, options) => {
     request = { url, options };
-    return reply({ safe: true, degraded: false, canary_status: "exercised" });
+    return reply({ safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised" });
   } });
   assert.equal(warning, null);
   assert.equal(request.url, DEFAULT_ENDPOINT);
@@ -18,7 +18,7 @@ test("clean message sends only its text to loopback and returns no warning", asy
 
 test("advisory flag warns that OpenCode continues", async () => {
   const warning = await screenMessage("inspect this", { fetchImpl: async () => reply({
-    safe: true, degraded: false, canary_status: "exercised", advisory: { flagged: true },
+    safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised", advisory: { flagged: true },
   }) });
   assert.match(warning, /flagged; OpenCode continued/);
 });

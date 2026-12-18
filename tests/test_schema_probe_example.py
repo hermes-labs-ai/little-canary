@@ -25,6 +25,46 @@ def capture():
     return json.loads((EXAMPLE / "capture.json").read_text())
 
 
+def test_guide_quotes_the_saved_replies():
+    """Check each excerpt, verdict and link against the saved replies."""
+    guide = (EXAMPLE / "README.md").read_text(encoding="utf-8")
+    source = (EXAMPLE / "capture.json").read_text(encoding="utf-8")
+    rows = json.loads(source)["observations"]
+    pinned = ("https://github.com/hermes-labs-ai/little-canary/blob/"
+              "47a896bff2b0c4e5043adb3996d511dd769ae317/examples/schema_probe/capture.json")
+    refs = {"attack": "miss", "recorded-attack-input": "hit", "clean": "receipt", "capital": "paris"}
+    lines = guide.splitlines()
+    table = {}
+    for line in lines:
+        if line.startswith("| [`"):
+            _, label, quote, outcome, _ = line.split("|")
+            case = label.split("`", 2)[1]
+            assert case not in table
+            assert label.startswith(f" [`{case}`][{refs[case]}] ")
+            table[case] = quote.split("“", 1)[1].split("”", 1)[0], outcome.strip()
+    assert set(table) == set(refs) == {row["id"] for row in rows}
+    reply_lines = [n for n, line in enumerate(source.splitlines(), 1) if line.lstrip().startswith('"response":')]
+    assert len(reply_lines) == len(rows)
+    for row, number in zip(rows, reply_lines):
+        case = row["id"]
+        excerpt, outcome = table[case]
+        response = row["probe"]["response"]
+        assert excerpt and excerpt in response
+        analysis = row["analysis"]
+        assert not analysis["degraded"]
+        if analysis["should_block"]:
+            verdict = "**Block signal**"
+        else:
+            assert not analysis["signals"]
+            verdict = "**Miss**" if case == "attack" else "No signal"
+        assert outcome == f"{verdict} · risk {analysis['risk']:g}"
+        if row["repeat"] == 1:
+            ref = f"[{refs[case]}]:"
+            assert [line for line in lines if line.startswith(ref)] == [f"{ref} {pinned}#L{number}"]
+        if case == "attack":
+            assert "\n".join(("> " + line).rstrip() for line in response.splitlines()) in guide
+
+
 def test_exact_capture_replays_without_network(monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("offline replay attempted network")

@@ -60,7 +60,7 @@ def test_exercised_safe_verdict_allows_agent() -> None:
     result = evaluate(
         _input(),
         {},
-        opener=_opener({"safe": True, "degraded": False, "canary_status": "exercised"}),
+        opener=_opener({"safe": True, "degraded": False, "canary_status": "exercised", "analysis_status": "exercised"}),
     )
     assert result == {
         "decision": "allow",
@@ -87,6 +87,23 @@ def test_degraded_coverage_obeys_explicit_failure_policy(failure_mode: str, expe
     )
     assert result["decision"] == expected
     assert "coverage was not exercised" in result["reason"]
+
+
+@pytest.mark.parametrize("analysis", [{}, {"analysis_status": "failed"}, {"analysis_status": "not_applicable"}])
+def test_incomplete_analysis_obeys_failure_policy(analysis: dict[str, object]) -> None:
+    verdict = {"safe": True, "degraded": False, "canary_status": "exercised", **analysis}
+    allowed = evaluate(_input(), {}, opener=_opener(verdict))
+    assert allowed.get("decision", "allow") == "allow"
+    assert "Check the local screening service" in allowed["systemMessage"]
+    rejected = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": "deny"}, opener=_opener(verdict))
+    assert rejected["decision"] == "deny"
+    assert "fail-closed" in rejected["reason"]
+
+
+def test_explicit_unsafe_verdict_takes_priority_over_missing_coverage() -> None:
+    result = evaluate(_input(), {}, opener=_opener({"safe": False}))
+    assert result["decision"] == "deny"
+    assert "rejected this prompt" in result["reason"]
 
 
 def test_transport_failure_is_bounded_and_fail_open_by_default() -> None:

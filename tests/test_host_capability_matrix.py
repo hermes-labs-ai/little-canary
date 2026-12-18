@@ -1,7 +1,7 @@
 """Host capability matrix acceptance tests (offline, no model call).
 
 The matrix in ``docs/host-capability-matrix.json`` is a set of claims about
-what nine hosts can do with an inbound prompt. These tests exist so that a
+what each host can do with a prompt or tool result. These tests ensure a
 claim cannot drift away from the artifact that is supposed to back it: every
 row that says Little Canary ships an adapter has to point at a real file that
 registers the named event, every row that says a host cannot refuse a prompt
@@ -43,6 +43,7 @@ HOST_IDS = sorted(HOSTS)
 COMMAND_HOOK_MANIFESTS = {
     "claude-code": (Path("plugins/claude-code/hooks/hooks.json"), "UserPromptSubmit"),
     "codex-cli": (Path("plugins/claude-code/hooks/hooks.json"), "UserPromptSubmit"),
+    "qwen-code": (Path("plugins/qwen-code/qwen-extension.json"), "UserPromptSubmit"),
     "gemini-cli": (Path("hooks/hooks.json"), "BeforeAgent"),
 }
 
@@ -118,9 +119,8 @@ def test_a_certified_row_carries_its_evidence(host_id):
 def test_shipped_claim_matches_the_filesystem(host_id):
     host = HOSTS[host_id]
     artifact = host["shipped_artifact"]
-    if any(host[boundary]["shipped"] for boundary in ("inbound", "outbound_tool_execution")) or host.get(
-        "tool_result", {}
-    ).get("shipped", False):
+    boundaries = ("inbound", "outbound_tool_execution", "tool_result", "explicit_command")
+    if any(host.get(boundary, {}).get("shipped", False) for boundary in boundaries):
         assert artifact, f"{host_id} claims a shipped adapter but names no artifact"
         assert (ROOT / artifact).exists(), f"{host_id} names a missing artifact: {artifact}"
     else:
@@ -173,6 +173,39 @@ def test_pi_package_registers_the_declared_input_boundary():
     assert 'pi.on("input", createInputHandler())' in extension
 
 
+def test_llm_package_registers_an_explicit_command():
+    host = HOSTS["llm-cli"]
+    assert host["inbound"]["shipped"] is False
+    assert host["inbound"]["event"] is None
+    assert host["inbound"]["deny_channel"] is False
+    assert host["outbound_tool_execution"]["shipped"] is False
+    assert host["explicit_command"]["command"] == "llm little-canary --stdin"
+    assert host["explicit_command"]["host_hook"] == "register_commands"
+    metadata = (ROOT / host["shipped_artifact"] / "pyproject.toml").read_text()
+    assert '[project.entry-points.llm]\nllm_little_canary = "llm_little_canary"' in metadata
+
+
+def test_opencode_v2_package_separates_prompt_advice_from_tool_text_withholding():
+    host = HOSTS["opencode-v2"]
+    assert host["inbound"]["event"] == "session.prompt"
+    assert host["inbound"]["deny_channel"] is False
+    assert host["tool_result"]["event"] == "tool.execute.after"
+    assert host["tool_result"]["can_withhold_text"] is True
+    assert host["outbound_tool_execution"]["shipped"] is False
+    entry = (ROOT / host["shipped_artifact"]).read_text()
+    assert 'ctx.session.hook("prompt",' in entry
+    assert 'ctx.tool.hook("execute.after",' in entry
+
+
+def test_agentgateway_distinguishes_host_tool_rejection_from_the_shipped_webhook():
+    outbound = HOSTS["agentgateway"]["outbound_tool_execution"]
+    assert outbound["host_deny_channel"] is True
+    assert outbound["host_event"] == "mcpGuardrails request phase for tools/call"
+    assert outbound["shipped"] is False
+    assert outbound["runtime_certified"] is False
+    assert outbound["host_evidence"] in MATRIX_DOC.read_text()
+
+
 def test_hermes_agent_is_the_only_outbound_tool_gate():
     """Inbound screening and outbound tool blocking stay distinct."""
     shipping_outbound = [
@@ -211,13 +244,18 @@ def _claude_adapter_outputs() -> list[dict[str, Any]]:
     """Every distinct object shape the shipped adapter can emit."""
     env = {"LITTLE_CANARY_ENDPOINT": "http://127.0.0.1:18421/check"}
     hook_input = {"hook_event_name": "UserPromptSubmit", "prompt": "hello"}
-    exercised = {"safe": True, "degraded": False, "canary_status": "exercised"}
+    exercised = {
+        "safe": True,
+        "degraded": False,
+        "canary_status": "exercised",
+        "analysis_status": "exercised",
+    }
     outputs = [
         # refused
         claude_evaluate(
             hook_input,
             env,
-            opener=_opener_returning({"safe": False, "degraded": False, "canary_status": "exercised"}),
+            opener=_opener_returning({**exercised, "safe": False}),
         ),
         # clean pass
         claude_evaluate(hook_input, env, opener=_opener_returning(exercised)),
@@ -272,7 +310,27 @@ def test_every_adapter_output_validates_against_the_codex_schema(index):
 
 @pytest.mark.parametrize("host_id", HOST_IDS)
 def test_every_host_is_named_in_the_matrix_page(host_id):
-    assert HOSTS[host_id]["name"] in MATRIX_DOC.read_text()
+    host = HOSTS[host_id]
+    assert f"| {host['name']} |" in MATRIX_DOC.read_text()
+
+
+def test_returned_text_screening_has_its_own_evidence():
+    returning = {key: host["tool_result"] for key, host in HOSTS.items() if "tool_result" in host}
+    assert set(returning) == {"opencode", "opencode-v2", "strands-agents"}
+    for key, boundary in returning.items():
+        assert boundary["shipped"]
+        assert boundary["runtime_evidence"].strip()
+        assert not HOSTS[key]["outbound_tool_execution"]["shipped"]
+
+
+def test_strands_matrix_identifies_the_trace_boundary():
+    host = HOSTS["strands-agents"]
+    assert host["tool_result"]["event"] == "AfterToolCallEvent"
+    section = MATRIX_DOC.read_text().split(host["doc_anchor"], 1)[1].split("\n##", 1)[0]
+    # Turning off OpenTelemetry does not remove the SDK's in-memory traces.
+    for text in (" ".join(host["caveats"]), section):
+        assert "STRANDS_OTEL_DISABLED" in text
+        assert "get_summary()" in text
 
 
 def test_matrix_page_and_evidence_files_are_present():

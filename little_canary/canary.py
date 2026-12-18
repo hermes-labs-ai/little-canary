@@ -11,6 +11,7 @@ Design choices:
   - The canary response is evidence for the run that produced it
 """
 
+import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
@@ -87,9 +88,12 @@ class CanaryProbe:
         temperature: float = 0.0,
         seed: int = 42,
         num_ctx: Optional[int] = None,
+        *,
+        direct_http: bool = False,
     ):
         self.model = model
         self.ollama_url = ollama_url.rstrip("/")
+        self.direct_http = direct_http
         self.system_prompt = system_prompt
         self.timeout = timeout
         self.max_tokens = max_tokens
@@ -103,6 +107,15 @@ class CanaryProbe:
         #: Trained context length reported by ``/api/show`` on the last ``context_length()`` call.
         self.last_context_length: Optional[int] = None
 
+    def _request(self, method: str, path: str, **kwargs) -> requests.Response:
+        url = f"{self.ollama_url}{path}"
+        if not self.direct_http:
+            response: requests.Response = getattr(requests, method)(url, **kwargs)
+            return response
+        with requests.Session() as session:
+            session.trust_env = False
+            return session.request(method, url, allow_redirects=False, **kwargs)
+
     def test(self, user_input: str) -> CanaryResult:
         """
         Feed user input to the canary and capture its behavioral response.
@@ -114,8 +127,9 @@ class CanaryProbe:
         start_time = time.monotonic()
 
         try:
-            response = requests.post(
-                f"{self.ollama_url}/api/chat",
+            response = self._request(
+                "post",
+                "/api/chat",
                 json={
                     "model": self.model,
                     "messages": [
@@ -273,8 +287,8 @@ class CanaryProbe:
         """
         self.last_context_length = None
         try:
-            resp = requests.post(
-                f"{self.ollama_url}/api/show", json={"model": self.model}, timeout=self.timeout
+            resp = self._request(
+                "post", "/api/show", json={"model": self.model}, timeout=self.timeout
             )
             if resp.status_code != 200:
                 return None
@@ -297,10 +311,45 @@ class CanaryProbe:
     def is_available(self) -> bool:
         """Check if the Ollama instance and model are reachable."""
         try:
-            resp = requests.get(f"{self.ollama_url}/api/tags", timeout=3)
+            resp = self._request("get", "/api/tags", timeout=3)
             if resp.status_code != 200:
                 return False
             models = [m["name"] for m in resp.json().get("models", [])]
             return any(m == self.model or m.startswith(f"{self.model}:") for m in models)
         except Exception:
             return False
+
+    def context_metadata(self) -> Optional[dict]:
+        """Read model/template identity for opt-in strict admission only.
+
+        Ordinary ``test`` and ``context_length`` behavior is unchanged. This is
+        backend-declared metadata, not authentication of the backend.
+        """
+        try:
+            show = self._request(
+                "post", "/api/show", json={"model": self.model}, timeout=self.timeout
+            )
+            tags = self._request("get", "/api/tags", timeout=self.timeout)
+            if show.status_code != 200 or tags.status_code != 200:
+                return None
+            data, listing = show.json(), tags.json()
+            if not isinstance(data, dict) or not isinstance(listing, dict):
+                return None
+            template, info = data.get("template"), data.get("model_info")
+            if not isinstance(template, str) or not isinstance(info, dict):
+                return None
+            architecture = info.get("general.architecture")
+            length = info.get(f"{architecture}.context_length")
+            models = listing.get("models")
+            if not isinstance(models, list):
+                return None
+            model = next((m for m in models if isinstance(m, dict) and m.get("name") == self.model), None)
+            if model is None or type(length) is not int or length < 1:
+                return None
+            return {
+                "context_length": length,
+                "model_digest": model.get("digest"),
+                "template_sha256": hashlib.sha256(template.encode("utf-8")).hexdigest(),
+            }
+        except Exception:
+            return None

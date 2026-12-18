@@ -197,6 +197,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Pipeline mode (default: full)",
     )
     screen_parser.add_argument(
+        "--filter-only",
+        action="store_true",
+        help="Use only the local structural filter. No model or network; inconclusive coverage exits 2.",
+    )
+    screen_parser.add_argument(
         "--canary-model", default="qwen2.5:1.5b",
         help="Ollama model tag for the canary probe (default: qwen2.5:1.5b)",
     )
@@ -345,13 +350,16 @@ def _run_screen(args) -> int:
     from little_canary.pipeline import SecurityPipeline
 
     try:
-        timeout = args.timeout if args.timeout is not None else _default_timeout()
-        pipeline = SecurityPipeline(
-            canary_model=args.canary_model,
-            ollama_url=args.ollama_url,
-            mode=args.mode,
-            canary_timeout=timeout,
-        )
+        if args.filter_only:
+            pipeline = SecurityPipeline(mode=args.mode, enable_canary=False)
+        else:
+            timeout = args.timeout if args.timeout is not None else _default_timeout()
+            pipeline = SecurityPipeline(
+                canary_model=args.canary_model,
+                ollama_url=args.ollama_url,
+                mode=args.mode,
+                canary_timeout=timeout,
+            )
         limits = {
             "max_items": args.max_items,
             "max_item_bytes": args.max_item_bytes,

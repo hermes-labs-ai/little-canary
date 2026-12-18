@@ -64,6 +64,24 @@ def test_release_version_surfaces_are_aligned():
     assert _match("CHANGELOG.md", r"^## \[([^\]]+)\] - ") == __version__
 
 
+def test_openclaw_installs_matching_checkout():
+    instructions = _match("plugins/openclaw/README.md", r"^## Install\n([\s\S]*?)(?:^## |\Z)")
+    assert "python3 -m pip install ." in instructions
+    assert "openclaw plugins install ./plugins/openclaw" in instructions
+    assert f"Canary {__version__} service" in _read("plugins/openclaw/README.md")
+
+
+def test_pypi_readme_links_to_repository_examples():
+    readme = _read("README.md")
+    for target in (
+        "blob/main/examples/schema_probe/README.md",
+        "blob/main/docs/examples/README.md",
+        "tree/main/examples/microsoft_agent_framework",
+        "tree/main/examples/strands_agents",
+    ):
+        assert f"](https://github.com/hermes-labs-ai/little-canary/{target})" in readme
+
+
 def test_current_release_metadata_uses_canonical_repository_identity():
     canonical_repository = "https://github.com/hermes-labs-ai/little-canary"
     current_metadata = {

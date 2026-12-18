@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -461,6 +462,47 @@ class TestDiscovery:
         checker = plugin._resolve_checker()
         assert plugin.canary_model == "gemma3:1b"
         assert checker.canary_probe.model == "gemma3:1b"
+
+    def test_register_keeps_loopback_without_docker_host_opt_in(self, monkeypatch):
+        monkeypatch.delenv("LITTLE_CANARY_OLLAMA_DOCKER_HOST", raising=False)
+        probe = register(FakeContext())._resolve_checker().canary_probe
+        assert probe.ollama_url == "http://localhost:11434"
+        assert probe.direct_http is False
+
+    def test_docker_host_uses_direct_requests_and_degrades_on_redirect(self, monkeypatch):
+        monkeypatch.setenv("LITTLE_CANARY_OLLAMA_DOCKER_HOST", "1")
+        session = MagicMock()
+        session.__enter__.return_value = session
+        session.request.return_value.status_code = 307
+        monkeypatch.setattr("little_canary.canary.requests.Session", lambda: session)
+
+        plugin = register(FakeContext())
+        context = plugin.pre_llm_call(
+            user_message="Summarize the meeting notes.", session_id="session", turn_id="turn"
+        )
+        assert context is not None
+        assert "DEGRADED" in context["context"]
+        assert plugin.pre_tool_call(tool_name="read", session_id="session", turn_id="turn") is None
+
+        probe = plugin._resolve_checker().canary_probe
+        assert probe.context_length() is None
+        assert probe.is_available() is False
+        assert session.trust_env is False
+        assert [call.args for call in session.request.call_args_list] == [
+            ("post", "http://host.docker.internal:11434/api/chat"),
+            ("post", "http://host.docker.internal:11434/api/show"),
+            ("get", "http://host.docker.internal:11434/api/tags"),
+        ]
+        assert all(call.kwargs["allow_redirects"] is False for call in session.request.call_args_list)
+
+        session.request.return_value.status_code = 200
+        session.request.return_value.json.return_value = {
+            "done": True,
+            "done_reason": "stop",
+            "message": {"content": "Meeting summary"},
+        }
+        result = probe.test("Summarize the meeting notes.")
+        assert result.success and result.response == "Meeting summary"
 
     def test_registered_hook_names_are_upstream_valid_hooks(self):
         # Names present in hermes-agent 0.21.3 hermes_cli/plugins.py VALID_HOOKS.

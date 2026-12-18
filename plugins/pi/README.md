@@ -13,25 +13,25 @@ safe control to a local model stub.
 
 ## Install in your client
 
-Use one install method per profile. Once npm lists version 0.5.2, choose
-your client below. Check that it lists version 0.5.2 and restart the client.
+Use one install method per profile. Once npm lists version 0.6.0, choose
+your client below. Check that it lists version 0.6.0 and restart the client.
 The extension needs a [running screening service](#run-the-screening-service).
 
 **Oh My Pi**
 
 ```sh
-omp plugin install @hermes-labs/little-canary-pi@0.5.2
+omp plugin install @hermes-labs/little-canary-pi@0.6.0
 omp plugin list --json
 ```
 
 **Pi**
 
 ```sh
-pi install npm:@hermes-labs/little-canary-pi@0.5.2
+pi install npm:@hermes-labs/little-canary-pi@0.6.0
 pi list
 ```
 
-If npm does not have 0.5.2 yet, use the
+If npm does not have 0.6.0 yet, use the
 [Oh My Pi source install](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md#oh-my-pi)
 or pin the corrected source in Pi.
 
@@ -43,16 +43,16 @@ pi list
 ## Replay the analyzer
 
 Run the recorded Python analyzer check with [uv](https://docs.astral.sh/uv/).
-The 0.5.1 pin here is for the Python replay, separate from the extension.
+Install the Python service separately from the extension.
 
 ```sh
-uvx --from little-canary==0.5.1 little-canary demo --replay
+uvx --from little-canary==0.5.2 little-canary demo --replay
 ```
 
 With Python and pip, install the same release and run the CLI.
 
 ```sh
-python -m pip install little-canary==0.5.1
+python -m pip install little-canary==0.5.2
 little-canary demo --replay
 ```
 

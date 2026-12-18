@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llm-little-canary"
+version = "0.1.0"
+description = "Run a Little Canary check on text explicitly supplied to the LLM CLI"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{name = "Hermes Labs"}]
+dependencies = ["click>=8.1,<9", "llm>=0.38", "little-canary==0.5.2"]
+
+[project.urls]
+Source = "https://github.com/hermes-labs-ai/little-canary/tree/main/integrations/llm"
+Issues = "https://github.com/hermes-labs-ai/little-canary/issues"
+
+[project.entry-points.llm]
+llm_little_canary = "llm_little_canary"
+
+[tool.setuptools]
+py-modules = ["llm_little_canary", "llm_little_canary_ollama"]

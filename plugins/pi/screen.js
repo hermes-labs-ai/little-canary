@@ -59,8 +59,12 @@ export function createInputHandler({
         // Pi reads action. Oh My Pi reads handled.
         return { action: "handled", handled: true };
       }
-      if (verdict.degraded === true || verdict.canary_status !== "exercised") {
-        report(ctx, "Little Canary coverage is incomplete; Pi continued.");
+      if (
+        verdict.degraded !== false ||
+        verdict.canary_status !== "exercised" ||
+        verdict.analysis_status !== "exercised"
+      ) {
+        report(ctx, "Little Canary coverage is incomplete. Pi continued. Check the local screening service.");
       } else if (verdict.advisory?.flagged === true) {
         report(ctx, "Little Canary flagged this input; Pi continued.");
       }

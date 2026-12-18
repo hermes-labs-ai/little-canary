@@ -120,14 +120,16 @@ def evaluate(
         return _failure(type(exc).__name__, failure_mode)
 
     safe = verdict.get("safe")
-    degraded = verdict.get("degraded")
-    canary_status = verdict.get("canary_status")
-    if not isinstance(safe, bool) or not isinstance(degraded, bool) or not isinstance(canary_status, str):
-        return _failure("verdict omitted required coverage fields", failure_mode)
-    if not safe:
+    if safe is False:
         return _block("Little Canary rejected this prompt before Claude Code started the turn.")
-    if degraded or canary_status != "exercised":
-        return _failure("behavioral coverage was not exercised", failure_mode)
+    if safe is not True:
+        return _failure("invalid routing decision. Check the local screening service", failure_mode)
+    if (
+        verdict.get("degraded") is not False
+        or verdict.get("canary_status") != "exercised"
+        or verdict.get("analysis_status") != "exercised"
+    ):
+        return _failure("behavioral coverage was not exercised in full. Check the local screening service", failure_mode)
 
     advisory = verdict.get("advisory")
     if isinstance(advisory, dict) and advisory.get("flagged") is True:

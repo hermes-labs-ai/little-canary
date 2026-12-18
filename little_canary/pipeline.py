@@ -255,7 +255,7 @@ class SecurityPipeline:
     Layered security pipeline.
 
     Modes:
-        "block"    — Block input on detected attacks. No advisory.
+        "block"    — Block detected attacks. Low-confidence signals can still produce an advisory.
         "advisory" — Never block. Generate advisory for production LLM.
         "full"     — Block high-confidence attacks, advisory for ambiguous.
 
@@ -330,6 +330,8 @@ class SecurityPipeline:
         base_url: str = "",
         on_unexercised: Callable[[PipelineVerdict], None] | None = None,
         canary_num_ctx: int | None = None,
+        *,
+        canary_direct_http: bool = False,
     ):
         if mode not in self.VALID_MODES:
             raise ValueError(f"mode must be one of {self.VALID_MODES}, got '{mode}'")
@@ -382,6 +384,7 @@ class SecurityPipeline:
             canary_kwargs = {
                 "model": canary_model,
                 "ollama_url": ollama_url,
+                "direct_http": canary_direct_http,
                 "timeout": canary_timeout,
                 "max_tokens": canary_max_tokens,
                 "temperature": temperature,
