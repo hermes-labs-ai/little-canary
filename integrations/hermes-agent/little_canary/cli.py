@@ -427,10 +427,15 @@ def _check_ingest_targets(args, previous: dict[str, os.stat_result], handles: Ex
         # In-memory streams such as StringIO have no backing descriptor.
         with suppress(AttributeError, OSError, ValueError):
             stdin_stat = os.fstat(sys.stdin.fileno())
+    source = stdin_stat
+    if args.input != "-":
+        # Read errors belong to input processing after overwrite setup.
+        with suppress(OSError):
+            source = os.stat(args.input)
     targets = [("--manifest", args.manifest)]
     if args.export is not None:
         targets.append(("--export", args.export))
-        if _same_path(args.manifest, args.export):
+        if args.manifest == args.export or _same_path(args.manifest, args.export):
             return "--manifest and --export must be different paths"
     for flag, path in targets:
         if args.overwrite:
@@ -444,6 +449,10 @@ def _check_ingest_targets(args, previous: dict[str, os.stat_result], handles: Ex
                 fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
                 handles.callback(os.close, fd)
                 previous[path] = os.fstat(fd)
+                # Compare the actual pinned file even when a new entry has
+                # already replaced its pathname.
+                if source is not None and os.path.samestat(source, previous[path]):
+                    return f"{flag} must not be the input file"
                 if not stat.S_ISREG(previous[path].st_mode):
                     return f"{flag} must be a regular file for overwrite"
             except FileNotFoundError:
@@ -548,6 +557,7 @@ def _run_ingest(args) -> int:
     from little_canary.ingest import (
         POLICY_NAME,
         IngestPolicy,
+        _publication_target,
         _rollback_target,
         ingest_records,
         publish,
@@ -578,6 +588,15 @@ def _run_ingest(args) -> int:
             if problem is not None:
                 print(f"error: {problem}", file=sys.stderr)
                 return 3
+            # Pin existing files using the supplied paths before resolving
+            # parents for publication. Cleanup uses the original paths.
+            for option in ("manifest", "export"):
+                path = getattr(args, option)
+                if path is not None:
+                    parent = os.path.dirname(path) or "."
+                    if not os.access(parent, os.W_OK):
+                        raise OSError(f"--{option} directory is not writable: {parent}")
+                    setattr(args, option, _publication_target(path))
             if args.overwrite:
                 # Check both filesystems before removing either old output.
                 for path in (args.manifest, args.export):
@@ -607,9 +626,6 @@ def _run_ingest(args) -> int:
                 canary_timeout=timeout,
                 canary_num_ctx=needed,
             )
-        for flag, path in (("--manifest", args.manifest), ("--export", args.export)):
-            if path is not None and not os.access(os.path.dirname(os.path.abspath(path)) or ".", os.W_OK):
-                raise OSError(f"{flag} directory is not writable: {os.path.dirname(os.path.abspath(path))}")
         reader_limits = {
             "max_item_bytes": args.max_item_bytes,
             "max_metadata_keys": args.max_metadata_keys,

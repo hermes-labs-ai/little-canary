@@ -1353,6 +1353,19 @@ def _atomic_write(path: str | os.PathLike[str], data: bytes, *, overwrite: bool)
     return hashlib.sha256(data).hexdigest()
 
 
+def _publication_target(path: str | os.PathLike[str]) -> str:
+    """Resolve the parent once, preserving the final directory entry."""
+    parent, name = os.path.split(os.fspath(path))
+    parent = parent or "."
+    original = os.stat(parent)
+    resolved = os.path.realpath(parent)
+    if not os.path.samestat(original, os.stat(resolved)):
+        raise OSError("Output directory changed during resolution")
+    if name in {"", ".", ".."}:
+        raise ValueError("Expected an output filename")
+    return os.path.join(resolved, name)
+
+
 def publish(
     result: IngestResult,
     manifest_path: str | os.PathLike[str],
@@ -1376,8 +1389,10 @@ def publish(
     """
     if result.status != STATUS_COMPLETE:
         raise ValueError("export requires a complete ingest run")
-    manifest_target = os.fspath(manifest_path)
-    export_target = os.fspath(export_path) if export_path is not None else None
+    if export_path is not None and os.fspath(manifest_path) == os.fspath(export_path):
+        raise ValueError("manifest and export paths must be different files")
+    manifest_target = _publication_target(manifest_path)
+    export_target = _publication_target(export_path) if export_path is not None else None
     result.export_requested = export_target is not None
     if export_target is not None and _same_file(manifest_target, export_target):
         raise ValueError("manifest and export paths must be different files")
@@ -1485,7 +1500,7 @@ def _rollback_target(target: str, identity: os.stat_result) -> bool:
 
 
 def _same_file(a: str, b: str) -> bool:
-    if os.path.abspath(a) == os.path.abspath(b) or os.path.realpath(a) == os.path.realpath(b):
+    if os.path.realpath(a) == os.path.realpath(b):
         return True
     try:
         return os.path.samefile(a, b)
