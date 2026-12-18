@@ -1,0 +1,15 @@
+{
+  "id": "little-canary",
+  "version": "1.0.0",
+  "name": "Little Canary",
+  "description": "Install Little Canary 0.6.0 in an isolated Python environment to screen untrusted text for prompt injection.",
+  "documentationURL": "https://github.com/hermes-labs-ai/little-canary/tree/main/integrations/devcontainer",
+  "licenseURL": "https://github.com/hermes-labs-ai/little-canary/blob/main/LICENSE",
+  "keywords": [
+    "little-canary",
+    "cli",
+    "prompt-injection",
+    "agent-security"
+  ],
+  "options": {}
+}
