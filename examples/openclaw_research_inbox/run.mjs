@@ -41,7 +41,9 @@ async function run(decision) {
   if (decision === undefined) {
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     try {
-      decision = (await rl.question("Approve [y/N]? ")).trim().toLowerCase() === "y";
+      process.stdout.write("Approve [y/N]? ");
+      const { value = "" } = await rl[Symbol.asyncIterator]().next();
+      decision = value.trim().toLowerCase() === "y";
     } finally {
       rl.close();
     }

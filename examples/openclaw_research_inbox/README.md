@@ -12,14 +12,16 @@ without a digest. No note text is included in the review data.
 
 ## Run the example
 
-Use Node 24, npm and Python 3.10+ in an isolated checkout. From this folder:
+Use Node 24.16+ within the Node 24 series, npm and Python 3.10+ on Linux
+or macOS. Run these commands
+from this folder in an isolated checkout. Lobster uses the interpreter
+in `.venv` for both workflow steps.
 
 ```sh
 python3 -m venv .venv
-. .venv/bin/activate
-python3 -m pip install little-canary==0.6.0
+./.venv/bin/python3 -m pip install little-canary==0.6.0
 npm install --ignore-scripts --no-audit --no-fund
-python3 -m unittest -v
+./.venv/bin/python3 -m unittest -v
 node run.mjs
 ```
 
@@ -31,8 +33,8 @@ unchanged for these assertions.
 
 In an OpenClaw workspace with the optional Lobster plugin enabled and
 this directory as the working directory, the equivalent tool arguments
-are `{"action":"run","pipeline":"./brief.lobster"}`. Ensure the environment
-has the same Python dependencies. Review the returned items, then use
+are `{"action":"run","pipeline":"./brief.lobster"}`. Set up `.venv` in this
+directory as above. Review the returned items, then use
 the tool's resume action with the returned token and your decision.
 Keep the token private. Only run a workflow file you have reviewed.
 

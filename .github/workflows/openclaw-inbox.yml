@@ -24,11 +24,11 @@ jobs:
       - name: Screen the four synthetic records
         run: |
           python3 -m venv .venv
-          . .venv/bin/activate
-          python3 -m pip install --only-binary=:all: little-canary==0.6.0
-          python3 -m unittest -v
+          ./.venv/bin/python3 -m pip install --only-binary=:all: little-canary==0.6.0
+          ./.venv/bin/python3 -m unittest -v
       - name: Check decline and approval with the OpenClaw Lobster plugin
         run: |
-          . .venv/bin/activate
           npm install --ignore-scripts --no-audit --no-fund
           node run.mjs --test
+          closed_input=$(node run.mjs </dev/null)
+          grep -F 'Declined         |  No digest' <<< "$closed_input"
