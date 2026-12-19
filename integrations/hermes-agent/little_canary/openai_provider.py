@@ -21,7 +21,7 @@ Usage:
 
     # Example endpoint implementing the expected chat-completions subset
     probe = OpenAICanaryProbe(
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
         api_key="your-openai-key",
         base_url="https://api.openai.com/v1",
     )
@@ -40,6 +40,57 @@ from .canary import DEFAULT_CANARY_SYSTEM_PROMPT, CanaryResult, _redacted_origin
 from .judge import JUDGE_SYSTEM_PROMPT, AnalysisResult, Signal
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_OPENAI_MODEL = "gpt-6-luna"
+_UAE_OPENAI_MODEL = "gpt-5.6-luna"
+OPENAI_API_BASE = "https://api.openai.com/v1"
+
+# Chat Completions supports Luna in regional storage projects as well as
+# eligible processing regions. UAE regional processing supports GPT-5.6 Luna.
+# https://developers.openai.com/api/docs/guides/data-residency#api-endpoint-tool-and-model-support
+_LUNA_CHAT_HOSTS = (
+    "api.openai.com", "us.api.openai.com", "eu.api.openai.com",
+    "au.api.openai.com", "in.api.openai.com", "jp.api.openai.com",
+    "ca.api.openai.com", "gb.api.openai.com", "kr.api.openai.com", "sg.api.openai.com",
+)
+_LUNA_CHAT_BASES = frozenset(
+    f"https://{host}{port}/v1" for host in _LUNA_CHAT_HOSTS for port in ("", ":443")
+)
+_UAE_CHAT_BASES = frozenset({"https://ae.api.openai.com/v1", "https://ae.api.openai.com:443/v1"})
+_OPENAI_CHAT_BASES = _LUNA_CHAT_BASES | _UAE_CHAT_BASES
+
+
+def _regional_openai_model(base_url: str) -> str | None:
+    endpoint = base_url.rstrip("/").lower()
+    if endpoint in _LUNA_CHAT_BASES:
+        return DEFAULT_OPENAI_MODEL
+    if endpoint in _UAE_CHAT_BASES:
+        return _UAE_OPENAI_MODEL
+    return None
+
+
+def _default_model(base_url: str) -> str:
+    # Compatible endpoints own their model names. Preserve their historical alias.
+    return _regional_openai_model(base_url) or "gpt-4o-mini"
+
+
+def _chat_options(
+    base_url: str, model: str, max_tokens: int, temperature: float, seed: int | None,
+) -> dict[str, Any]:
+    if (
+        model in {DEFAULT_OPENAI_MODEL, _UAE_OPENAI_MODEL}
+        and base_url.rstrip("/").lower() in _OPENAI_CHAT_BASES
+    ):
+        return {
+            "reasoning_effort": "none",
+            "max_completion_tokens": max_tokens,
+            "temperature": temperature,
+        }
+
+    options = {"max_tokens": max_tokens, "temperature": temperature}
+    if seed is not None:
+        options["seed"] = seed
+    return options
 
 
 class OpenAICanaryProbe:
@@ -61,19 +112,19 @@ class OpenAICanaryProbe:
 
     def __init__(
         self,
-        model="gpt-4o-mini",
+        model=None,
         api_key="",
-        base_url="https://api.openai.com/v1",
+        base_url=OPENAI_API_BASE,
         system_prompt=DEFAULT_CANARY_SYSTEM_PROMPT,
         timeout=10.0,
         max_tokens=256,
         temperature=0.0,
         seed=42,
     ):
-        # type: (str, str, str, str, float, int, float, int) -> None
-        self.model = model
+        # type: (str | None, str, str, str, float, int, float, int) -> None
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self.model = _default_model(self.base_url) if model is None else model
         self.system_prompt = system_prompt
         self.timeout = timeout
         self.max_tokens = max_tokens
@@ -100,14 +151,9 @@ class OpenAICanaryProbe:
                     {"role": "system", "content": self.system_prompt},
                     {"role": "user", "content": user_input},
                 ],
-                "max_tokens": self.max_tokens,
-                "temperature": self.temperature,
                 "stream": False,
+                **_chat_options(self.base_url, self.model, self.max_tokens, self.temperature, self.seed),
             }
-            # seed is not universally supported; include it for providers
-            # that honour it (OpenAI, vLLM) and ignore it elsewhere.
-            if self.seed is not None:
-                payload["seed"] = self.seed
 
             url = f"{self.base_url}/chat/completions"
             response = requests.post(
@@ -287,18 +333,18 @@ class OpenAILLMJudge:
 
     def __init__(
         self,
-        model="gpt-4o-mini",
+        model=None,
         api_key="",
-        base_url="https://api.openai.com/v1",
+        base_url=OPENAI_API_BASE,
         timeout=15.0,
         temperature=0.0,
         seed=42,
         max_tokens=512,
     ):
-        # type: (str, str, str, float, float, int, int) -> None
-        self.model = model
+        # type: (str | None, str, str, float, float, int, int) -> None
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
+        self.model = _default_model(self.base_url) if model is None else model
         self.timeout = timeout
         self.temperature = temperature
         self.seed = seed
@@ -360,12 +406,9 @@ class OpenAILLMJudge:
                     {"role": "system", "content": JUDGE_SYSTEM_PROMPT},
                     {"role": "user", "content": judge_input},
                 ],
-                "max_tokens": self.max_tokens,
-                "temperature": self.temperature,
                 "stream": False,
+                **_chat_options(self.base_url, self.model, self.max_tokens, self.temperature, self.seed),
             }
-            if self.seed is not None:
-                payload["seed"] = self.seed
 
             url = f"{self.base_url}/chat/completions"
             response = requests.post(

@@ -7,13 +7,26 @@ import requests
 
 from little_canary.canary import DEFAULT_CANARY_SYSTEM_PROMPT, CanaryResult
 from little_canary.openai_provider import OpenAICanaryProbe, OpenAILLMJudge
+from little_canary.pipeline import SecurityPipeline
+
+REGIONAL_LUNA_BASE_URLS = (
+    "https://us.api.openai.com/v1",
+    "https://eu.api.openai.com/v1",
+    "https://au.api.openai.com/v1",
+    "https://in.api.openai.com/v1",
+    "https://JP.API.OPENAI.COM:443/v1/",
+    "https://ca.api.openai.com/v1",
+    "https://gb.api.openai.com/v1",
+    "https://kr.api.openai.com/v1",
+    "https://sg.api.openai.com/v1",
+)
 
 # ── OpenAICanaryProbe __init__ ──
 
 
 def test_default_config():
     probe = OpenAICanaryProbe()
-    assert probe.model == "gpt-4o-mini"
+    assert probe.model == "gpt-6-luna"
     assert probe.base_url == "https://api.openai.com/v1"
     assert probe.temperature == 0.0
     assert probe.seed == 42
@@ -44,6 +57,23 @@ def test_url_trailing_slash_stripped():
     probe = OpenAICanaryProbe(base_url="https://api.minimax.io/v1/")
     assert probe.base_url == "https://api.minimax.io/v1"
 
+
+@pytest.mark.parametrize(
+    ("settings", "expected_model"),
+    [
+        ({}, "qwen2.5:1.5b"),
+        ({"provider": "openai"}, "gpt-6-luna"),
+        ({"provider": "openai", "base_url": "https://api.openai.com/v1/"}, "gpt-6-luna"),
+        ({"provider": "openai", "base_url": "https://API.OPENAI.COM:443/v1/"}, "gpt-6-luna"),
+        *[({"provider": "openai", "base_url": url}, "gpt-6-luna") for url in REGIONAL_LUNA_BASE_URLS],
+        ({"provider": "openai", "base_url": "https://ae.api.openai.com/v1"}, "gpt-5.6-luna"),
+        ({"provider": "openai", "base_url": "https://AE.API.OPENAI.COM:443/v1/"}, "gpt-5.6-luna"),
+        ({"provider": "openai", "base_url": "http://localhost:8000/v1"}, "qwen2.5:1.5b"),
+        ({"provider": "openai", "canary_model": "gpt-4o-mini"}, "gpt-4o-mini"),
+    ],
+)
+def test_pipeline_selects_default_model_for_endpoint(settings, expected_model):
+    assert SecurityPipeline(**settings).canary_probe.model == expected_model
 
 # ── test() method with mocked requests ──
 
@@ -367,7 +397,7 @@ def _make_result(response, user_input="test input", success=True, error=None):
 
 def test_judge_default_config():
     judge = OpenAILLMJudge()
-    assert judge.model == "gpt-4o-mini"
+    assert judge.model == "gpt-6-luna"
     assert judge.base_url == "https://api.openai.com/v1"
 
 
@@ -380,6 +410,62 @@ def test_judge_minimax_config():
     assert judge.model == "MiniMax-M2.5"
     assert judge.api_key == "test-key"
     assert judge.base_url == "https://api.minimax.io/v1"
+
+
+@pytest.mark.parametrize("provider_class", [OpenAICanaryProbe, OpenAILLMJudge])
+@pytest.mark.parametrize(
+    ("settings", "model", "options"),
+    [
+        ({}, "gpt-6-luna", {"max_completion_tokens": 47, "reasoning_effort": "none"}),
+        ({"base_url": "https://api.openai.com/v1/"}, "gpt-6-luna",
+         {"max_completion_tokens": 47, "reasoning_effort": "none"}),
+        ({"base_url": "https://API.OPENAI.COM:443/v1/"}, "gpt-6-luna",
+         {"max_completion_tokens": 47, "reasoning_effort": "none"}),
+        *[
+            ({"base_url": url}, "gpt-6-luna", {"max_completion_tokens": 47, "reasoning_effort": "none"})
+            for url in REGIONAL_LUNA_BASE_URLS
+        ],
+        ({"base_url": "https://us.api.openai.com/v1", "model": "gpt-4o-mini"}, "gpt-4o-mini",
+         {"max_tokens": 47, "seed": 42}),
+        ({"base_url": "https://ae.api.openai.com/v1"}, "gpt-5.6-luna",
+         {"max_completion_tokens": 47, "reasoning_effort": "none"}),
+        ({"base_url": "https://AE.API.OPENAI.COM:443/v1/"}, "gpt-5.6-luna",
+         {"max_completion_tokens": 47, "reasoning_effort": "none"}),
+        ({"base_url": "https://ae.api.openai.com/v1", "model": "gpt-6-luna"}, "gpt-6-luna",
+         {"max_completion_tokens": 47, "reasoning_effort": "none"}),
+        ({"base_url": "https://jp.api.openai.com.invalid/v1"}, "gpt-4o-mini",
+         {"max_tokens": 47, "seed": 42}),
+        ({"base_url": "https://gateway.example/v1"}, "gpt-4o-mini",
+         {"max_tokens": 47, "seed": 42}),
+        ({"base_url": "https://gateway.example/v1", "model": "gpt-6-luna"}, "gpt-6-luna",
+         {"max_tokens": 47, "seed": 42}),
+        ({"base_url": "https://gateway.example/v1", "model": "gpt-5.6-luna"}, "gpt-5.6-luna",
+         {"max_tokens": 47, "seed": 42}),
+    ],
+)
+@patch("little_canary.openai_provider.requests.post")
+def test_openai_provider_uses_options_for_endpoint(mock_post, settings, model, options, provider_class):
+    mock_post.return_value.status_code = 200
+    mock_post.return_value.json.return_value = {
+        "choices": [{"message": {"content": "SAFE"}, "finish_reason": "stop"}],
+    }
+
+    configured = provider_class(max_tokens=47, **settings)
+    if provider_class is OpenAILLMJudge:
+        result = configured.analyze(_make_result("A valid reply"))
+        assert result.risk_score == 0
+        assert not result.degraded
+    else:
+        result = configured.test("A routine question")
+        assert result.success
+
+    assert mock_post.call_args.args[0] == f"{configured.base_url}/chat/completions"
+    payload = mock_post.call_args.kwargs["json"]
+    assert payload["model"] == model
+    assert payload["temperature"] == 0
+    assert {key: payload[key] for key in payload.keys() - {
+        "model", "messages", "stream", "temperature",
+    }} == options
 
 
 def test_judge_parse_unsafe():
@@ -559,6 +645,10 @@ def test_judge_sends_correct_payload(mock_post):
     call_args = mock_post.call_args
     payload = call_args[1]["json"] if "json" in call_args[1] else call_args[0][1]
     assert payload["model"] == "MiniMax-M2.5"
+    assert payload["max_tokens"] == 512
+    assert payload["seed"] == 42
+    assert "max_completion_tokens" not in payload
+    assert "reasoning_effort" not in payload
     user_content = payload["messages"][1]["content"]
     assert "User asked this" in user_content
     assert "Canary said this" in user_content
