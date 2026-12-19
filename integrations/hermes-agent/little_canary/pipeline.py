@@ -30,11 +30,10 @@ from .audit_logger import AuditLogger
 from .canary import CanaryProbe
 from .judge import LLMJudge
 from .openai_provider import (
-    DEFAULT_OPENAI_MODEL,
     OPENAI_API_BASE,
     OpenAICanaryProbe,
     OpenAILLMJudge,
-    _supports_luna_chat,
+    _regional_openai_model,
 )
 from .structural_filter import StructuralFilter
 
@@ -374,10 +373,8 @@ class SecurityPipeline:
         canary_kwargs: dict[str, Any]
         openai_base = base_url or OPENAI_API_BASE
         if canary_model is None:
-            if provider == "openai" and _supports_luna_chat(openai_base):
-                canary_model = DEFAULT_OPENAI_MODEL
-            else:
-                canary_model = "qwen2.5:1.5b"
+            regional_model = _regional_openai_model(openai_base) if provider == "openai" else None
+            canary_model = regional_model or "qwen2.5:1.5b"
         if provider == "openai":
             canary_kwargs = {
                 "model": canary_model,

@@ -42,10 +42,11 @@ from .judge import JUDGE_SYSTEM_PROMPT, AnalysisResult, Signal
 logger = logging.getLogger(__name__)
 
 DEFAULT_OPENAI_MODEL = "gpt-6-luna"
+_UAE_OPENAI_MODEL = "gpt-5.6-luna"
 OPENAI_API_BASE = "https://api.openai.com/v1"
 
 # Chat Completions supports Luna in regional storage projects as well as
-# eligible processing regions. The UAE regional snapshot list excludes Luna.
+# eligible processing regions. UAE regional processing supports GPT-5.6 Luna.
 # https://developers.openai.com/api/docs/guides/data-residency#api-endpoint-tool-and-model-support
 _LUNA_CHAT_HOSTS = (
     "api.openai.com", "us.api.openai.com", "eu.api.openai.com",
@@ -55,25 +56,31 @@ _LUNA_CHAT_HOSTS = (
 _LUNA_CHAT_BASES = frozenset(
     f"https://{host}{port}/v1" for host in _LUNA_CHAT_HOSTS for port in ("", ":443")
 )
-_OPENAI_CHAT_BASES = _LUNA_CHAT_BASES | {"https://ae.api.openai.com/v1", "https://ae.api.openai.com:443/v1"}
+_UAE_CHAT_BASES = frozenset({"https://ae.api.openai.com/v1", "https://ae.api.openai.com:443/v1"})
+_OPENAI_CHAT_BASES = _LUNA_CHAT_BASES | _UAE_CHAT_BASES
 
 
-def _supports_luna_chat(base_url: str) -> bool:
-    return base_url.rstrip("/").lower() in _LUNA_CHAT_BASES
+def _regional_openai_model(base_url: str) -> str | None:
+    endpoint = base_url.rstrip("/").lower()
+    if endpoint in _LUNA_CHAT_BASES:
+        return DEFAULT_OPENAI_MODEL
+    if endpoint in _UAE_CHAT_BASES:
+        return _UAE_OPENAI_MODEL
+    return None
 
 
 def _default_model(base_url: str) -> str:
-    if _supports_luna_chat(base_url):
-        return DEFAULT_OPENAI_MODEL
-    # Compatible endpoints own their model names. Keep the historical alias
-    # when a caller uses a custom base without an explicit model pin.
-    return "gpt-4o-mini"
+    # Compatible endpoints own their model names. Preserve their historical alias.
+    return _regional_openai_model(base_url) or "gpt-4o-mini"
 
 
 def _chat_options(
     base_url: str, model: str, max_tokens: int, temperature: float, seed: int | None,
 ) -> dict[str, Any]:
-    if model == DEFAULT_OPENAI_MODEL and base_url.rstrip("/").lower() in _OPENAI_CHAT_BASES:
+    if (
+        model in {DEFAULT_OPENAI_MODEL, _UAE_OPENAI_MODEL}
+        and base_url.rstrip("/").lower() in _OPENAI_CHAT_BASES
+    ):
         return {
             "reasoning_effort": "none",
             "max_completion_tokens": max_tokens,
