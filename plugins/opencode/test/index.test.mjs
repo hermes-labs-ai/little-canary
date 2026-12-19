@@ -15,7 +15,7 @@ test("chat.message checks only submitted text and leaves the message intact", as
     globalThis.fetch = async (_url, options) => {
       sent = JSON.parse(options.body);
       return { ok: true, json: async () => ({
-        safe: true, degraded: false, canary_status: "exercised", advisory: { flagged: true },
+        safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised", advisory: { flagged: true },
       }) };
     };
     const hooks = await LittleCanaryPlugin({
@@ -82,8 +82,8 @@ test("tool results stay intact on pass, flag, degraded, and unavailable outcomes
     process.stderr.write = (chunk) => { terminalWarning += chunk; return true; };
     const hooks = await LittleCanaryPlugin({ client: { tui: { showToast: async () => ({ data: true }) } } });
     const cases = [
-      [{ safe: true, degraded: false, canary_status: "exercised" }, null],
-      [{ safe: true, degraded: false, canary_status: "exercised", advisory: { flagged: true } }, /flagged/],
+      [{ safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised" }, null],
+      [{ safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised", advisory: { flagged: true } }, /flagged/],
       [{ safe: true, degraded: true, canary_status: "failed" }, /incomplete/],
       [{ safe: true, degraded: true, canary_status: "failed", advisory: { flagged: true } }, /flagged; screening coverage is incomplete/],
     ];

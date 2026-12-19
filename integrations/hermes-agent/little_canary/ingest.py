@@ -1016,8 +1016,8 @@ def _is_security_pipeline(pipeline: Any) -> bool:
     a subclass ``__getattribute__`` or a copied ``check`` can route around the
     probe), with no instance-dict entries for ``check``, ``_run_check`` or
     ``_fire_callbacks``. Its ``canary_probe`` must be a ``CanaryProbe`` (not a
-    subclass), with no instance-dict entries for ``test`` or
-    ``context_length``. An ``OpenAICanaryProbe`` is let through so the
+    subclass), with no instance-dict entries for ``test``,
+    ``context_length``, or ``_request``. An ``OpenAICanaryProbe`` is let through so the
     provider='openai' refusal below names its own reason. Anything else is
     refused unless the caller opts in with ``unverified_pipeline=True``.
     """
@@ -1039,7 +1039,7 @@ def _is_security_pipeline(pipeline: Any) -> bool:
     if type(probe) is not CanaryProbe:
         return False
     probe_dict = getattr(probe, "__dict__", {})
-    return "test" not in probe_dict and "context_length" not in probe_dict
+    return not any(name in probe_dict for name in ("test", "context_length", "_request"))
 
 
 def _check_canary_context(
@@ -1051,8 +1051,8 @@ def _check_canary_context(
 ) -> tuple[Any, ...] | None:
     """Refuse before any check unless the canary can read every whole segment.
 
-    Returns ``(probe, model, ollama_url, trained_context_length)`` for an Ollama
-    canary so a later re-check of the same probe object, model and endpoint can
+    Returns ``(probe, model, ollama_url, direct_http, trained_context_length)`` for an Ollama
+    canary so a later re-check of the same probe, model, endpoint and transport can
     reuse the trained length (``verified``) instead of querying ``/api/show``
     again; ``None`` otherwise.
 
@@ -1108,15 +1108,14 @@ def _check_canary_context(
             f"the canary context window (num_ctx={have}) cannot hold a whole segment; "
             f"construct SecurityPipeline(canary_num_ctx={needed}) or larger, or lower segment_chars"
         )
-    if (
-        verified is not None
-        and verified[0] is probe
-        and verified[1] == getattr(probe, "model", None)
-        and verified[2] == getattr(probe, "ollama_url", None)
-    ):
-        trained: int | None = verified[3]
+    # Bind the metadata request and its cache key to the same transport snapshot.
+    lookup = copy.copy(probe)
+    identity = (lookup.model, lookup.ollama_url, lookup.direct_http)
+    if verified is not None and verified[0] is probe and verified[1:4] == identity:
+        trained: int | None = verified[4]
     else:
-        trained = probe.context_length()
+        trained = lookup.context_length()
+        probe.last_context_length = lookup.last_context_length
     if trained is None:
         raise ValueError(
             "could not verify the canary model's context length (backend unreachable or "
@@ -1127,7 +1126,7 @@ def _check_canary_context(
             f"the canary model's trained context length ({trained}) is smaller than the "
             f"{needed} tokens a whole segment may need; lower segment_chars or use a larger-context model"
         )
-    return (probe, getattr(probe, "model", None), getattr(probe, "ollama_url", None), trained)
+    return (probe, *identity, trained)
 
 
 def ingest_records(
@@ -1293,7 +1292,7 @@ def _write_temp(target: str, data: bytes, register: list[str] | None = None) -> 
     When ``register`` is given the temp path is appended to it right after
     creation, so a caller's cleanup sees it even if this function is interrupted.
     """
-    directory = os.path.dirname(os.path.abspath(target))
+    directory = os.path.realpath(os.path.dirname(target) or ".")
     fd, tmp = tempfile.mkstemp(dir=directory, prefix="." + os.path.basename(target) + ".", suffix=".tmp")
     if register is not None:
         register.append(tmp)
@@ -1331,7 +1330,7 @@ def _publish_temp(tmp: str, target: str, *, overwrite: bool) -> None:
         except OSError:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
-    directory = os.path.dirname(os.path.abspath(target))
+    directory = os.path.realpath(os.path.dirname(target) or ".")
     try:  # best-effort durability of the rename; not available everywhere
         dir_fd = os.open(directory, os.O_RDONLY)
     except OSError:
@@ -1352,6 +1351,27 @@ def _atomic_write(path: str | os.PathLike[str], data: bytes, *, overwrite: bool)
         raise FileExistsError(f"refusing to overwrite existing file: {target}")
     _publish_temp(_write_temp(target, data), target, overwrite=overwrite)
     return hashlib.sha256(data).hexdigest()
+
+
+def _publication_target(path: str | os.PathLike[str], parents: dict[str, str]) -> str:
+    """Resolve the parent once, preserving the final directory entry."""
+    from pathlib import Path
+
+    parent, name = os.path.split(os.fspath(path))
+    # Collapse "." and repeated separators while retaining ".." after
+    # symlinks. abspath/normpath would discard that significant component.
+    parent = os.fspath(Path(parent))
+    # Both members of a pair share the same resolution. A symlink switch
+    # between arguments must not split the pair across two directories.
+    if parent not in parents:
+        original = os.stat(parent)
+        resolved = os.path.realpath(parent)
+        if not os.path.samestat(original, os.stat(resolved)):
+            raise OSError("Output directory changed during resolution")
+        parents[parent] = resolved
+    if name in {"", ".", ".."}:
+        raise ValueError("Expected an output filename")
+    return os.path.join(parents[parent], name)
 
 
 def publish(
@@ -1377,8 +1397,11 @@ def publish(
     """
     if result.status != STATUS_COMPLETE:
         raise ValueError("export requires a complete ingest run")
-    manifest_target = os.fspath(manifest_path)
-    export_target = os.fspath(export_path) if export_path is not None else None
+    if export_path is not None and os.fspath(manifest_path) == os.fspath(export_path):
+        raise ValueError("manifest and export paths must be different files")
+    parents: dict[str, str] = {}
+    manifest_target = _publication_target(manifest_path, parents)
+    export_target = _publication_target(export_path, parents) if export_path is not None else None
     result.export_requested = export_target is not None
     if export_target is not None and _same_file(manifest_target, export_target):
         raise ValueError("manifest and export paths must be different files")
@@ -1428,37 +1451,55 @@ def publish(
     return digests
 
 
-def _rollback_target(target: str, identity: os.stat_result) -> None:
+def _rollback_target(target: str, identity: os.stat_result) -> bool:
     """Inspect ownership only after moving into a private, directory-pinned quarantine.
 
     A concurrent replacement is restored without clobbering a newer target. If
     restoration fails, retain it at the logged recovery path rather than delete it.
+    Return true only if the expected file was removed.
     """
-    parent = os.path.realpath(os.path.dirname(os.path.abspath(target)))
+    # Let the kernel resolve the original path, including any ".." after a
+    # symlink. A missing component must fail instead of being normalized away.
+    parent = os.path.dirname(target) or "."
     name = os.path.basename(target)
     quarantine = ".ingest-recovery-" + uuid.uuid4().hex
     recovery = os.path.join(parent, quarantine, "file")
     parent_fd = private_fd = None
     created = moved = retained = False
+    empty = None
     try:
         parent_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
         os.mkdir(quarantine, 0o700, dir_fd=parent_fd)
         created = True
         private_fd = os.open(quarantine, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0), dir_fd=parent_fd)
+        # An existing regular destination prevents rename from displacing a
+        # directory that appeared after the caller selected the old file.
+        placeholder = os.open("file", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=private_fd)
+        try:
+            empty = os.fstat(placeholder)
+        finally:
+            os.close(placeholder)
         # Never check ownership at the shared pathname then delete that pathname.
         os.rename(name, "file", src_dir_fd=parent_fd, dst_dir_fd=private_fd)
         moved = True
         current = os.stat("file", dir_fd=private_fd, follow_symlinks=False)
-        if (current.st_dev, current.st_ino) != (identity.st_dev, identity.st_ino):
+        owned = os.path.samestat(current, identity)
+        if not owned:
             os.link("file", name, src_dir_fd=private_fd, dst_dir_fd=parent_fd, follow_symlinks=False)
         os.unlink("file", dir_fd=private_fd)
         moved = False
+        return owned
     except OSError:
         retained = moved
         if retained:
             logger.error("Ingest rollback retained a concurrent file at %s", recovery)
+        return False
     finally:
         if private_fd is not None:
+            if not moved and empty is not None:
+                with contextlib.suppress(OSError):
+                    if os.path.samestat(empty, os.stat("file", dir_fd=private_fd, follow_symlinks=False)):
+                        os.unlink("file", dir_fd=private_fd)
             os.close(private_fd)
         if parent_fd is not None:
             if created and not retained:
@@ -1468,7 +1509,7 @@ def _rollback_target(target: str, identity: os.stat_result) -> None:
 
 
 def _same_file(a: str, b: str) -> bool:
-    if os.path.abspath(a) == os.path.abspath(b) or os.path.realpath(a) == os.path.realpath(b):
+    if os.path.realpath(a) == os.path.realpath(b):
         return True
     try:
         return os.path.samefile(a, b)

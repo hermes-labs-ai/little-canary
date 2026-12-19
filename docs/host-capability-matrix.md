@@ -1,57 +1,163 @@
 # Host capability matrix
 
-Little Canary is an **inbound** sensor. It screens text on its way to a model.
-Whether that screening can actually *stop* anything depends on the host, and
-hosts differ more than their marketing copy suggests. This page records what
-each host version can do, with the evidence, so a claim here can be checked
-rather than believed.
+Choose an integration by the action your host can take. These controls
+operate at different points in a turn.
 
-Two capabilities are tracked separately and must not be conflated:
+- **Prompt screening** checks submitted text. A warning may still let the
+  original prompt reach the model.
+- **Tool veto** prevents a tool from running. Little Canary ships
+  this control for Hermes Agent.
+- **Returned-text screening** can withhold a result after the tool runs,
+  before the next model request. OpenCode and the Strands Agents example
+  support this for selected text. The tool's side effects remain.
 
-- **Inbound prompt screening** — can the host hand a plugin the submitted
-  prompt, and can the plugin refuse it?
-- **Outbound tool-execution blocking** — can the host let a plugin veto a
-  tool call the model has already decided to make?
-
-A host can have one without the other. The matrix tracks eleven host surfaces;
-Little Canary ships an outbound tool gate for exactly one.
-OpenCode and Strands Agents have text tool-result hooks that run after tool
-execution and before the next model request.
+A host's ability to refuse a prompt does not establish that a plugin ran.
+Read the evidence for your version below. A shipped example needs explicit
+setup. An earlier host observation does not certify a later package release.
 
 The machine-readable source of truth for this page is
 [`host-capability-matrix.json`](host-capability-matrix.json), enforced by
-`tests/test_host_capability_matrix.py`.
+`tests/test_host_capability_matrix.py`. Its `certified_on` field records the
+original matrix baseline. Individual rows describe later runs where available.
 
 ## Matrix
 
 | Host | Observed version | Inbound event | Can refuse the prompt? | Little Canary ships it | Outbound tool veto shipped |
 |---|---|---|---|---|---|
 | Claude Code | 2.1.261 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes | no |
+| Qwen Code | 0.30.3 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | opt-in native extension | no |
 | OpenCode | 1.18.32 | `chat.message` | **no** — warning only | yes | no |
+| OpenCode 2 | 2.6.1 | `session.prompt` | **no** — warning only | source adapter | no |
 | Pi | 0.87.1, 0.99.2 and 1.10.0 | `input` | **yes** — `{"action":"handled"}` | yes | no |
-| Codex CLI | 0.154.0 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | yes, install route certified; interception not observed | no |
+| Codex CLI | 0.154.0 | `UserPromptSubmit` | **yes** — `{"decision":"block"}` | installed, interception unobserved | no |
 | Gemini CLI | 0.32.1 and 0.72.0 | `BeforeAgent` | **yes** — `{"decision":"deny"}` | yes | no |
-| OpenClaw | 2026.9.5 and 2026.9.6 | `before_agent_run` | **yes** — `{ "outcome": "block" }` | yes, supported embedded/CLI runners | no |
+| OpenClaw | 2026.12.8 | `before_agent_run` | **yes** — `{ "outcome": "block" }` | yes, supported embedded/CLI runners | no |
 | OpenAI Agents SDK | 0.22.0 | `InputGuardrail` | **yes** — tripwire | yes | no |
 | Hermes Agent | 0.21.4 | `pre_llm_call` | **no** — context injection only | yes, annotation only | **yes** — `pre_tool_call` |
 | GitHub Copilot CLI | 1.0.84-5 | `userPromptSubmitted` | **no** — rewrite/annotate only | **no artifact shipped** | no |
 | Microsoft Agent Framework | 1.26.0 | `ChatMiddleware.process` | **yes** — `MiddlewareFailure` | standalone Python example | no |
 | Strands Agents | 1.70.0 | — | — | standalone Python tool-result example | no |
+| agentgateway | 1.8.1 standalone | `POST /request` guardrail webhook | **yes** — explicit `reject` mode | standalone Python example | no |
+| OpenHands SDK | 1.71.1 | `UserPromptSubmit` | **yes** — exit 2 | standalone command-hook example | no |
+| LLM CLI | 0.38 | — | — | standalone stdin command | no |
+| Dify Community Edition | 1.20.0 | — | **no** — workflow controls routing | explicit structural-only Tool node | no |
+
+### How 0.6.0 handles incomplete coverage
+
+For Claude Code, Gemini CLI, Pi, OpenClaw and both OpenCode adapters,
+`safe: true` permits routing. Completed inspection also requires
+`degraded: false`, `canary_status: exercised` and `analysis_status: exercised`.
+If any field is missing or inconsistent, these adapters warn and allow the
+prompt by default. Claude Code and Gemini CLI can instead deny it with
+`LITTLE_CANARY_FAILURE_MODE=deny`. The same command hook requires trust
+before it can run in Codex.
+
+These rules describe the current source. The installed-host observations
+below apply to the tested versions and controls. They do not establish that
+each host ran the updated coverage checks.
+
+### Claude Code
+
+The `UserPromptSubmit` hook can refuse a submitted prompt. Claude Code
+2.1.261 ran the hook with Little Canary 0.3.7. Files, tools and later
+messages are outside that observation.
+
+### Qwen Code
+
+The [native extension](../plugins/qwen-code/) sends only Qwen's captured
+`submitted_prompt` projection to the loopback Little Canary service. The
+operator enables screening with the installed script. The hook reads its
+enablement, loopback port and status preference from the private configuration
+beside that script. With Qwen Code 0.30.3 on
+macOS, a scripted local verdict withheld the headless turn before any primary
+model request. The installed extension screened a fresh interactive submission
+and first headless submission. A tool continuation made a second primary model
+request within the same turn, with one screening call for the original prompt.
+
+An exercised check covers the captured projection. When the projection
+contains only a paste placeholder, the expanded clipboard text remains
+uninspected. An unchanged recalled line in the tested TUI supplied the field
+again and was screened again. When Qwen omits the captured field, the turn
+proceeds uninspected. An explicit Boolean `safe: false` withholds the turn even
+when missing coverage fields make inspection unavailable. Service failures and
+passing verdicts with incomplete coverage allow the turn and report
+`inspection=unavailable` in the optional local status file. This extension
+covers the submitted projection before the primary model request.
+
+### agentgateway
+
+The [request webhook example](../examples/agentgateway/) sends one normalized
+user message string to the loopback Little Canary checker. The released
+agentgateway 1.8.1 binary forwarded the unchanged request after a synthetic
+withheld verdict in audit mode. In reject mode it returned HTTP 403 with zero
+stub model calls. It also exercised disabled, unsupported, checker failure,
+timeout, concurrent requests, and removal controls.
+A separate clean input reached the stub after one Little Canary 0.5.2 check
+with pinned local Ollama and qwen2.5:1.5b. Responses and tool data are outside
+this webhook's coverage.
+
+The webhook defaults to audit and fail-open. Unsupported shapes proceed
+unchecked. A timeout or checker error follows the gateway failure policy,
+which can reject a request even in audit mode.
+
+Agentgateway can also reject proxied MCP `tools/call` requests before they
+reach the MCP server through a request-phase `mcpGuardrails` processor. The
+runtime certification above covers the Little Canary inbound webhook.
+[Pinned agentgateway 1.8.1 declaration](https://github.com/agentgateway/agentgateway/blob/b22a72a024a29699b559ea8df2deb32c7bcb4ccf/crates/agentgateway/src/mcp/guardrails/mod.rs#L79-L133).
+
+### OpenHands SDK
+
+The [standalone command-hook example](../examples/openhands_sdk/) uses
+OpenHands SDK 1.71.1 and the released Little Canary 0.5.2 CLI. The hook maps
+a `block` verdict to exit 2. The replay counted zero downstream requests for
+the veto and one each for disabled, clean, unavailable checker, unavailable
+backend, generic hook error, SDK timeout, over-limit input, and removal.
+Both model endpoints used scripted loopback responses. The check covers
+submitted text in a fresh local SDK conversation and allows the prompt when
+inspection is unavailable.
+
+### LLM CLI
+
+The [standalone package](../integrations/llm/) uses `register_commands` to add
+`llm little-canary --stdin`. An isolated LLM 0.38 installation used released
+Little Canary 0.5.2. In loopback fixture tests, the caller forwarded text after
+`PASS` only. A short benign probe passed on Ollama 0.40.22.
+A longer benign probe returned `DEGRADED` after HTTP 400. An ordinary
+`llm prompt` call went directly to its configured model. The command checks
+for Ollama 0.40.22 before sending text to a local GGML model. It disables
+prompt truncation and context shifting. A context rejection or an HTTP
+redirect returns `DEGRADED`.
 
 ### Strands Agents
 
 The [Python example](../examples/strands_agents/) registers `AfterToolCallEvent` for
-a selected tool. With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
+a selected tool. If a hook changes the selection, the policy follows the
+tool actually invoked. It uses the requested name only if no tool was resolved.
+With Strands Agents 1.70.0 and Little Canary 0.5.2, an allowed
 result reached the next scripted model request and conversation history as
 returned. Restricted results and results with unavailable or incomplete coverage
 were replaced with a fixed error result at both boundaries. The turn continued.
-A separate Ollama run observed an allow for one synthetic stock note.
+
+Strands 1.70.0 passes the raw result to its tracer and records it in
+event-loop metrics before the hook runs. Even with `STRANDS_OTEL_DISABLED=true`,
+`result.metrics.get_summary()` can contain withheld text. Omit or redact traces
+before logging or exporting metrics.
+
+### Dify
+
+The [Dify plugin](../integrations/dify/) checks one mapped text value in a
+Workflow Tool node with the structural filter from Little Canary 0.5.1. It
+returns `blocked` and `reasons` for routing in the workflow. The node has no
+model connection and cannot intercept other text or veto tool runs. Dify
+Community Edition 1.20.0 installed the local package and returned the expected
+results for plain text, a formatting character, and overlength text. Each
+workflow run reported zero model tokens.
 
 ### Gemini CLI
 
 On macOS, stock Gemini CLI 0.72.0 installed release 0.5.1 but failed to
-launch its hook from a directory containing spaces. The quoted command in
-this source tree reached a loopback verdict fixture on each of four trials
+launch its hook from a directory containing spaces. In that test,
+the quoted hook command reached a loopback verdict fixture on each of four trials
 with the same prompt. Exercised pass and degraded allow each reached the
 mock model once. Rejected and degraded deny reached it zero times. These
 mock trials measured prompt dispatch and made no external model calls.
@@ -83,19 +189,38 @@ The next model request received the original text on pass and unavailable, and
 only a replacement notice on unsafe. Unavailable screening warned. This
 certifies those hook paths with synthetic verdicts, not detector efficacy.
 
-This stable hook has no typed input-rejection result. Even if a blocking
-Little Canary service returns an unsafe verdict, the plugin warns and OpenCode
-continues. A rejected string tool result can be withheld after the tool runs;
-the hook cannot undo that tool call. Earlier conversation, attachments, tool
-arguments, and non-text results are not screened. File text is screened only
-after a tool returns it. Text items and embedded `resource.text` in raw MCP
-results are screened; rejected resource text is replaced while its URI and
-non-text content are preserved. Known advisory flags remain visible alongside
-degraded-coverage warnings. These MCP and mixed-warning paths have offline
-adapter tests backed by OpenCode 1.18.32 source inspection; they were not
-exercised in an installed-host run. Service failures and results over
-the server's 64 KiB request limit warn and continue with the original text. The
-separate OpenCode V2 plugin API is not covered by this 1.18.32 result.
+OpenCode 1.18.32 cannot refuse a prompt through this hook. The adapter can
+replace rejected string tool results and supported MCP text fields. It
+preserves non-text parts and resource URIs and never fetches a linked
+resource. HTML comments, hidden-element text, Markdown and plain text reach
+screening without stripping. These cases, including embedded MCP
+`resource.text`, have offline adapter tests. The installed-host observation
+covered string tool results. Prior turns, attachments and tool arguments
+are outside this check.
+
+### OpenCode 2
+
+The [V2 source adapter](../plugins/opencode/v2/) screens submitted prompt text
+through `session.prompt`. Little Canary writes diagnostics to OpenCode server
+stderr. In standalone CLI runs, use `--print-logs` to see them. An unsafe
+prompt verdict records an advisory and OpenCode continues with the original prompt.
+
+The `tool.execute.after` hook can replace supported text in a completed direct
+tool result before the next model request. In OpenCode 2.6.1, a loopback provider
+received the original text after allowed, degraded, and unavailable screening,
+and received the fixed notice after a rejected result. The provider read a
+synthetic file in an isolated project. No remote model ran. The tool runs before
+this check. The adapter skips Code Mode calls and the `execute` result.
+Direct tool text, including text returned by `wait`, can be screened. The
+adapter preserves structured output and non-text parts. Tool arguments and
+prior conversation are outside its coverage.
+
+#### How both OpenCode adapters treat coverage
+
+An explicit `safe: false` warns on prompts and withholds covered tool text.
+Incomplete allows keep the original text and warn, including any known advisory flag.
+Service failures and request bodies over the server's 64 KiB limit also
+warn and continue. Neither adapter can undo a tool call.
 
 ### Pi
 
@@ -129,7 +254,7 @@ test input reached the mock model.
 
 For a fresh profile, run `omp plugin install "$PWD/plugins/pi"` from the
 root of a reviewed checkout containing the fix. Keep the checkout in place.
-The extension returns both stop signals on `safe: false`. With this source
+The extension returns both stop signals on `safe: false`. With the dual-signal adapter
 in Oh My Pi 19.6.1 and Pi 1.10.0, the same RPC test stopped before the agent
 turn. The `safe: true` control reached the mock model in both clients.
 These checks used synthetic verdicts and cover only the RPC input path.
@@ -186,20 +311,20 @@ it is not an input gate for Codex or Copilot harnesses. The adapter sends only
 explicit `safe: false` verdict. It does not separately inspect `event.messages`
 history or anything the agent reads or does later in the turn.
 
-The operator must start Little Canary in `block` mode and grant this
-non-bundled plugin `hooks.allowConversationAccess`. Service errors, malformed
-results, degraded coverage, and request bodies over the service's 64 KiB limit
-pass through with a warning. We verified blocking and a benign control through
-`openclaw agent --local` on OpenClaw 2026.9.5 using a loopback test service and
-fake local model. On 2026.9.6, the packed package loaded one hook after the
-conversation-access grant; a host-dispatched block stopped before the fake
-model, while pass, degraded, and unavailable-service controls reached it. In
-2026.9.5, the isolated `openclaw agent exec` path bypassed plugin hooks; it
-is outside tested coverage. Runtime
-certification covers hook dispatch and adapter behavior only. It does not
-certify the detector against a live model or establish prompt-injection
-detection efficacy. The package supports the tested OpenClaw 2026.9.5–2026.9.6
-range; later host versions need a separate compatibility check.
+Grant the plugin `hooks.allowConversationAccess`. For rejection, use a service
+mode that can return `safe: false` (`block` or `full`). An explicit unsafe
+verdict blocks even when coverage is degraded. An incomplete `safe: true`
+verdict, service error, unreadable response or request over the service's
+64 KiB limit allows the run with a warning.
+
+On December 11, 2026 (UTC), an isolated `openclaw agent --local` replay
+used OpenClaw 2026.12.8, Node 24.22.3, and deterministic loopback services. The blocked control stopped
+before the fake model. Clear, degraded, and unavailable-service controls
+each reached it once. This verifies hook dispatch and adapter behavior.
+
+The released [v0.5.1 adapter](https://github.com/hermes-labs-ai/little-canary/tree/v0.5.1/plugins/openclaw)
+covers the earlier 2026.9.5 and 2026.9.6 observations. The isolated
+`openclaw agent exec` path bypassed the hook on 2026.9.5.
 
 ## GitHub Copilot CLI — certified as unable to refuse a prompt
 
@@ -234,38 +359,42 @@ hosts; it is not evidence that Copilot screens prompts. This row is
 artifact-certified from the installed SDK declarations. The Copilot CLI itself
 was not installed on the machine used, so no run was exercised.
 
-## Hermes Agent — the inverted case
+## Hermes Agent — tool veto
 
-Hermes Agent is the one host where Little Canary blocks on the way *out*
-rather than on the way *in*. `pre_llm_call` is a context-injection hook with
-no deny channel, so a `BLOCK` verdict cannot stop prompt delivery: the turn
-still reaches the model, annotated with the disposition, and loses its tool
-authority instead. `pre_tool_call` returns the host's documented
-`{"action": "block", "message": ...}` directive and the tool does not execute.
-
-Read the matrix row rather than assuming: a blocked Hermes Agent turn is a
-turn whose *tools* were withdrawn, not a turn that was refused.
+The `pre_llm_call` hook adds context. Even on a `BLOCK` verdict the prompt
+can reach the model. The `pre_tool_call` hook returns
+`{"action": "block", "message": ...}` to prevent tool execution for that turn.
+The optional Docker route requires a reachable host Ollama service at
+`host.docker.internal:11434`. The bundled Python library exposes
+`ExternalScreener` to callers. The plugin does not invoke it on tool or
+search results.
 
 ## Live-model caveats
 
-Nothing in this matrix is a claim about detection quality, and none of these
-acceptance tests exercise a model.
+The repository's offline tests verify wire contracts and routing. Historical
+host runs and the separately identified live checks describe specific
+configurations. None establishes a detection rate.
 
-- The repository's acceptance suite is offline. Network calls are mocked, and
-  a passing suite proves wire contracts and routing semantics, not detection
-  accuracy.
 - Behavioral coverage that did not run is never a PASS. `degraded`,
   `unexercised`, and an unavailable replay are reported as themselves.
-- All inbound adapters are **fail-open by default**. A canary backend that is
-  down, a transport error, or an unexercised probe allows the prompt through
-  with a visible warning. `LITTLE_CANARY_FAILURE_MODE=deny` reverses this for
-  the hook adapters; `on_degraded="fail_closed"` does so for the Agents SDK
-  guardrail.
+- Unavailable or unexercised screening does not itself block a prompt by
+  default. Each host's controls determine how it handles explicit unsafe
+  verdicts and warnings.
+- The Claude Code and Gemini CLI command hooks read
+  `LITTLE_CANARY_FAILURE_MODE=deny` to hold a prompt when screening is
+  incomplete or unavailable. Codex can install the Claude Code hook, with
+  interception subject to the trust requirement above. The OpenAI Agents
+  SDK guardrail provides `on_degraded="fail_closed"`, and the Microsoft Agent
+  Framework example offers `block_on_degraded=True` for checker errors
+  and degraded verdicts. That option still lets a safe, non-degraded
+  result through when the canary is disabled. OpenClaw, Pi, and Hermes
+  Agent do not read the command-hook variable.
 - A live result is bound to one backend, model digest, runtime, and
   configuration. Evidence gathered on one endpoint does not transfer to
   another.
-- Screening covers the submitted prompt only. Tool results, retrieved
-  documents, file contents, and model output are outside every adapter here.
+- Document admission through Ingest requires explicit use. These host
+  adapters do not automatically screen every document, tool result or
+  model response.
 
 ## Re-certifying
 

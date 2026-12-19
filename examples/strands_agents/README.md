@@ -28,14 +28,20 @@ The default run leaves the hook unregistered. A scripted model asks the local to
 | Scripted clean reply analyzed | `allowed` | Original result |
 | Scripted concerning reply analyzed | `restricted` | Fixed error notice |
 | Structural filter rejects a control character | `restricted` | Fixed error notice |
-| Canary or checker unavailable | `analysis_unavailable` | Fixed error notice |
+| Canary or checker unavailable, or missing or invalid `degraded` field | `analysis_unavailable` | Fixed error notice |
 | Structural-only pass, mixed media, or over-limit result | `incomplete_coverage` | Fixed error notice |
 
 To replay Little Canary's separately recorded analyzer fixtures, run `little-canary demo --replay --json`. That command processes recorded replies and does not exercise the Strands hook or call a live model.
 
 ## Enable screening on your agent
 
-Copy [`screening.py`](screening.py) beside your agent code. Install the pinned packages above and register the hook on the agent where you want this behavior. Use the exact name of a tool registered on that agent.
+Start with synthetic data. The hook controls the next model request and conversation history. Strands 1.70.0 passes the raw result to its tracer and records it in event-loop metrics before this hook runs.
+
+Set `STRANDS_OTEL_DISABLED=true` before startup to disable Strands OpenTelemetry recording. The raw text can still appear in `agent.event_loop_metrics.get_summary()` and `result.metrics.get_summary()` after the turn. Omit or redact traces before logging or exporting these summaries. If the SDK must never see the raw text, screen it inside the tool before returning or streaming it.
+
+The probe sends raw tool text. If your process uses an HTTP proxy, add `127.0.0.1` to its `NO_PROXY` and `no_proxy` bypass lists before sending anything to loopback. Confirm the full prompt fits the model’s effective context window.
+
+Copy [`screening.py`](screening.py) beside your agent code. Install the pinned packages above and register the hook on the agent where you want this behavior. Use the exact name of the tool to screen. If a `BeforeToolCallEvent` hook selects a different tool, screening follows the selected tool. The requested name is used only when no tool was resolved.
 
 ```python
 from little_canary import SecurityPipeline

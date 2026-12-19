@@ -139,6 +139,39 @@ def test_cli_exit_codes(capsys):
     assert code == 2
 
 
+@pytest.mark.parametrize(("mode", "with_clean", "match_state", "exit_code"), [
+    ("full", True, "block", 2),
+    ("full", False, "block", 1),
+    ("advisory", False, "flag", 1),
+])
+def test_cli_filter_only(capsys, tmp_path, monkeypatch, mode, with_clean, match_state, exit_code):
+    clean = "Could you resend the February invoice?"
+    records = [{"id": "matched", "text": INJECTION}]
+    if with_clean:
+        records.insert(0, {"id": "ordinary", "text": clean})
+    inbox = tmp_path / "inbox.jsonl"
+    inbox.write_text("\n".join(map(json.dumps, records)) + "\n", encoding="utf-8")
+    monkeypatch.setenv("LITTLE_CANARY_TIMEOUT", "unconfigured")
+    with patch("socket.socket.connect", side_effect=AssertionError("unexpected network")) as connect:
+        assert main(["screen", str(inbox), "--filter-only", "--mode", mode]) == exit_code
+    connect.assert_not_called()
+
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert all(record["text"] not in output.out for record in records)
+    batch = json.loads(output.out)
+    assert batch["schema"] == "little-canary-batch/v1"
+    assert batch["counts"]["pass"] == batch["counts"]["degraded"] == 0
+    assert [item["id"] for item in batch["items"]] == [record["id"] for record in records]
+    assert [item["state"] for item in batch["items"]] == (
+        ["unexercised", match_state] if with_clean else [match_state]
+    )
+    for item in batch["items"]:
+        assert item["verdict"]["canary_status"] == "disabled"
+        assert item["verdict"]["analysis_status"] == "not_applicable"
+        assert item["verdict"]["canary_risk_score"] is None
+
+
 def test_cli_bad_input_exit_2(capsys):
     code, out = _run_cli(["screen"], "not json\n", capsys)
     assert code == 2 and "malformed JSON" in out.err

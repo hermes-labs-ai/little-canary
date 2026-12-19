@@ -37,7 +37,10 @@ def _route(verdict: PipelineVerdict) -> str:
         raise TypeError("Expected a Little Canary PipelineVerdict.")
     if verdict.safe is False or (verdict.advisory is not None and verdict.advisory.flagged):
         return "restricted"
-    if verdict.degraded or verdict.canary_status == "failed" or verdict.analysis_status == "failed":
+    # A missing instance field would otherwise inherit the dataclass default False.
+    if vars(verdict).get("degraded") is not False:
+        return "analysis_unavailable"
+    if verdict.canary_status == "failed" or verdict.analysis_status == "failed":
         return "analysis_unavailable"
     if verdict.safe is True and verdict.canary_status == "exercised" and verdict.analysis_status == "exercised":
         return "allowed"
@@ -50,7 +53,10 @@ def screen_tool_result(
     """Return an async result hook. Register it only on agents that opt in."""
 
     async def screen(event: AfterToolCallEvent) -> None:
-        if event.tool_use["name"] != tool_name:
+        # A BeforeToolCallEvent hook can select a different tool for this request.
+        selected = event.selected_tool
+        name = selected.tool_name if selected is not None else event.tool_use["name"]
+        if name != tool_name:
             return
 
         text = _bounded_text(event.result)

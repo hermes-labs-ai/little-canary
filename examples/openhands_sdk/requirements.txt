@@ -1,0 +1,2 @@
+little-canary==0.5.2
+openhands-sdk==1.71.1

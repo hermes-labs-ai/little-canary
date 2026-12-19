@@ -1,0 +1,13 @@
+identity:
+  author: roli-lpci
+  name: little_canary
+  label:
+    en_US: Little Canary
+  description:
+    en_US: Inspect workflow text for structural risk signals without calling a model.
+  icon: little-canary.png
+tools:
+  - tools/screen_text.yaml
+extra:
+  python:
+    source: provider/little_canary.py

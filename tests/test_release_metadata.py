@@ -64,6 +64,24 @@ def test_release_version_surfaces_are_aligned():
     assert _match("CHANGELOG.md", r"^## \[([^\]]+)\] - ") == __version__
 
 
+def test_openclaw_installs_matching_checkout():
+    instructions = _match("plugins/openclaw/README.md", r"^## Install\n([\s\S]*?)(?:^## |\Z)")
+    assert "python3 -m pip install ." in instructions
+    assert "openclaw plugins install ./plugins/openclaw" in instructions
+    assert f"Canary {__version__} service" in _read("plugins/openclaw/README.md")
+
+
+def test_pypi_readme_links_to_repository_examples():
+    readme = _read("README.md")
+    for target in (
+        "blob/main/examples/schema_probe/README.md",
+        "blob/main/docs/examples/README.md",
+        "tree/main/examples/microsoft_agent_framework",
+        "tree/main/examples/strands_agents",
+    ):
+        assert f"](https://github.com/hermes-labs-ai/little-canary/{target})" in readme
+
+
 def test_current_release_metadata_uses_canonical_repository_identity():
     canonical_repository = "https://github.com/hermes-labs-ai/little-canary"
     current_metadata = {
@@ -174,13 +192,19 @@ def test_release_docs_do_not_assert_current_external_registry_state():
         assert "Before publication" not in text, relative_path
 
 
-def _observe_build(steps: list[dict], *, tag: str, fail_tool: str = "") -> tuple[int, list[str]]:
+def _observe_build(steps: list[dict], *, tag: str, fail_tool: str = "", stale: str = "") -> tuple[int, list[str]]:
     """Exercise unconditional Bash steps with offline tool shims."""
     with tempfile.TemporaryDirectory(prefix="canary-build-contract-") as directory:
         root = Path(directory)
         (root / "pyproject.toml").write_text('[project]\nversion = "0.0.0+contract"\n')
+        date = "Unreleased" if stale == "CHANGELOG.md" else "2026-01-01"
+        (root / "CHANGELOG.md").write_text(f"## [0.0.0+contract] - {date}\n")
+        (root / "docs").mkdir()
+        for path in ("README.md", "docs/guide.md", "llms.txt"):
+            pin = "0.0.0+old" if path == stale else "0.0.0+contract"
+            (root / path).write_text(f"python -m pip install little-canary=={pin}\n")
         if sys.version_info < (3, 11):
-            (root / "tomllib.py").write_text("from tomli import load\n")
+            (root / "tomllib.py").write_text("from tomli import load, loads\n")
         log = root / "calls"
         log.touch()
         shim = root / "python"
@@ -255,6 +279,13 @@ def _assert_publish_privileges(workflow: str) -> None:
 
 def test_publish_workflow_keeps_build_privileges_away_from_publishing():
     _assert_publish_privileges(_read(".github/workflows/publish.yml"))
+
+
+@pytest.mark.parametrize("stale", ["CHANGELOG.md", "README.md", "docs/guide.md", "llms.txt"])
+def test_build_rejects_unreleased_or_stale_install_instructions(stale):
+    steps = yaml.safe_load(_read(".github/workflows/publish.yml"))["jobs"]["build"]["steps"]
+    status, calls = _observe_build(steps, tag="v0.0.0+contract", stale=stale)
+    assert status != 0 and calls == []
 
 
 def test_equivalent_executable_publish_commands_are_accepted():
@@ -570,3 +601,11 @@ def test_pi_release_admission(tmp_path, case, allowed):
         capture_output=True, text=True, timeout=10,
     )
     assert (result.returncode == 0) is allowed, result.stderr
+
+
+def test_hermes_agent_mirrors_python_modules():
+    source = ROOT / "little_canary"
+    mirror = ROOT / "integrations/hermes-agent/little_canary"
+    assert {p.name for p in source.glob("*.py")} == {p.name for p in mirror.glob("*.py")}
+    for module in source.glob("*.py"):
+        assert module.read_bytes() == (mirror / module.name).read_bytes(), module.name
