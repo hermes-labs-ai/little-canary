@@ -9,7 +9,7 @@ from threading import Event, Timer
 
 from little_canary import CanaryProbe, CanaryResult
 
-SUPPORTED_OLLAMA_VERSION = "0.40.22"
+SUPPORTED_OLLAMA_VERSIONS = ("0.40.22", "0.40.25")
 
 
 MAX_REPLY_BYTES = 1024 * 1024
@@ -60,14 +60,14 @@ def _supports_context_controls(connection: HTTPConnection) -> bool:
             payload = _read_reply(response)
         except (ValueError, RecursionError):
             return False
-    return isinstance(payload, dict) and payload.get("version") == SUPPORTED_OLLAMA_VERSION
+    return isinstance(payload, dict) and payload.get("version") in SUPPORTED_OLLAMA_VERSIONS
 
 
 class LoopbackOllamaProbe(CanaryProbe):
     """Send one request directly to the selected local Ollama port."""
 
-    def __init__(self, model: str, port: int) -> None:
-        super().__init__(model=model, ollama_url=f"http://127.0.0.1:{port}")
+    def __init__(self, model: str, port: int, timeout: float = 10.0) -> None:
+        super().__init__(model=model, ollama_url=f"http://127.0.0.1:{port}", timeout=timeout)
         self._port = port
 
     def test(self, user_input: str) -> CanaryResult:
