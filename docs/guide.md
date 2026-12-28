@@ -256,6 +256,22 @@ The [Strands Agents example](../examples/strands_agents/) checks a text result a
 
 For an offline walkthrough in a host that supports Agent Skills, install the [Little Canary skill from skills.sh](https://www.skills.sh/hermes-labs-ai/little-canary/little-canary). The skill walks through the analyzer replay. The native [Pi extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) adds screening at Pi's input event.
 
+### AstrBot compatibility
+
+The [AstrBot plugin](https://github.com/hermes-labs-ai/astrbot_plugin_little_canary)
+checks only text you select in **Little Canary → Screen text**. It looks for
+structural patterns locally, without calling a model or changing chat routing.
+
+For plugin `v0.1.1`, test **Install from URL** and **Install from File** (the ZIP)
+on separate clean AstrBot 4.30.4 installations. Restart each and verify that
+both load `little-canary==0.6.0` and give the same results for the dashboard
+examples. The older `v0.1.0` ZIP pins `0.5.1`.
+
+At each core release, test compatibility before deciding whether the plugin
+needs an update. Record the plugin tag, core pin and tested AstrBot version
+for both install paths. Check the website instructions and both README
+languages against the verified downloads.
+
 ### Gemini CLI install
 
 The command hook runs `python3` from Gemini’s PATH. Run `python3 --version` in the same environment and confirm Python 3.9+ before installing. On Windows, the `py -3` launcher alone does not satisfy this requirement. If the hook cannot start, even `LITTLE_CANARY_FAILURE_MODE=deny` cannot emit a denial.
