@@ -149,6 +149,8 @@ We withdrew a false-positive claim after a rerun failed to reproduce it. These e
 
 Report suspected vulnerabilities [privately](https://github.com/hermes-labs-ai/little-canary/blob/main/SECURITY.md). For other bugs, [read the support guide](https://github.com/hermes-labs-ai/little-canary/blob/main/SUPPORT.md) or [open an issue](https://github.com/hermes-labs-ai/little-canary/issues) with a sanitized reproducer. Hermes Labs also offers [paid help diagnosing host configuration](https://hermes-labs.ai/services#offer).
 
+[Spot Downtime](https://spotdowntime.com/open-source) monitors the Little Canary documentation site.
+
 [Guide](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md) · [Agent instructions](https://github.com/hermes-labs-ai/little-canary/blob/main/llms.txt) · [Contributing](https://github.com/hermes-labs-ai/little-canary/blob/main/CONTRIBUTING.md) · [Releases](https://github.com/hermes-labs-ai/little-canary/releases) · [Hermes Labs](https://hermes-labs.ai)
 
 <a id="license"></a>
