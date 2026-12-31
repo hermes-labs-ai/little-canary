@@ -591,6 +591,79 @@ def test_preflight_accepts_only_new_marker_and_refuses_supersession(monkeypatch)
         guard.merge_ready_pr("owner/repo", 155, HEAD, old_state, deadline=60, publication=publication)
 
 
+@pytest.mark.parametrize("when", ["2026-12-31T12:00:01Z", "2026-12-31T12:00:02Z"])
+def test_observed_hold_disappearing_before_publication_never_revives_pass(monkeypatch, when):
+    clock = Clock()
+    old = dict(native_comment(), id="stale", createdAt=when)
+    hold = dict(native_comment(decision="HOLD"), id="stop", createdAt="2026-12-31T12:00:02Z")
+    fresh = dict(native_comment(), id="fresh", createdAt="2026-12-31T12:00:03Z")
+    polls = iter([[], [hold], [old], [fresh]])
+    mock_github(monkeypatch, author=DEPENDABOT, latest=lambda: next(polls))
+    monkeypatch.setattr(guard.time, "monotonic", clock.now)
+    assert guard.await_publication("owner/repo", 155, HEAD, deadline=60, sleep=clock.sleep)["comment_id"] == "fresh"
+
+
+def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkeypatch, tmp_path, capsys):
+    receipt = write_receipt(tmp_path)
+    original = receipt.read_bytes()
+    comments = []
+    clock = Clock()
+    wait = guard.wait_until_ready
+    monkeypatch.setattr(guard, "wait_until_ready", lambda *a: wait(*a, now=clock.now, sleep=clock.sleep))
+
+    def observe(*a, **kw):
+        state = ready_state()
+        state["comment_activity"] = list(comments)
+        state["acceptance"] = guard.independent_review(state, review_file=receipt)
+        return state
+
+    monkeypatch.setattr(guard, "snapshot", observe)
+    monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("stale decision reached dispatch"))
+    args = ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD, "--review-file", str(receipt)]
+    monkeypatch.setattr("sys.argv", args)
+    assert guard.main() == 0
+    assert list(tmp_path.iterdir()) == [receipt]
+    args.append("--merge")
+    comments.append({"id": 1, "body": "Please hold."})
+    assert guard.main() == 1
+    comments.clear()
+    assert guard.main() == 1
+    assert "already used" in capsys.readouterr().err
+    assert receipt.read_bytes() == original
+    used, = set(tmp_path.iterdir()) - {receipt}
+    assert used.stat().st_size == 0 and not used.stat().st_mode & 0o077
+    args.pop()
+    assert guard.main() == 0  # audit remains read-only
+    assert set(tmp_path.iterdir()) == {used, receipt}
+
+
+def test_private_claim_is_exclusive_across_filenames_and_preserves_new_issuance(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    path = write_receipt(tmp_path)
+    duplicate = tmp_path / "duplicate.json"
+    duplicate.touch(mode=0o600)
+    duplicate.write_text(json.dumps(decision(), indent=2), encoding="utf-8")
+    target = {"repo": "owner/repo", "pr": 155, "head": HEAD, "decision": "PASS"}
+
+    def claim(file):
+        try:
+            guard.private_receipt(file, claim=target)
+            return True
+        except ValueError as error:
+            assert "already used" in str(error)
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sum(pool.map(claim, [path, duplicate])) == 1
+    assert guard.private_receipt(path) == guard.private_receipt(duplicate) == decision()
+    fresh = tmp_path / "fresh.json"
+    fresh.touch(mode=0o600)
+    fresh.write_text(json.dumps(decision(evidence="Rechecked objections on attempt two")), encoding="utf-8")
+    assert claim(fresh)
+    assert not claim(path)
+
+
 def test_local_diagnostic_digest_for_dependabot_with_no_receipt(monkeypatch):
     monkeypatch.delenv("GITHUB_ACTIONS")
     mock_github(monkeypatch, author=DEPENDABOT, comments=[dict(native_comment(), body="Disposition")])
@@ -1260,7 +1333,8 @@ def test_controller_merge_rechecks_then_matches_exact_head(monkeypatch):
 
     monkeypatch.setattr(guard, "gh_json", github)
     monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
-    result = guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"))
+    result = guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"),
+                                  publication=state["acceptance"])
     assert calls[0] == "recheck"
     assert calls[1] == MERGE_ARGS
     assert len(calls) == 3
@@ -1289,7 +1363,8 @@ def test_unconfirmed_merge_stops_for_reconciliation(monkeypatch, mutation):
     monkeypatch.setattr(guard, "gh_json", github)
     monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
     with pytest.raises(ValueError, match="Merge unconfirmed"):
-        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"))
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"),
+                             publication=state["acceptance"])
     assert len(calls) == 1
 
 
@@ -1308,17 +1383,18 @@ def test_no_deferred_or_repeat_dispatch_on_unconfirmed_response(monkeypatch, res
     monkeypatch.setattr(guard, "gh_json", github)
     monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
     with pytest.raises(ValueError, match="Merge unconfirmed"):
-        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"))
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"),
+                             publication=state["acceptance"])
     assert writes == [MERGE_ARGS]
 
 
 
 @pytest.mark.parametrize("diagnostic", ["GraphQL: Resource not accessible by integration",
                                         "base branch policy prohibits the merge", "required status check"])
-def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkeypatch, capsys, diagnostic):
+def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkeypatch, capsys, diagnostic, tmp_path):
     state, calls = ready_state(), []
     monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD,
-                                    "--merge", "--review-file", "/test"])
+                                    "--merge", "--review-file", str(write_receipt(tmp_path))])
     monkeypatch.setattr(guard, "wait_until_ready", lambda *args: state)
     monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
 
@@ -1334,9 +1410,9 @@ def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkey
     assert len(calls) == 1
 
 
-def test_cli_subprocess_timeout_fails_closed_before_merge(monkeypatch):
+def test_cli_subprocess_timeout_fails_closed_before_merge(monkeypatch, tmp_path):
     monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD,
-                                     "--merge", "--review-file", "/test"])
+                                     "--merge", "--review-file", str(write_receipt(tmp_path, pr=156))])
 
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired(["gh", "api"], 30)
@@ -1359,9 +1435,9 @@ def test_browser_crlf_disposition_is_accepted():
 
 @pytest.mark.parametrize("diagnostic", [None, "GraphQL: Resource not accessible by integration",
                                         "gh: Resource not accessible by integration"])
-def test_cli_github_failure_reports_diagnostic_and_never_merges(monkeypatch, capsys, diagnostic):
+def test_cli_github_failure_reports_diagnostic_and_never_merges(monkeypatch, capsys, diagnostic, tmp_path):
     monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD,
-                                     "--merge", "--review-file", "/test"])
+                                     "--merge", "--review-file", str(write_receipt(tmp_path, pr=156))])
 
     def failure(*args, **kwargs):
         raise subprocess.CalledProcessError(1, ["gh", "api"], stderr=diagnostic)

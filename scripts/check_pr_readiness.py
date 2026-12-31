@@ -403,8 +403,8 @@ def dispositions(state):
     return accepted
 
 
-def private_receipt(path):
-    """Only read a controller-owned regular file in a private directory."""
+def private_receipt(path, *, claim=None):
+    """Read private evidence. Only an explicit merge claims it for one attempt."""
     if not path.is_absolute() or ".." in path.parts or path.resolve(strict=True) != path:
         raise ValueError("Expected an absolute, canonical non-symlink receipt path")
     if path.is_relative_to(Path(__file__).resolve().parents[1]):
@@ -427,15 +427,26 @@ def private_receipt(path):
         if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
             raise ValueError("Receipt directory must be private to the controller")
         descriptor = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(descriptor, encoding="utf-8") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+                raise ValueError("Expected a private, controller-owned regular file")
+            record = json.load(stream, object_pairs_hook=unique_fields)
+        if claim is not None:
+            if not isinstance(record, dict) or any(record.get(k) != v for k, v in claim.items()):
+                raise ValueError("Expected a matching private PASS before attempting a merge")
+            # Claim before any network read. Keep the evidence unchanged and
+            # never remove the marker, including after failures or timeouts.
+            name = ".little-canary-used-" + fingerprint(record)
+            try:
+                marker = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+            except FileExistsError as error:
+                raise ValueError("Private receipt already used. Inspect prior attempt and issue a new decision") from error
+            os.close(marker)
+        return record
     finally:
         os.close(directory)
-    # Check the opened file, including its link count. Never wait on a FIFO.
-    with os.fdopen(descriptor, encoding="utf-8") as stream:
-        info = os.fstat(stream.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-                or info.st_uid != os.geteuid() or info.st_mode & 0o077):
-            raise ValueError("Expected a private, controller-owned regular file")
-        return json.load(stream, object_pairs_hook=unique_fields)
 
 
 def controller_attempt(state):
@@ -490,6 +501,9 @@ def await_publication(repo, number, head, *, deadline, sleep=time.sleep):
                 # This wakes the guard only. The full snapshot verifies the
                 # writer, chronology and comparison, including all older pages.
                 return {**attempt, "comment_id": comment["id"]}
+        # Never roll back to an older PASS if an observed HOLD disappears.
+        if comment:
+            cutoff = max(cutoff, comment["createdAt"])
         sleep(min(15, remaining(deadline)))
 
 
@@ -734,6 +748,8 @@ def verify_merge(state, *, deadline):
 
 def github_diagnostic(error):
     """Preserve known GitHub failure reasons without echoing arbitrary stderr."""
+    if isinstance(error, OSError):
+        return error.strerror or "Local controller I/O failed"
     if isinstance(error, subprocess.CalledProcessError) and error.stderr:
         for reason in ("GraphQL: Resource not accessible by integration", "gh: Resource not accessible by integration",
                        "base branch policy prohibits the merge",
@@ -757,6 +773,8 @@ def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None, pub
                 or any(publication.get(k) != v for k, v in attempt.items())
                 or not publication.items() <= confirmed["acceptance"].items()):
             raise ValueError("Missing acceptance for this Dependabot controller attempt")
+    elif not publication or publication.get("digest") != confirmed["acceptance"]["digest"]:
+        raise ValueError("Private receipt changed after claim")
     try:
         # The synchronous endpoint rejects queue-only targets. Never enqueue
         # or enable a later merge that could outlive the final observation.
@@ -792,11 +810,14 @@ def main():
         publication = None
         if args.merge and args.review_file is None:
             publication = await_publication(args.repo, args.pr, args.head, deadline=deadline)
+        elif args.merge:
+            target = {"repo": args.repo, "pr": args.pr, "head": args.head, "decision": "PASS"}
+            publication = {"digest": fingerprint(private_receipt(args.review_file, claim=target))}
 
         def fetch():
             state = snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file)
             if publication and not publication.items() <= (state.get("acceptance") or {}).items():
-                raise ValueError("Controller publication superseded or withdrawn. Recheck this attempt")
+                raise ValueError("Controller decision changed or withdrawn. " + "; ".join(holds(state)))
             return state
 
         state = wait_until_ready(fetch, args.quiet_seconds, deadline - time.monotonic())

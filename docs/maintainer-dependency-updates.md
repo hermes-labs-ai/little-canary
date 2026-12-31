@@ -80,6 +80,20 @@ controller control. Never source the file or its path from the PR. The guard
 checks the decision, comparison and role labels on each read. It cannot
 prove who conducted a local review. The controller must verify that separately.
 
+Use one canonical private directory for each controller. A read-only check
+does not consume the decision. With `--merge --review-file`, the guard creates
+an empty, private `.little-canary-used-<digest>` file beside the original
+before contacting GitHub. Only one attempt can claim that exact record, even
+if the process stops or a comment later disappears. Keep the decision and
+its marker for audit. Never remove the marker or copy a decision elsewhere
+to replay it.
+
+After a failed attempt, first verify the PR and target ref without writing.
+Inspect the prior attempt, resolve any objections and repeat the read-only
+check. Only if the PR still needs integration, issue a new private decision
+in the same directory with a fresh attempt reference in `evidence`. Preserve
+the original comparison and review for release handback.
+
 The unattended Dependabot job uses no local file. Only for a same-repository
 PR from the verified Dependabot bot targeting the default branch, a controller
 with repository write access can publish the record with `"maker": "dependabot"`
@@ -99,7 +113,8 @@ local invocation cannot authorize an unattended attempt.
 
 Wait for the verified guard log line before posting. The guard first reads
 the latest issue comment, then waits for a newer, unedited record for this
-attempt. A preposted record cannot activate on retry. The new comment ID
+attempt. The record must be newer than every comment observed while waiting,
+even if a later HOLD disappears. A preposted record cannot activate on retry. The new comment ID
 must survive every full observation and the final recheck. This wait and
 the 120-second quiet window share the same 15-minute deadline.
 
