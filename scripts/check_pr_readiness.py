@@ -436,6 +436,8 @@ def private_receipt(path, *, claim=None):
         if claim is not None:
             if not isinstance(record, dict) or any(record.get(k) != v for k, v in claim.items()):
                 raise ValueError("Expected a matching private PASS before attempting a merge")
+            if record.get("directory_id") != f"{parent.st_dev}:{parent.st_ino}":
+                raise ValueError("Private decision must bind its original controller directory")
             # Claim before any network read. Keep the evidence unchanged and
             # never remove the marker, including after failures or timeouts.
             name = ".little-canary-used-" + fingerprint(record)
@@ -472,7 +474,7 @@ def marker_record(comment):
         return None
 
 
-def await_publication(repo, number, head, *, deadline, sleep=time.sleep):
+def await_publication(repo, number, head, *, deadline, observed=None, sleep=time.sleep):
     """Wait for a new marker before starting the full stability checks."""
     def latest():
         state = {"head": head, "repo": repo, "pr": number}
@@ -485,6 +487,8 @@ def await_publication(repo, number, head, *, deadline, sleep=time.sleep):
         if not isinstance(nodes, list) or len(nodes) > 1 or any(
                 not c or not c.get("id") or not c.get("createdAt") for c in nodes):
             raise ValueError("Incomplete publication history")
+        if nodes and observed is not None:
+            observed.add(("comments", nodes[0]["id"]))
         return state, attempt, nodes[0] if nodes else None
 
     initial, attempt, previous = latest()
@@ -684,11 +688,11 @@ def holds(state):
     return reasons
 
 
-def wait_until_ready(fetch, quiet_seconds, timeout_seconds, *, now=time.monotonic, sleep=time.sleep):
+def wait_until_ready(fetch, quiet_seconds, timeout_seconds, preflight=(), *, now=time.monotonic, sleep=time.sleep):
     deadline = now() + timeout_seconds
     previous = None
     quiet_since = now()
-    seen = set()
+    seen = set(preflight)
 
     def observe():
         state = fetch()
@@ -808,8 +812,9 @@ def main():
             parser.error("--review-file must be an absolute path outside the checkout")
 
         publication = None
+        preflight = set()
         if args.merge and args.review_file is None:
-            publication = await_publication(args.repo, args.pr, args.head, deadline=deadline)
+            publication = await_publication(args.repo, args.pr, args.head, deadline=deadline, observed=preflight)
         elif args.merge:
             target = {"repo": args.repo, "pr": args.pr, "head": args.head, "decision": "PASS"}
             publication = {"digest": fingerprint(private_receipt(args.review_file, claim=target))}
@@ -820,7 +825,7 @@ def main():
                 raise ValueError("Controller decision changed or withdrawn. " + "; ".join(holds(state)))
             return state
 
-        state = wait_until_ready(fetch, args.quiet_seconds, deadline - time.monotonic())
+        state = wait_until_ready(fetch, args.quiet_seconds, deadline - time.monotonic(), preflight)
         merged = None
         if args.merge:
             merged = merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline,

@@ -145,6 +145,8 @@ def test_timeout_never_waives_missing_review():
 
 def write_receipt(tmp_path, **changes):
     path = tmp_path / "review.json"
+    parent = tmp_path.stat()
+    changes.setdefault("directory_id", f"{parent.st_dev}:{parent.st_ino}")
     path.touch(mode=0o600)
     path.write_text(json.dumps(decision(**changes)), encoding="utf-8")
     return path
@@ -603,6 +605,20 @@ def test_observed_hold_disappearing_before_publication_never_revives_pass(monkey
     assert guard.await_publication("owner/repo", 155, HEAD, deadline=60, sleep=clock.sleep)["comment_id"] == "fresh"
 
 
+def test_preflight_disappearance_before_full_snapshot_stops_attempt(monkeypatch, capsys):
+    clock = Clock()
+    old = dict(native_comment(), body="Please hold", createdAt="2026-12-31T11:59:59Z", id="removed")
+    fresh = native_comment()
+    polls = iter([[old], [fresh]])
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[fresh], latest=lambda: next(polls))
+    wait = guard.wait_until_ready
+    monkeypatch.setattr(guard, "wait_until_ready", lambda *a: wait(*a, now=clock.now, sleep=clock.sleep))
+    monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("lost preflight history"))
+    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD, "--merge"])
+    assert guard.main() == 1
+    assert "removed" in capsys.readouterr().err
+
+
 def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkeypatch, tmp_path, capsys):
     receipt = write_receipt(tmp_path)
     original = receipt.read_bytes()
@@ -641,9 +657,10 @@ def test_private_claim_is_exclusive_across_filenames_and_preserves_new_issuance(
     from concurrent.futures import ThreadPoolExecutor
 
     path = write_receipt(tmp_path)
+    record = guard.private_receipt(path)
     duplicate = tmp_path / "duplicate.json"
     duplicate.touch(mode=0o600)
-    duplicate.write_text(json.dumps(decision(), indent=2), encoding="utf-8")
+    duplicate.write_text(json.dumps(record, indent=2), encoding="utf-8")
     target = {"repo": "owner/repo", "pr": 155, "head": HEAD, "decision": "PASS"}
 
     def claim(file):
@@ -656,12 +673,22 @@ def test_private_claim_is_exclusive_across_filenames_and_preserves_new_issuance(
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sum(pool.map(claim, [path, duplicate])) == 1
-    assert guard.private_receipt(path) == guard.private_receipt(duplicate) == decision()
+    assert guard.private_receipt(path) == guard.private_receipt(duplicate) == record
     fresh = tmp_path / "fresh.json"
     fresh.touch(mode=0o600)
-    fresh.write_text(json.dumps(decision(evidence="Rechecked objections on attempt two")), encoding="utf-8")
+    fresh.write_text(json.dumps(dict(record, evidence="Rechecked objections on attempt two")), encoding="utf-8")
     assert claim(fresh)
     assert not claim(path)
+    archive = tmp_path / "archive"
+    archive.mkdir(mode=0o700)
+    moved = path.rename(archive / path.name)
+    with pytest.raises(ValueError, match="directory"):
+        guard.private_receipt(moved, claim=target)
+    assert list(archive.iterdir()) == [moved]
+    assert guard.private_receipt(moved) == record  # retained read-only evidence
+    moved.write_text(json.dumps(decision()), encoding="utf-8")
+    with pytest.raises(ValueError, match="directory"):
+        guard.private_receipt(moved, claim=target)
 
 
 def test_local_diagnostic_digest_for_dependabot_with_no_receipt(monkeypatch):
@@ -1393,8 +1420,10 @@ def test_no_deferred_or_repeat_dispatch_on_unconfirmed_response(monkeypatch, res
                                         "base branch policy prohibits the merge", "required status check"])
 def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkeypatch, capsys, diagnostic, tmp_path):
     state, calls = ready_state(), []
+    receipt = write_receipt(tmp_path)
+    state["acceptance"] = guard.validate_acceptance(state, guard.private_receipt(receipt))
     monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD,
-                                    "--merge", "--review-file", str(write_receipt(tmp_path))])
+                                    "--merge", "--review-file", str(receipt)])
     monkeypatch.setattr(guard, "wait_until_ready", lambda *args: state)
     monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
 

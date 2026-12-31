@@ -70,6 +70,7 @@ IDs. Verify the live default branch and its tip before issuing the record.
   "maker": "claude",
   "reviewer": "codex",
   "decision": "PASS",
+  "directory_id": "<DEVICE>:<INODE>",
   "evidence": "<review reference and verified regression result>"
 }
 ```
@@ -80,8 +81,15 @@ controller control. Never source the file or its path from the PR. The guard
 checks the decision, comparison and role labels on each read. It cannot
 prove who conducted a local review. The controller must verify that separately.
 
-Use one canonical private directory for each controller. A read-only check
-does not consume the decision. With `--merge --review-file`, the guard creates
+Use one canonical private directory for each controller. At issuance, get
+the device and inode from that directory and put the result in `directory_id`.
+
+```bash
+python3 -c 'import os,sys; s=os.stat(sys.argv[1]); print(f"{s.st_dev}:{s.st_ino}")' "$PRIVATE_DIRECTORY"
+```
+
+Read-only checks do not require this field or consume the decision. With
+`--merge --review-file`, the guard verifies the directory identity and creates
 an empty, private `.little-canary-used-<digest>` file beside the original
 before contacting GitHub. Only one attempt can claim that exact record, even
 if the process stops or a comment later disappears. Keep the decision and
@@ -114,11 +122,13 @@ local invocation cannot authorize an unattended attempt.
 Wait for the verified guard log line before posting. The guard first reads
 the latest issue comment, then waits for a newer, unedited record for this
 attempt. The record must be newer than every comment observed while waiting,
-even if a later HOLD disappears. A preposted record cannot activate on retry. The new comment ID
-must survive every full observation and the final recheck. This wait and
+even if a later HOLD disappears. A preposted record cannot activate on retry.
+All comments seen while waiting, including the new decision, must survive
+every full observation and the final recheck. This wait and
 the 120-second quiet window share the same 15-minute deadline.
 
-Use public evidence only. The latest marked comment by GitHub creation
+Use public evidence only. Omit private paths, `directory_id`, `activity_digest`
+and `recovery_comment` from unattended records. The latest marked comment by GitHub creation
 time must be unedited and match the current comparison. A stale, malformed
 or incomplete record holds even if an earlier record passed. Conflicting
 records with the same timestamp also hold. Withdraw acceptance by posting
