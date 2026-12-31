@@ -578,6 +578,57 @@ def test_manifest_records_input_sha256_for_stdin(paths, capsys, buffered):
     assert run["export_requested"] is False
 
 
+@pytest.mark.parametrize("newline", ["", None])
+def test_prefetched_stdin_reads_remaining_raw_lines_and_stays_open(paths, capsys, newline):
+    tail = b'"two"\r\n'
+    stdin = io.TextIOWrapper(io.BytesIO('"café"\r\n'.encode() + tail),
+                             encoding="utf-8", errors="strict", newline=newline)
+    assert "café" in stdin.readline()
+    code, out, pipeline = _run(
+        ["ingest", "-", "--manifest", str(paths.manifest), "--json"], capsys, stdin=stdin,
+    )
+    assert code == 0 and pipeline.calls == 1
+    assert not stdin.closed and stdin.read() == ""
+    assert json.loads(out.out)["run"]["input_sha256"] == hashlib.sha256(tail).hexdigest()
+
+
+@pytest.mark.parametrize("data, expected", [(b'"one"\r\n"two"\n', 0), (b'"\xff"\n', 3)])
+def test_ingest_stdin_buffer_remains_open_after_result(paths, capsys, data, expected):
+    stdin = _byte_stdin(data)
+    code, _, _ = _run(
+        ["ingest", "-", "--manifest", str(paths.manifest)], capsys, stdin=stdin,
+    )
+    assert code == expected
+    assert not stdin.closed
+    stdin.seek(0)
+    assert stdin.read()
+
+
+class _NonSeekableBuffer(io.BytesIO):
+    def seekable(self):
+        return False
+
+
+@pytest.mark.parametrize("prefetch", [False, True])
+def test_nonseekable_stdin_preserves_digest_or_fails_closed(paths, capsys, prefetch):
+    data = b'"one"\r\n"two"\r\n'
+    stdin = io.TextIOWrapper(_NonSeekableBuffer(data), encoding="utf-8", errors="strict")
+    if prefetch:
+        assert stdin.readline() == '"one"\n'
+    code, out, pipeline = _run(
+        ["ingest", "-", "--manifest", str(paths.manifest), "--json"], capsys, stdin=stdin,
+    )
+    assert not stdin.closed
+    if prefetch:
+        assert code == 3 and pipeline.calls == 0
+        assert "cannot verify exact input bytes" in out.err
+        assert not paths.manifest.exists()
+        assert stdin.readline() == '"two"\n'
+    else:
+        assert code == 0 and pipeline.calls == 2
+        assert json.loads(out.out)["run"]["input_sha256"] == hashlib.sha256(data).hexdigest()
+
+
 def test_stdin_is_decoded_as_strict_utf8_regardless_of_stream_encoding(paths, capsys):
     # The stand-in would decode these bytes happily as latin-1; the CLI must not.
     code, out, p = _run(["ingest", "-", "--manifest", str(paths.manifest), "--export", str(paths.export)],
