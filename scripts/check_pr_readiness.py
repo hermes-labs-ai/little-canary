@@ -274,10 +274,14 @@ def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     ]
     result["checks"] = commit_checks(repo, number, head, deadline=deadline)
     result["acceptance"] = independent_review(result, deadline=deadline, review_file=review_file)
-    # Recheck native decisions and the live PR after checks and permission
-    # lookups. The file read is last so no network wait can hide a withdrawal.
+    # Recheck the live PR and comments after CI and permission lookups.
     if read_connection(result, "comments", deadline=deadline) != result["comments"]:
         raise ValueError("PR comments changed during readiness query")
+    # Pagination may take time. Read permissions again without a cached
+    # result, then check the file last so a network wait cannot hide a withdrawal.
+    if result["acceptance"] and any(ACCEPTANCE_MARKER in c["body"] for c in result["comments"]):
+        if independent_review(result, deadline=deadline, review_file=review_file) != result["acceptance"]:
+            raise ValueError("Controller decision changed during readiness query")
     if review_file is not None and result["acceptance"] is not None:
         if validate_acceptance(result, private_receipt(review_file)) != result["acceptance"]:
             raise ValueError("Private decision changed during readiness query")
@@ -391,6 +395,8 @@ def independent_review(state, *, deadline=None, review_file=None):
         local = validate_acceptance(state, receipt)
         if local is None:
             return None
+        if "recovery_comment" in receipt and "activity_digest" in receipt:
+            return None
         recovery = receipt.get("recovery_comment")
         inspected = receipt.get("activity_digest")
 
@@ -413,7 +419,7 @@ def independent_review(state, *, deadline=None, review_file=None):
     # Select before checking current association and permissions. Removing
     # a former controller must not hide their later withdrawal.
     marked = [c for c in state["comments"] if ACCEPTANCE_MARKER in c["body"]]
-    if any(not c.get("createdAt") for c in marked):
+    if any(not c.get("createdAt") for c in state["comments"]):
         return None
     selected_at = None
     selected = local
@@ -446,16 +452,24 @@ def independent_review(state, *, deadline=None, review_file=None):
         selected_at = comment["createdAt"]
     if recovery and not recovered:
         return None
-    # An edit can remove the only marker. Current write access cannot prove
-    # who could issue a withdrawal at the time of the edit.
-    cutoff = selected_at or ""
+    # A plain comment can raise a hold. Never guess intent from wording or
+    # current permissions. Require a decision after the last observed activity.
     deletion = state["deletion"]
-    edits = sorted(fingerprint(c) for c in state["comments"]
-                   if c["lastEditedAt"] and c["lastEditedAt"] >= cutoff)
-    if (deletion and deletion["createdAt"] >= cutoff) or edits:
-        if selected_at:
+    if selected_at:
+        if inspected is not None or (deletion and deletion["createdAt"] >= selected_at):
             return None
-        digest = fingerprint({"deletion": deletion, "edits": edits})
+        for comment in state["comments"]:
+            if comment["lastEditedAt"] and comment["lastEditedAt"] >= selected_at:
+                return None
+            if ACCEPTANCE_MARKER not in comment["body"] and comment["createdAt"] >= selected_at:
+                return None
+        return selected
+    # A private file has no GitHub timestamp. Bind it to all issue comments
+    # inspected by its controller, including ordinary objections and edits.
+    if state["dependabot"] and not local:
+        return None
+    if state["comments"] or deletion:
+        digest = fingerprint({"deletion": deletion, "comments": sorted(map(fingerprint, state["comments"]))})
         state["activity_digest"] = digest
         if not local or inspected != digest:
             return None
@@ -507,7 +521,7 @@ def holds(state):
     if not state.get("acceptance"):
         reasons.append("missing independent review for current head and target")
         if state.get("activity_digest"):
-            reasons.append("inspect edits or deletions before issuing a new private review, activity_digest="
+            reasons.append("inspect comments, edits and deletions before issuing a new private review, activity_digest="
                            + state["activity_digest"])
     unresolved = [thread["id"] for thread in state["reviewThreads"] if not thread["isResolved"]]
     if unresolved:
@@ -546,6 +560,8 @@ def wait_until_ready(fetch, quiet_seconds, timeout_seconds, *, now=time.monotoni
         # Check the deadline before considering a late result ready.
         if observed >= deadline:
             raise ValueError("Readiness timeout elapsed: " + "; ".join(holds(state)))
+        if state.get("activity_digest") and not state.get("acceptance"):
+            raise ValueError("; ".join(holds(state)))
         current = fingerprint(state)
         if current != previous:
             quiet_since = observed

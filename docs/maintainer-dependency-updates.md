@@ -88,8 +88,9 @@ or incomplete record holds even if an earlier record passed. Conflicting
 records with the same timestamp also hold. Withdraw acceptance by posting
 a new record with `"decision": "HOLD"`. Never edit or delete an earlier
 record to withdraw it. A misplaced marker or a marker from an unverified
-publisher holds the comparison. If a comment was edited or GitHub reports a deletion
-at or after the decision, inspect the history and post a fresh record.
+publisher holds the comparison. Post dispositions first, then acceptance.
+Any ordinary issue comment, edit or deletion at or after acceptance requires
+inspection and a fresh decision, even when the change was a routine bot update.
 The deletion event does not reveal the missing text.
 Only an owner, member or collaborator with verified write access qualifies.
 If the latest publisher lacks write access, the attempt stops. Inspect
@@ -99,13 +100,12 @@ permissions or remember an earlier run. The controller must verify authority
 at publication and check for revocations across runs.
 Use one route per comparison. Conflicting records block integration.
 
-On an ordinary PR an edit or deletion can hide a withdrawal. Current
-membership cannot establish past access. If there is no surviving marker,
-inspect the history and resolve all objections before issuing a fresh
-private decision. Include
-the `activity_digest` reported by the guard and document the inspection
-in `evidence`. A later edit or deletion invalidates that digest. If the
-history cannot be established, hold the comparison.
+On an ordinary PR, a comment can raise a hold and an edit or deletion can
+hide one. With no surviving marker, finish dispositions and run the read-only
+guard. When comments or deletions exist, it reports `activity_digest` before
+polling. Inspect the history, resolve objections, then issue a fresh private
+decision with that digest and the inspection in `evidence`. Any change to the
+comments invalidates the digest. If the history cannot be established, hold.
 
 If a marker is still visible on an ordinary PR, the controller must resolve
 the history and post a fresh marker with `repo`,
@@ -113,6 +113,8 @@ the history and post a fresh marker with `repo`,
 and `"decision": "LOCAL_ONLY"`. Obtain a fresh private decision for this
 comparison and add `"recovery_comment": "<GRAPHQL_COMMENT_ID>"` naming that
 correction to the private JSON. The correction alone cannot grant acceptance.
+Use either `recovery_comment` for a visible marker or `activity_digest` for
+unmarked activity. Never include both. Omit both when there is no activity.
 
 ### Handle findings from any reviewer
 
@@ -214,8 +216,10 @@ code. It downloads the guard from the controller's own default-branch commit
 validated head. All existing review, check, disposition, and quiet-window holds
 still apply. A per-PR concurrency group cancels superseded write jobs.
 GitHub Actions has no review-thread-resolution trigger. The running guard observes
-resolutions while polling; after a timeout, thread resolution, disposition comment,
-or transient API failure, rerun the existing notification run:
+resolutions while polling. After a timeout, inspect changes, complete any
+dispositions, and post fresh acceptance if required. A new acceptance comment
+alone does not start the workflow. After a timeout or transient API failure,
+rerun the existing notification run once readiness has been restored.
 
 ```bash
 gh run rerun <RUN_ID> --repo hermes-labs-ai/little-canary

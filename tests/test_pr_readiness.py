@@ -303,6 +303,29 @@ def test_withdrawal_during_final_graphql_read_prevents_merge(monkeypatch, tmp_pa
         guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=receipt)
 
 
+def test_revocation_during_closing_comment_read_blocks_dispatch(monkeypatch):
+    reads = 0
+
+    def finish_comments(pr):
+        nonlocal reads
+        reads += 1
+
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()], last=finish_comments)
+    original = guard.gh_json
+
+    def revoke(*args, **kwargs):
+        if reads == 4 and args[1].endswith("/controller/permission"):
+            return {"permission": "read"}
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(guard, "gh_json", revoke)
+    state = guard.snapshot("owner/repo", 155, HEAD)
+    assert guard.holds(state) == []
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("attempted merge after access loss"))
+    with pytest.raises(ValueError, match="fresh record"):
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
+
+
 def test_replaced_review_invitation_restarts_stability_window():
     assert "requestedReviewer { __typename ... on Node { id } }" in guard.CONNECTIONS["reviewRequests"]
     clock = Clock()
@@ -736,17 +759,22 @@ def test_later_controller_activity_cannot_restore_an_old_pass(monkeypatch, event
     assert guard.independent_review(state)["reviewer"] == "codex"
 
 
-def test_edits_before_new_decision_and_unmarked_outside_comments_do_not_hold(monkeypatch):
+@pytest.mark.parametrize("created", ["2026-12-31T12:00:00Z", "2026-12-31T12:00:01Z"])
+def test_ordinary_comment_holds_until_fresh_decision_after_all_activity(monkeypatch, created):
     state = ready_state()
     edited = dict(native_comment(), author={"login": "reader"}, authorAssociation="NONE", id="earlier",
-                  body="Unrelated", createdAt="2026-12-31T11:59:58Z", lastEditedAt="2026-12-31T11:59:59Z")
-    newer = dict(edited, id="later", createdAt="2026-12-31T12:00:01Z", lastEditedAt=None)
-    state.update(dependabot=True, comments=[native_comment(), edited, newer])
+                  body="Bot summary", createdAt="2026-12-31T11:59:58Z", lastEditedAt="2026-12-31T11:59:59Z")
+    state.update(dependabot=True, comments=[native_comment(), edited])
 
     def permission(api, endpoint, **kwargs):
         return {"permission": "write" if endpoint.endswith("/controller/permission") else "read"}
 
     monkeypatch.setattr(guard, "gh_json", permission)
+    assert guard.independent_review(state)["reviewer"] == "codex"
+    newer = dict(native_comment(), id="later", createdAt=created, body="Please hold this merge until I check.")
+    state["comments"].insert(0, newer)
+    assert guard.independent_review(state) is None
+    state["comments"].append(dict(native_comment(), id="fresh", createdAt="2026-12-31T12:00:02Z"))
     assert guard.independent_review(state)["reviewer"] == "codex"
 
 
@@ -790,6 +818,8 @@ def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_
     state["comments"].append(marker)
     assert guard.independent_review(state) is None
     assert guard.independent_review(state, review_file=receipt) is None
+    both = write_receipt(tmp_path, recovery_comment="second", activity_digest="unmarked")
+    assert guard.independent_review(state, review_file=both) is None
     receipt = write_receipt(tmp_path, recovery_comment="second")
     assert guard.independent_review(state, review_file=receipt)["reviewer"] == "codex"
     marker["lastEditedAt"] = "2026-12-31T12:00:02Z"
@@ -798,12 +828,14 @@ def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_
     assert guard.independent_review(state, review_file=receipt) is None
 
 
-@pytest.mark.parametrize("event", ["edit", "delete", "former_writer"])
+@pytest.mark.parametrize("event", ["edit", "delete", "former_writer", "new_comment"])
 def test_fresh_private_review_can_acknowledge_inspected_non_marker_activity(monkeypatch, tmp_path, event):
     state = ready_state()
     permission = "read" if event == "former_writer" else "write"
     monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": permission})
-    if event != "delete":
+    if event == "new_comment":
+        state["comments"] = [dict(native_comment(), body="Check this before merging.")]
+    elif event != "delete":
         state["comments"] = [dict(native_comment(), body="Corrected spelling", lastEditedAt="now")]
     else:
         state["deletion"] = {"createdAt": "now", "id": "event"}
@@ -811,8 +843,14 @@ def test_fresh_private_review_can_acknowledge_inspected_non_marker_activity(monk
     assert state["acceptance"] is None
     digest = state["activity_digest"]
     assert any(digest in reason for reason in guard.holds(state))
+    with pytest.raises(ValueError, match=digest):
+        guard.wait_until_ready(lambda: state, 120, 900, now=lambda: 0,
+                               sleep=lambda _: pytest.fail("inspection needed before polling"))
     receipt = write_receipt(tmp_path, activity_digest=digest, evidence="Independently inspected corrected spelling")
     assert guard.independent_review(state, review_file=receipt)["reviewer"] == "codex"
+    state["comments"].append(dict(native_comment(), id="new", body="Do not merge"))
+    assert guard.independent_review(state, review_file=receipt) is None
+    state["comments"].pop()
     state["deletion"] = {"createdAt": "now", "id": "next-event"}
     assert guard.independent_review(state, review_file=receipt) is None
 
