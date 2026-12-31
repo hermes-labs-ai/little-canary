@@ -1,6 +1,6 @@
 """Merge/release guard for the independent controller; read-only unless --merge.
 
-Missing reviews fail closed. Every nonempty review body needs an explicit
+Missing independent acceptance fails closed. Every nonempty review body needs an explicit
 controller disposition. API visibility does not include other users' private drafts.
 """
 
@@ -10,8 +10,9 @@ import json
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-EXPECTED_REVIEWERS = {"sourcery-ai", "copilot-pull-request-reviewer"}
+ACCEPTANCE_MARKER = "<!-- little-canary-independent-review/v1 -->"
 DISPOSITION_MARKER = "<!-- little-canary-review-disposition/v1 -->"
 TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 QUERY = """
@@ -20,7 +21,7 @@ query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
     pullRequest(number:$number) {
       headRefOid
       reviewDecision
-      baseRef { branchProtectionRule { requiredStatusCheckContexts } }
+      baseRef { name target { oid } branchProtectionRule { requiredStatusCheckContexts } }
       CONNECTION(first:100, after:$cursor) {
         nodes { FIELDS }
         pageInfo { hasNextPage endCursor }
@@ -33,7 +34,7 @@ CONNECTIONS = {
     "reviews": "id state submittedAt updatedAt author { login } commit { oid } body",
     "reviewThreads": "id isResolved isOutdated",
     "reviewRequests": "requestedReviewer { __typename }",
-    "comments": "id author { login } authorAssociation body createdAt updatedAt",
+    "comments": "id author { login } authorAssociation body createdAt updatedAt lastEditedAt",
 }
 CHECKS_QUERY = """
 query($owner:String!, $name:String!, $number:Int!, $head:String!, $cursor:String) {
@@ -149,9 +150,9 @@ def check_run_order(check):
     return order
 
 
-def _snapshot(repo, number, head, *, deadline=None):
+def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     owner, name = repo.split("/", 1)
-    result = {"head": head}
+    result = {"head": head, "repo": repo, "pr": number}
     for connection, fields in CONNECTIONS.items():
         nodes = []
         cursor = None
@@ -173,6 +174,12 @@ def _snapshot(repo, number, head, *, deadline=None):
             rule = pr["baseRef"]["branchProtectionRule"]
             if rule is None:
                 raise ValueError("No classic required-context policy; refusing to infer completeness from reported checks")
+            target = pr["baseRef"]["target"]["oid"]
+            branch = pr["baseRef"]["name"]
+            if not target or not branch:
+                raise ValueError("Missing target identity")
+            if result.setdefault("base", target) != target or result.setdefault("branch", branch) != branch:
+                raise ValueError("PR target changed during readiness query")
             result["required_contexts"] = rule["requiredStatusCheckContexts"]
             page = pr[connection]
             nodes.extend(page["nodes"])
@@ -189,6 +196,7 @@ def _snapshot(repo, number, head, *, deadline=None):
         {key: comment[key] for key in ("id", "created_at", "updated_at", "body")}
         for page in pages for comment in page
     ]
+    result["acceptance"] = independent_review(result, deadline=deadline, review_file=review_file)
     result["checks"] = commit_checks(repo, number, head, deadline=deadline)
     current = gh_json("pr", "view", str(number), "--repo", repo, "--json", "headRefOid,reviewDecision",
                       deadline=deadline)
@@ -202,11 +210,11 @@ def fingerprint(state):
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
-def snapshot(repo, number, head, *, deadline=None):
+def snapshot(repo, number, head, *, deadline=None, review_file=None):
     # These are repeated observations, not an atomic GitHub transaction. Include
     # all review/body/thread/comment/check activity, rather than only the head.
-    first = _snapshot(repo, number, head, deadline=deadline)
-    confirmed = _snapshot(repo, number, head, deadline=deadline)
+    first = _snapshot(repo, number, head, deadline=deadline, review_file=review_file)
+    confirmed = _snapshot(repo, number, head, deadline=deadline, review_file=review_file)
     if fingerprint(first) != fingerprint(confirmed):
         raise ValueError("Review or check activity changed during readiness query; restart the quiet window")
     return confirmed
@@ -250,6 +258,64 @@ def dispositions(state):
     return accepted
 
 
+def independent_review(state, *, deadline=None, review_file=None):
+    """Read the latest controller decision, never infer it from a bot's presence."""
+    # Read only an explicit controller path. Recheck on every snapshot.
+    local = None
+    if review_file is not None:
+        path = review_file.resolve(strict=True)
+        if path.is_relative_to(Path.cwd().resolve()) or not path.is_file():
+            raise ValueError("Local receipt must be a file outside the working directory")
+        local = validate_acceptance(state, json.loads(path.read_text(encoding="utf-8")))
+        if local is None:
+            return None
+
+    # GitHub verifies the publisher's access, not separation of local sessions.
+    # A newer withdrawal, malformed record or stale comparison must not fall
+    # back to an earlier PASS. A controller posts a fresh record after changes.
+    for comment in reversed(state["comments"]):
+        body = comment["body"].replace("\r\n", "\n")
+        if not body.startswith(ACCEPTANCE_MARKER + "\n"):
+            continue
+        login = (comment.get("author") or {}).get("login")
+        if not login or comment["authorAssociation"] not in TRUSTED_ASSOCIATIONS:
+            continue
+        permission = gh_json("api", f"repos/{state['repo']}/collaborators/{login}/permission",
+                             deadline=deadline)
+        if permission["permission"] not in {"admin", "write", "maintain"}:
+            continue
+        if comment["lastEditedAt"] is not None:
+            return None
+        try:
+            record = json.loads(body.split("\n", 1)[1])
+        except ValueError:
+            return None
+        native = validate_acceptance(state, record)
+        # Conflicting routes require reconciliation, never choose the easier one.
+        if local is not None and native != local:
+            return None
+        return native
+    return local
+
+
+def validate_acceptance(state, record):
+    if not isinstance(record, dict) or record.get("decision") != "PASS":
+        return None
+    if not isinstance(record.get("pr"), int) or isinstance(record["pr"], bool):
+        return None
+    if any(record.get(key) != state[key] for key in ("repo", "pr", "head", "branch", "base")):
+        return None
+    maker, reviewer = record.get("maker"), record.get("reviewer")
+    if maker not in ("claude", "codex", "external", "dependabot", "human"):
+        return None
+    if reviewer not in ("claude", "codex", "human") or maker == reviewer:
+        return None
+    evidence = record.get("evidence")
+    if not isinstance(evidence, str) or not evidence.strip():
+        return None
+    return {"reviewer": reviewer, "digest": fingerprint(record)}
+
+
 def holds(state):
     reasons = []
     required = set(state["required_contexts"])
@@ -267,15 +333,16 @@ def holds(state):
             reasons.append("required check not passing: " + name)
     if not required or not required <= found:
         reasons.append("required checks are missing")
-    if state["reviewDecision"] == "CHANGES_REQUESTED":
-        reasons.append("GitHub review decision is changes requested")
-    if state["reviewRequests"]:
-        reasons.append("review requests remain pending")
+    if state["reviewDecision"] not in (None, "APPROVED"):
+        reasons.append("GitHub review decision: " + state["reviewDecision"])
+    # Requests remain in the quiet-window fingerprint. GitHub's review
+    # decision, actual pending reviews and objections are separate holds.
+    if not state.get("acceptance"):
+        reasons.append("missing independent review for current head and target")
     unresolved = [thread["id"] for thread in state["reviewThreads"] if not thread["isResolved"]]
     if unresolved:
         reasons.append("unresolved review threads: " + ", ".join(unresolved))
     latest = {}
-    submitted = set()
     disposed = dispositions(state)
     for review in state["reviews"]:
         author = (review.get("author") or {}).get("login", "").removesuffix("[bot]")
@@ -293,15 +360,9 @@ def holds(state):
                 latest[author] = (order, review["state"])
         if review.get("body", "").strip() and (review["id"], fingerprint(review)) not in disposed:
             reasons.append(f"undisposed review body: {review['id']} digest={fingerprint(review)}")
-        if (review["state"] in {"COMMENTED", "APPROVED"}
-                and (review.get("commit") or {}).get("oid") == state["head"]):
-            submitted.add(author)
     for author, (_, status) in latest.items():
         if status == "CHANGES_REQUESTED":
             reasons.append("changes requested: " + author)
-    missing = EXPECTED_REVIEWERS - submitted
-    if missing:
-        reasons.append("missing head-specific review submissions: " + ", ".join(sorted(missing)))
     return reasons
 
 
@@ -331,10 +392,10 @@ def wait_until_ready(fetch, quiet_seconds, timeout_seconds, *, now=time.monotoni
         sleep(min(15, deadline - now()))
 
 
-def merge_ready_pr(repo, number, head, state, *, deadline):
+def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
     # Kept inside the controller process so there is no separate CLI handoff
     # between the final complete review recheck and the head-matched merge.
-    confirmed = snapshot(repo, number, head, deadline=deadline)
+    confirmed = snapshot(repo, number, head, deadline=deadline, review_file=review_file)
     remaining(deadline)
     if fingerprint(confirmed) != fingerprint(state) or holds(confirmed):
         raise ValueError("Readiness changed before merge; restart controller verification")
@@ -347,6 +408,7 @@ def main():
     parser.add_argument("--repo", required=True)
     parser.add_argument("--pr", type=int, required=True)
     parser.add_argument("--head", required=True)
+    parser.add_argument("--review-file", type=Path, help="Trusted local controller receipt outside the checkout")
     parser.add_argument("--quiet-seconds", type=int, default=120)
     parser.add_argument("--timeout-seconds", type=int, default=900)
     parser.add_argument("--merge", action="store_true", help="Independent controller only: recheck and merge exact head")
@@ -355,18 +417,21 @@ def main():
         parser.error("quiet window must be at least 120 seconds and less than the timeout")
     deadline = time.monotonic() + args.timeout_seconds
     try:
+        if args.review_file is not None and not args.review_file.is_absolute():
+            parser.error("--review-file must be an absolute path outside the working directory")
         state = wait_until_ready(
-            lambda: snapshot(args.repo, args.pr, args.head, deadline=deadline),
+            lambda: snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file),
             args.quiet_seconds, args.timeout_seconds
         )
         if args.merge:
-            merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline)
-    except (ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline, review_file=args.review_file)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         if isinstance(error, subprocess.CalledProcessError) and error.stderr:
             print(error.stderr.rstrip(), file=sys.stderr)
         return 1
     print(json.dumps({"head": args.head, "merged": args.merge,
+                      "acceptance": state["acceptance"], "base": state["base"],
                       "unresolved_threads": sum(not thread["isResolved"] for thread in state["reviewThreads"]),
                       "quiet_seconds": args.quiet_seconds,
                       "reviews": [{"id": review["id"], "digest": fingerprint(review),

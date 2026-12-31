@@ -18,8 +18,19 @@ def review(author, submitted, state="COMMENTED", head=HEAD):
             "state": state, "commit": {"oid": head}, "body": ""}
 
 
+BASE = "a" * 40
+
+
+def decision(**changes):
+    return {"repo": "owner/repo", "pr": 155, "head": HEAD, "base": BASE, "branch": "main",
+            "maker": "claude", "reviewer": "codex", "decision": "PASS",
+            "evidence": "Checked exact diff and repeated the regression test.", **changes}
+
+
 def ready_state():
-    return {"head": HEAD, "reviewDecision": None, "reviews": [
+    return {"head": HEAD, "repo": "owner/repo", "pr": 155, "branch": "main", "base": BASE,
+            "acceptance": {"reviewer": "codex", "digest": guard.fingerprint(decision())},
+            "reviewDecision": None, "reviews": [
         review("sourcery-ai", "2026-10-20T19:00:46Z"),
         review("copilot-pull-request-reviewer", "2026-10-20T19:01:20Z"),
     ], "reviewRequests": [], "reviewThreads": [],
@@ -41,7 +52,7 @@ def test_pr155_successful_check_before_and_after_late_reviews_stays_held():
     ]
     reasons = guard.holds(at_merge)
     assert any("unresolved" in reason for reason in reasons)
-    assert any("copilot" in reason for reason in reasons)
+    assert all(thread["id"] in reasons[0] for thread in at_merge["reviewThreads"])
     after_merge = ready_state()
     after_merge["reviewThreads"] = at_merge["reviewThreads"] + [
         {"id": f"copilot-{index}", "isResolved": False, "isOutdated": False} for index in range(2)
@@ -53,13 +64,13 @@ def test_pr155_successful_check_before_and_after_late_reviews_stays_held():
 def test_readiness_fails_closed(case):
     state = ready_state()
     if case == "stale":
-        state["reviews"][0]["commit"]["oid"] = "older-head"
+        state["acceptance"] = guard.validate_acceptance(state, decision(head="older-head"))
     elif case == "missing":
-        state["reviews"] = []
+        state["acceptance"] = None
     elif case == "pending":
         state["reviews"].append(review("reviewer", None, "PENDING"))
     elif case == "requested":
-        state["reviewRequests"] = [{"requestedReviewer": {"__typename": "User"}}]
+        state["reviewDecision"] = "REVIEW_REQUIRED"
     elif case == "changes":
         state["reviews"].extend([review("reviewer", "now", "CHANGES_REQUESTED"),
                                   review("reviewer", "later", "COMMENTED")])
@@ -98,13 +109,13 @@ def test_new_review_activity_restarts_final_quiet_window():
     assert clock.time == 105
 
 
-def test_reviews_arriving_after_green_checks_cannot_finish_early():
+def test_acceptance_arriving_after_green_checks_cannot_finish_early():
     clock = Clock()
 
     def fetch():
         state = ready_state()
         if clock.time < 45:
-            state["reviews"] = []
+            state["acceptance"] = None
         return state
 
     guard.wait_until_ready(fetch, 60, 150, now=clock.now, sleep=clock.sleep)
@@ -114,12 +125,12 @@ def test_reviews_arriving_after_green_checks_cannot_finish_early():
 def test_timeout_never_waives_missing_review():
     clock = Clock()
     state = ready_state()
-    state["reviews"] = []
-    with pytest.raises(ValueError, match="missing head-specific review"):
+    state["acceptance"] = None
+    with pytest.raises(ValueError, match="missing independent review"):
         guard.wait_until_ready(lambda: state, 60, 60, now=clock.now, sleep=clock.sleep)
 
 
-def test_snapshot_reads_every_thread_page_and_rejects_head_race(monkeypatch):
+def test_snapshot_reads_every_thread_page_and_rejects_head_race(monkeypatch, tmp_path):
     seen = []
 
     def gh(*args, **kwargs):
@@ -136,7 +147,8 @@ def test_snapshot_reads_every_thread_page_and_rejects_head_race(monkeypatch):
             nodes = [{"id": "late-thread", "isResolved": False}] if second_page else []
             return {"data": {"repository": {"pullRequest": {
                 "headRefOid": HEAD, "reviewDecision": None,
-                "baseRef": {"branchProtectionRule": {"requiredStatusCheckContexts": ["test"]}}, connection: {"nodes": nodes,
+                "baseRef": {"name": "main", "target": {"oid": BASE},
+                            "branchProtectionRule": {"requiredStatusCheckContexts": ["test"]}}, connection: {"nodes": nodes,
                     "pageInfo": {"hasNextPage": connection == "reviewThreads" and not second_page,
                                  "endCursor": "next"}}}}}}
         if args[:2] == ("api", "--paginate"):
@@ -150,6 +162,22 @@ def test_snapshot_reads_every_thread_page_and_rejects_head_race(monkeypatch):
     assert state["reviewThreads"][0]["id"] == "late-thread"
     assert state["comment_activity"][0]["updated_at"] == "now"
     assert any("cursor=next" in args for args in seen)
+
+    receipt = tmp_path / "review.json"
+    receipt.write_text(json.dumps(decision()), encoding="utf-8")
+    with_receipt = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
+    assert with_receipt["acceptance"]["reviewer"] == "codex"
+    assert any("unresolved" in hold for hold in guard.holds(with_receipt))
+
+    def moved_target(*args, **kwargs):
+        result = gh(*args, **kwargs)
+        if "reviewThreads(first:" in args[3]:
+            result["data"]["repository"]["pullRequest"]["baseRef"]["target"]["oid"] = "other"
+        return result
+
+    monkeypatch.setattr(guard, "gh_json", moved_target)
+    with pytest.raises(ValueError, match="target changed"):
+        guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
 
     def changed(*args, **kwargs):
         result = gh(*args, **kwargs)
@@ -378,7 +406,8 @@ def test_incomplete_review_data_fails_closed(monkeypatch, connection, failure):
             return {"errors": [{"message": "unavailable"}], "data": None}
         return {"data": {"repository": {"pullRequest": {
             "headRefOid": HEAD, "reviewDecision": None,
-            "baseRef": {"branchProtectionRule": {"requiredStatusCheckContexts": ["test"]}},
+            "baseRef": {"name": "main", "target": {"oid": BASE},
+                        "branchProtectionRule": {"requiredStatusCheckContexts": ["test"]}},
             selected: {"nodes": [], "pageInfo": {
                 "hasNextPage": selected == connection, "endCursor": None}}
         }}}}
@@ -388,10 +417,75 @@ def test_incomplete_review_data_fails_closed(monkeypatch, connection, failure):
         guard.snapshot("owner/repo", 155, HEAD)
 
 
-def test_unavailable_review_commit_is_a_clean_missing_review_hold():
+def test_no_hosted_submission_or_optional_invite_is_needed():
     state = ready_state()
-    state["reviews"][0]["commit"] = None
-    assert any("missing head-specific" in reason for reason in guard.holds(state))
+    state["reviews"] = []
+    state["reviewRequests"] = [{"requestedReviewer": {"__typename": "Bot"}}]
+    assert guard.holds(state) == []
+    state["reviewDecision"] = "REVIEW_REQUIRED"
+    assert guard.holds(state)
+
+
+def test_quota_notice_never_supplies_acceptance_or_silences_a_finding():
+    state = ready_state()
+    state["acceptance"] = None
+    notice = state["reviews"][1]
+    notice["body"] = "Copilot was unable to review this pull request."
+    notice["commit"] = None
+    assert any("undisposed" in reason for reason in guard.holds(state))
+    state["comments"] = [disposition(state, notice)]
+    assert guard.holds(state) == ["missing independent review for current head and target"]
+    state["acceptance"] = guard.validate_acceptance(state, decision())
+    assert guard.holds(state) == []
+
+
+@pytest.mark.parametrize("override", [
+    {"head": "old"}, {"base": "old"}, {"branch": "other"}, {"pr": 156}, {"repo": "fork/repo"},
+    {"decision": "HOLD"}, {"evidence": "  "}, {"reviewer": "claude"}, {"reviewer": "copilot"},
+    {"maker": "codex"}, {"maker": None}, {"reviewer": None},
+])
+def test_independent_decision_is_bound_to_the_comparison(override):
+    assert guard.validate_acceptance(ready_state(), decision(**override)) is None
+
+
+def test_receipt_from_checkout_is_not_controller_evidence():
+    with pytest.raises(ValueError, match="outside the working directory"):
+        guard.independent_review(ready_state(), review_file=Path(__file__))
+
+
+def test_local_cross_review_rechecks_private_evidence(tmp_path):
+    receipt = tmp_path / "decision.json"
+    state = ready_state()
+    for maker, reviewer in [("claude", "codex"), ("codex", "claude")]:
+        receipt.write_text(json.dumps(decision(maker=maker, reviewer=reviewer)), encoding="utf-8")
+        assert guard.independent_review(state, review_file=receipt)["reviewer"] == reviewer
+    receipt.write_text(json.dumps(decision(base="old")), encoding="utf-8")
+    assert guard.independent_review(state, review_file=receipt) is None
+    receipt.unlink()
+    with pytest.raises(OSError):
+        guard.independent_review(state, review_file=receipt)
+
+
+def test_native_controller_receipt_requires_write_access_and_current_pass(monkeypatch, tmp_path):
+    state = ready_state()
+    comment = {"author": {"login": "controller"}, "authorAssociation": "MEMBER", "lastEditedAt": None,
+               "body": guard.ACCEPTANCE_MARKER + "\n" + json.dumps(decision(maker="dependabot"))}
+    state["comments"] = [comment]
+    monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "read"})
+    assert guard.independent_review(state) is None
+    monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "write"})
+    assert guard.independent_review(state)["reviewer"] == "codex"
+    receipt = tmp_path / "review.json"
+    receipt.write_text(json.dumps(decision()), encoding="utf-8")
+    assert guard.independent_review(state, review_file=receipt) is None
+    comment["authorAssociation"] = "NONE"
+    assert guard.independent_review(state) is None
+    comment["authorAssociation"] = "MEMBER"
+    state["comments"].append(dict(comment, lastEditedAt="now"))
+    assert guard.independent_review(state) is None
+    for body in ("bad JSON", json.dumps(decision(decision="HOLD"))):
+        state["comments"][-1] = dict(comment, body=guard.ACCEPTANCE_MARKER + "\n" + body)
+        assert guard.independent_review(state) is None
 
 
 @pytest.mark.parametrize("conclusion", ["SKIPPED", "NEUTRAL"])
@@ -532,7 +626,7 @@ def test_github_subprocess_uses_remaining_deadline_and_bounds_unscoped_calls(mon
         guard.remaining(100, now=lambda: 101)
 
 
-@pytest.mark.parametrize("activity", ["reviews", "reviewThreads", "comments", "comment_activity"])
+@pytest.mark.parametrize("activity", ["reviews", "reviewThreads", "comments", "comment_activity", "reviewRequests"])
 def test_snapshot_rechecks_all_review_activity_before_returning(monkeypatch, activity):
     calls = 0
 

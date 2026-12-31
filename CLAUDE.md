@@ -4,6 +4,14 @@ Priority order: preserve security and coverage semantics; preserve public API be
 then minimize the diff. Treat each user request as an independent task and carry prior
 task state forward only when the user explicitly asks.
 
+## Pull request review
+
+Follow [the shared merge policy](AGENTS.md#merge-and-release-ownership).
+When Claude writes the change, hand the exact diff to Codex. When Codex
+writes it, review independently. Reuse verified evidence for the same head
+and target. Route missing evidence to the maintainer. The author cannot
+accept or merge their own work. Optional hosted reviews do not block delivery.
+
 ## Project Overview
 
 Little Canary is a prompt injection detection library that uses a small, sacrificial LLM as a behavioral probe. Instead of classifying inputs, it feeds user input to a sandboxed canary model and analyzes the canary's response for signs of compromise. Three deployment modes: block, advisory, full. Runs locally via Ollama.

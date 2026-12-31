@@ -31,15 +31,64 @@ the structural contract does not prove an upstream version exists or supports it
 
 ## Merge and release ownership
 
-The authoring session may push/open/update a PR, but a separate reviewer and
-merge controller alone decides and executes its merge. The controller reads full
-review bodies and all threads, addresses valid findings, and resolves threads
-only with verified evidence. A successful bot check is not approval or evidence
-of zero findings. Both Copilot and Sourcery must submit on the exact head.
-Pending requests, API-visible pending reviews, changes requested, and unresolved
-threads (including outdated ones) hold readiness. Other users' private draft
-reviews are invisible to the controller token; the guard cannot establish their
-absence. Requested reviewers must submit before handback.
+The author hands the final diff to a separate reviewer and merge controller.
+Codex reviews changes written by Claude and Claude reviews changes written by
+Codex. A human maintainer can review independently. For outside or Dependabot
+changes, use an independent internal reviewer. The author cannot supply the
+decision, resolve findings on the controller's behalf or execute the merge.
+
+Copilot, Sourcery and CodeRabbit are optional second opinions. No specific
+provider must submit a review. Honor effective rulesets, branch protection and
+explicit maintainer holds. A pending invitation alone is informational. A
+required approval still outstanding, visible pending review, request for
+changes or unresolved thread (even outdated) stops the merge. The GitHub API
+cannot expose other users' private draft reviews.
+
+### Pass one verified decision to the guard
+
+Use the existing independent review of this exact comparison. The controller
+verifies the reviewer, checks the evidence and records the result as JSON in a
+private file outside the checkout. The example uses placeholders for both
+commit IDs. Use the live target tip, not a cached comparison.
+
+```json
+{
+  "repo": "hermes-labs-ai/little-canary",
+  "pr": 155,
+  "branch": "main",
+  "base": "<LIVE_TARGET_SHA>",
+  "head": "<REVIEWED_HEAD_SHA>",
+  "maker": "claude",
+  "reviewer": "codex",
+  "decision": "PASS",
+  "evidence": "<review reference and verified regression result>"
+}
+```
+
+Use `claude`, `codex` or `human` for the reviewer. The maker may also be
+`external` or `dependabot`. The roles must differ. Keep the record under
+controller control. Never source the file or its path from the PR. The guard
+checks the decision, comparison and role labels on each read. It cannot
+prove who conducted a local review. The controller must verify that separately.
+
+The unattended Dependabot job uses no local file. For that route only, a
+controller with repository write access can publish the same record as a
+PR comment starting with this line, followed by the JSON on the next line:
+
+```text
+<!-- little-canary-independent-review/v1 -->
+```
+
+Use public evidence only. The latest eligible comment must be unedited and
+match the current comparison. Post a new record to change the decision.
+Only an owner, member or collaborator with verified write access qualifies.
+Use one route per comparison. Conflicting records block integration.
+
+### Handle findings from any reviewer
+
+Read issue comments and review threads as well as formal reviews. Treat a
+quota refusal as unavailable. If GitHub records it as a review body, document
+the reason for taking no action just as for any other informational review.
 
 Every nonempty review body also holds readiness until the controller explicitly
 disposes it. The guard does not guess whether free-form English contains a
@@ -60,7 +109,7 @@ The authoring session must not post controller dispositions. GitHub account
 membership cannot prove Codex session separation; that separation is enforced
 by the Hermes session instructions, and the controller remains responsible for
 the evidence it records. A disposition never overrides an unresolved thread,
-change request, missing expected review, or failed check.
+change request, missing independent decision, or failed check.
 
 The independent controller invokes the trusted guard with `--merge`, which
 observes a 120-second quiet window, confirms complete review/check state again,
@@ -68,9 +117,10 @@ then performs a fresh final recheck immediately before its head-matched merge:
 
 ```bash
 python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
-  --pr <PR_NUMBER> --head <REVIEWED_HEAD_SHA> --merge
+  --pr <PR_NUMBER> --head <REVIEWED_HEAD_SHA> --review-file <ABSOLUTE_PRIVATE_RECEIPT_PATH> --merge
 ```
 
+Run from the checkout root using the trusted base version of the guard.
 Omit `--merge` for read-only readiness and release handback, then verify fresh
 main CI. Every API call is bounded by 30 seconds or the remaining overall
 15-minute deadline, whichever is shorter. A fetch returning after the deadline
@@ -130,11 +180,10 @@ The source run's head must still match the live PR. This two-workflow path becom
 active only after the controller and its scripts exist on the default branch;
 offline tests do not certify a deployed privileged run. Initial adoption requires
 the independent controller's main verification before release handback. Missing
-bot submissions keep the lane held; obtain those reviews and rerun. There is no
+independent acceptance holds the job until a controller verifies the review. There is no
 timeout waiver. A rerun retains the source actor and is not a token-permission
 upgrade. A deployed 403 remains a hold for the independent controller to inspect.
 
 This is an executable guard in Dependabot and an instruction for Hermes sessions.
-The current branch policy requires no approvals and permits owner/admin bypass;
-this is not repository-wide merge protection. PR #155's timing remains a regression
+Check live branch rules independently before integration. PR #155's timing remains a regression
 fixture: Sourcery's findings preceded merge by three seconds and Copilot followed.

@@ -81,27 +81,27 @@ python -m build
 
 ## Merge and release ownership
 
-The authoring session may push, open, and update a PR, but must not decide or
-execute its merge. Hand the final diff and exact head SHA to a separate reviewer
-and merge controller. That controller reads full review bodies and threads, then
-runs `python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary
---pr <NUMBER> --head <SHA> --merge` only after accepting that exact head. The guard
-requires passing required checks, both head-specific Copilot and Sourcery review
-submissions, no pending requests/API-visible pending reviews or changes requested,
-zero unresolved threads (including outdated ones), explicit controller disposition
-of every nonempty review body, and 120 seconds of observed stable head and review
-activity. GitHub hides other users' private draft reviews; this guard cannot prove
-they do not exist. Ask requested reviewers to submit before handing back readiness.
-The controller posts dispositions in native PR comments bound to the exact head,
-review ID and digest, with evidence. The authoring session must not post controller
-dispositions. Read the format and trust limits in the maintainer guide. The guard
-rechecks complete review activity immediately before its head-matched merge; the
-GitHub API does not offer an atomic condition on review state for that merge.
-Its deadline bounds CLI requests and fails closed; a successful bot check is
-insufficient. Repeat the read-only guard (omit `--merge`) before a release handback,
-and verify fresh main CI. See
-`docs/maintainer-dependency-updates.md` for the procedure. Do not release from an
-authoring lane or bypass a hold to sustain forward momentum.
+The author may push and update the PR. An independent controller decides
+whether to merge. Claude reviews Codex changes and Codex reviews Claude
+changes. Use the existing independent review when it covers the exact PR head
+and live target. Do not request a second hosted review for the same work.
+The author must never provide their own acceptance or run the merge.
+
+Use the [maintainer procedure](docs/maintainer-dependency-updates.md#merge-and-release-ownership)
+to pass the verified decision to the trusted guard. Run from the repository root:
+
+```bash
+python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
+  --pr <NUMBER> --head <SHA> --review-file <ABSOLUTE_PRIVATE_RECEIPT_PATH> --merge
+```
+
+Hosted reviews are advisory unless required by an effective GitHub rule.
+Inspect all review bodies, comments and threads. Dispose every nonempty review
+body with verified evidence. A quota notice cannot supply independent review.
+Preserve required checks and reviews, all explicit holds, unresolved findings,
+the 120-second quiet window and the final head-matched merge. Recheck after
+any change to the source or target. For release handback repeat the read-only
+guard without `--merge` and verify fresh main CI.
 
 ## Definition of done
 
