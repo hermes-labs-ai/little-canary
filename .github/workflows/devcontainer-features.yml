@@ -30,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Validate Feature metadata
-        uses: devcontainers/action@1082abd5d2bf3a11abccba70eef98df068277772 # v1.5.1
+        uses: devcontainers/action@1082abd5d2bf3a11abccba70eef98df068277772 # v1.4.3
         with:
           validate-only: true
           base-path-to-features: ./integrations/devcontainer/src
@@ -64,7 +64,7 @@ jobs:
             exit 1
           fi
       - name: Publish the Feature and collection metadata to GHCR
-        uses: devcontainers/action@1082abd5d2bf3a11abccba70eef98df068277772 # v1.5.1
+        uses: devcontainers/action@1082abd5d2bf3a11abccba70eef98df068277772 # v1.4.3
         with:
           publish-features: true
           base-path-to-features: ./integrations/devcontainer/src
