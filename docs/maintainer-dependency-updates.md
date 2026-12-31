@@ -96,8 +96,9 @@ If the latest controller loses write access, obtain a new record after
 checking the history. Losing access cannot revive an earlier decision.
 Use one route per comparison. Conflicting records block integration.
 
-On an ordinary PR a writer's comment edit or a deletion can hide a
-withdrawal. If there is no surviving marker, inspect the history and
+On an ordinary PR an owner, member or collaborator's edit or a deletion
+can hide a withdrawal. Current read-only access cannot establish past
+access. If there is no surviving marker, inspect the history and
 resolve all objections before issuing a fresh private decision. Include
 the `activity_digest` reported by the guard and document the inspection
 in `evidence`. A later edit or deletion invalidates that digest. If the
@@ -163,7 +164,8 @@ the current attempt. Missing reviews, API errors, and incomplete pagination fail
 closed. GitHub does not support an atomic review-state condition on the merge
 API; activity after the final query and before server-side merge remains a
 residual race. Keep one writer on the target. The guard requires strict
-up-to-date checks and verifies the actual merged PR, destination, squash
+up-to-date checks and compares the exact commits to confirm the head
+contains the live target. It verifies the merged PR, destination, squash
 parent and tree before reporting success. If the result is uncertain or
 differs from the accepted comparison, inspect the destination and resolve
 the discrepancy before considering a retry.

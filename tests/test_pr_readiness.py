@@ -169,7 +169,8 @@ def merged_repository():
                                             "parents": {"totalCount": 1, "nodes": [{"oid": BASE}]}}}}
 
 
-def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread=False, source="repository"):
+def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread=False, source="repository",
+                comparison=None):
     seen = []
     after_checks = False
 
@@ -206,12 +207,25 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
             return {"data": {"repository": repo}}
         if args[:2] == ("api", "--paginate"):
             return [[], [{"id": 1, "created_at": "then", "updated_at": "now", "body": "edit"}]]
+        if args == ("api", f"repos/owner/repo/compare/{BASE}...{HEAD}?per_page=1"):
+            return {"status": "ahead", "ahead_by": 1, "behind_by": 0, "base_commit": {"sha": BASE},
+                    "merge_base_commit": {"sha": BASE}, **(comparison or {})}
         if args[:2] == ("api", "repos/owner/repo/collaborators/controller/permission"):
             return {"permission": "write"}
         pytest.fail(f"unexpected GitHub invocation: {args[:2]}")
 
     monkeypatch.setattr(guard, "gh_json", gh)
     return seen
+
+
+@pytest.mark.parametrize("comparison", [
+    {"status": "diverged", "behind_by": 1}, {"status": "behind"}, {"ahead_by": 0}, {"behind_by": 1},
+    {"base_commit": {"sha": "other"}}, {"merge_base_commit": {"sha": "earlier"}},
+])
+def test_strict_policy_alone_cannot_prove_head_contains_live_target(monkeypatch, comparison):
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()], comparison=comparison)
+    with pytest.raises(ValueError, match="contain the live target"):
+        guard.snapshot("owner/repo", 155, HEAD)
 
 
 def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
@@ -687,9 +701,10 @@ def test_later_controller_activity_cannot_restore_an_old_pass(monkeypatch, event
     assert guard.independent_review(state)["reviewer"] == "codex"
 
 
-def test_read_only_member_edit_cannot_invalidate_controller_decision(monkeypatch):
+def test_unrelated_outside_edit_cannot_invalidate_controller_decision(monkeypatch):
     state = ready_state()
-    edited = dict(native_comment(), author={"login": "reader"}, body="Unrelated", lastEditedAt="later")
+    edited = dict(native_comment(), author={"login": "reader"}, authorAssociation="NONE",
+                  body="Unrelated", lastEditedAt="later")
     state.update(dependabot=True, comments=[native_comment(), edited])
 
     def permission(api, endpoint, **kwargs):
@@ -699,9 +714,12 @@ def test_read_only_member_edit_cannot_invalidate_controller_decision(monkeypatch
     assert guard.independent_review(state)["reviewer"] == "codex"
 
 
-def test_loss_of_write_access_cannot_revive_a_pass(monkeypatch):
+@pytest.mark.parametrize("erased", [True, False])
+def test_loss_of_write_access_cannot_revive_a_pass(monkeypatch, erased):
     state = ready_state()
     hold = dict(native_comment(decision="HOLD"), author={"login": "former"}, createdAt="2026-12-31T12:00:01Z")
+    if erased:
+        hold.update(body="Record removed.", lastEditedAt="2026-12-31T12:00:01Z")
     state.update(dependabot=True, comments=[native_comment(), hold])
 
     def permission(api, endpoint, **kwargs):
@@ -738,11 +756,12 @@ def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_
     assert guard.independent_review(state, review_file=receipt) is None
 
 
-@pytest.mark.parametrize("event", ["edit", "delete"])
+@pytest.mark.parametrize("event", ["edit", "delete", "former_writer"])
 def test_fresh_private_review_can_acknowledge_inspected_non_marker_activity(monkeypatch, tmp_path, event):
     state = ready_state()
-    monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "write"})
-    if event == "edit":
+    permission = "read" if event == "former_writer" else "write"
+    monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": permission})
+    if event != "delete":
         state["comments"] = [dict(native_comment(), body="Corrected spelling", lastEditedAt="now")]
     else:
         state["deletion"] = {"createdAt": "now", "id": "event"}

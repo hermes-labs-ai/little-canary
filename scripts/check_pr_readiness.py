@@ -251,6 +251,13 @@ def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     result = {"head": head, "repo": repo, "pr": number}
     for connection in CONNECTIONS:
         result[connection] = read_connection(result, connection, deadline=deadline)
+    # Strict protection describes the rule. Check its ancestry precondition
+    # against the exact commits before relying on tests of the head's tree.
+    base = result["base"]
+    comparison = gh_json("api", f"repos/{repo}/compare/{base}...{head}?per_page=1", deadline=deadline)
+    if (comparison["status"] != "ahead" or comparison["behind_by"] != 0 or comparison["ahead_by"] < 1
+            or comparison["base_commit"]["sha"] != base or comparison["merge_base_commit"]["sha"] != base):
+        raise ValueError("The reviewed head must contain the live target and be ahead of it")
     pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/comments?per_page=100",
                     deadline=deadline)
     result["comment_activity"] = [
@@ -430,12 +437,13 @@ def independent_review(state, *, deadline=None, review_file=None):
         selected_at = comment["createdAt"]
     if recovery and not recovered:
         return None
-    # An edit can remove the only marker. A deletion hides the original
-    # text. An old private PASS cannot establish inspection of this activity.
+    # An edit can remove the only marker. Current write access cannot prove
+    # who could issue a withdrawal at the time of the edit.
     cutoff = selected_at or ""
     deletion = state["deletion"]
     edits = sorted(fingerprint(c) for c in state["comments"]
-                   if c["lastEditedAt"] and c["lastEditedAt"] >= cutoff and writer(c))
+                   if c["lastEditedAt"] and c["lastEditedAt"] >= cutoff
+                   and c["authorAssociation"] in TRUSTED_ASSOCIATIONS)
     if (deletion and deletion["createdAt"] >= cutoff) or edits:
         if selected_at:
             return None
