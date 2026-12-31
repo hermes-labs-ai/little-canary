@@ -22,6 +22,18 @@ trips the wire, and degraded or unexercised coverage stays visible in
 ``output_info``. ``on_degraded="fail_closed"`` trips the wire unless coverage is
 exercised ``safe``.
 
+What is checked: the text of all user messages in the run input, joined, on every
+run. With a session or a list history, a message missed while the model was down is
+therefore checked again on the next turn. With history kept by the API
+(``previous_response_id`` or ``conversation_id``), the run input holds only the new
+messages, so a missed one is not checked again. Tool results, tool arguments, images, files, system messages and model replies
+are not checked.
+
+Long conversations: once the joined user text is over the checker's length limit
+(4,000 characters by default), a blocking checker calls every later run in that
+conversation ``unsafe``. Start a new session then. The same helps after any halt,
+because the SDK keeps the halted message in the session.
+
 The ``openai-agents`` package is optional. Importing this module never imports
 it; only :func:`little_canary_input_guardrail` and
 :meth:`ScreeningOutcome.to_guardrail_output` require it.
@@ -67,7 +79,10 @@ class ScreeningOutcome:
     ``tripwire_triggered`` is the routing decision handed to the SDK.
     ``coverage`` states what was actually measured. A ``degraded`` or
     ``unexercised`` outcome with ``tripwire_triggered=False`` is a fail-open
-    pass-through, not an inspected-safe result.
+    pass-through, not an inspected-safe result. ``coverage_reasons`` says why a
+    check did not run or finish. ``invalid_text`` means that a new message has no
+    text, for example only an image. It can appear beside ``safe``, which then
+    describes the text of the other messages.
     """
 
     coverage: str
@@ -83,6 +98,7 @@ class ScreeningOutcome:
     summary: str = ""
     error: str | None = None
     screened_chars: int = 0
+    coverage_reasons: list[str] = field(default_factory=list)
 
     @property
     def exercised_safe(self) -> bool:
@@ -105,6 +121,7 @@ class ScreeningOutcome:
             "summary": self.summary,
             "error": self.error,
             "screened_chars": self.screened_chars,
+            "coverage_reasons": list(self.coverage_reasons),
         }
 
     def to_guardrail_output(self) -> Any:
@@ -155,6 +172,18 @@ def extract_user_text(run_input: Any) -> str:
                 if isinstance(part, dict) and part.get("type") == "input_text" and isinstance(part.get("text"), str):
                     chunks.append(part["text"])
     return "\n".join(chunk for chunk in chunks if chunk)
+
+
+def _new_message_without_text(run_input: Any) -> bool:
+    """Whether a user message after the last item of any other kind has no text."""
+    if not isinstance(run_input, (list, tuple)):
+        return False
+    for item in reversed(run_input):
+        if not isinstance(item, dict) or item.get("role") != "user":
+            return False
+        if not extract_user_text([item]):
+            return True
+    return False
 
 
 def _resolve_check(checker: Checker) -> Callable[[str], Any]:
@@ -229,6 +258,7 @@ def screen_text(
             policy=policy,
             summary="No screenable user text in run input.",
             screened_chars=0,
+            coverage_reasons=["invalid_text"],
         )
 
     try:
@@ -266,6 +296,9 @@ def screen_text(
         signals=signals,
         summary=verdict.summary,
         screened_chars=screened_chars,
+        coverage_reasons=list(dict.fromkeys(
+            layer.coverage_reason for layer in verdict.layers if layer.coverage_reason
+        )),
     )
 
 
@@ -277,7 +310,11 @@ async def screen_run_input(
 ) -> ScreeningOutcome:
     """Async wrapper: extract user text, then run the blocking checker in a worker thread."""
     text = extract_user_text(run_input)
-    return await asyncio.to_thread(screen_text, checker, text, on_degraded=on_degraded)
+    outcome = await asyncio.to_thread(screen_text, checker, text, on_degraded=on_degraded)
+    if text and _new_message_without_text(run_input):
+        outcome.coverage_reasons = list(dict.fromkeys([*outcome.coverage_reasons, "invalid_text"]))
+        outcome.summary += " A new message was not checked: it has no text."
+    return outcome
 
 
 def little_canary_input_guardrail(

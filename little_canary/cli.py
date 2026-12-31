@@ -32,6 +32,8 @@ _OVERWRITE_SUPPORT = {os.open, os.mkdir, os.rename, os.stat, os.link, os.unlink,
 #: 256-token canary response; 600 s leaves headroom while staying bounded.
 #: Operators on faster hardware can lower it with --timeout / LITTLE_CANARY_TIMEOUT.
 DEFAULT_CANARY_TIMEOUT = 600.0
+#: Default cap on the canary's reply in tokens, as in SecurityPipeline.
+DEFAULT_CANARY_MAX_TOKENS = 256
 
 #: Environment variable that overrides the default canary timeout when the
 #: corresponding --timeout flag is not given.
@@ -64,6 +66,17 @@ def timeout_type(value: str) -> float:
         return _parse_timeout(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(f"invalid timeout: {value!r} {exc}") from None
+
+
+def max_tokens_type(value: str) -> int:
+    """argparse type: a positive whole number of tokens."""
+    try:
+        tokens = int(value)
+    except ValueError:
+        tokens = 0
+    if tokens < 1:
+        raise argparse.ArgumentTypeError(f"invalid token count: {value!r} is not a positive whole number")
+    return tokens
 
 
 def port_type(value: str) -> int:
@@ -130,6 +143,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Seconds to wait for one canary model call "
             f"(default: {TIMEOUT_ENV_VAR} or {DEFAULT_CANARY_TIMEOUT:g})"
+        ),
+    )
+    serve_parser.add_argument(
+        "--canary-max-tokens",
+        type=max_tokens_type,
+        default=DEFAULT_CANARY_MAX_TOKENS,
+        help=(
+            "Longest canary reply in tokens. A check whose reply is cut off reports output_limit "
+            f"(default: {DEFAULT_CANARY_MAX_TOKENS})"
         ),
     )
 
@@ -727,6 +749,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             canary_model=args.canary_model,
             ollama_url=args.ollama_url,
             canary_timeout=timeout,
+            canary_max_tokens=args.canary_max_tokens,
         )
         return 0
 
