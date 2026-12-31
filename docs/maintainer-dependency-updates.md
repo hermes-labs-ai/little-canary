@@ -82,30 +82,33 @@ as a PR comment starting with this line, followed by the JSON on the next line.
 <!-- little-canary-independent-review/v1 -->
 ```
 
-Use public evidence only. The latest eligible comment by GitHub creation
+Use public evidence only. The latest marked comment by GitHub creation
 time must be unedited and match the current comparison. A stale, malformed
 or incomplete record holds even if an earlier record passed. Conflicting
 records with the same timestamp also hold. Withdraw acceptance by posting
 a new record with `"decision": "HOLD"`. Never edit or delete an earlier
-record to withdraw it. A misplaced marker in a trusted comment holds the
-comparison. If a trusted comment was edited or GitHub reports a deletion
+record to withdraw it. A misplaced marker or a marker from an unverified
+publisher holds the comparison. If a comment was edited or GitHub reports a deletion
 at or after the decision, inspect the history and post a fresh record.
 The deletion event does not reveal the missing text.
 Only an owner, member or collaborator with verified write access qualifies.
-If the latest controller loses write access, obtain a new record after
-checking the history. Losing access cannot revive an earlier decision.
+If the latest publisher lacks write access, the attempt stops. Inspect
+the history and issue a fresh record before retrying, even if access was
+restored. The guard checks current permissions. It cannot establish past
+permissions or remember an earlier run. The controller must verify authority
+at publication and check for revocations across runs.
 Use one route per comparison. Conflicting records block integration.
 
-On an ordinary PR an owner, member or collaborator's edit or a deletion
-can hide a withdrawal. Current read-only access cannot establish past
-access. If there is no surviving marker, inspect the history and
-resolve all objections before issuing a fresh private decision. Include
+On an ordinary PR an edit or deletion can hide a withdrawal. Current
+membership cannot establish past access. If there is no surviving marker,
+inspect the history and resolve all objections before issuing a fresh
+private decision. Include
 the `activity_digest` reported by the guard and document the inspection
 in `evidence`. A later edit or deletion invalidates that digest. If the
 history cannot be established, hold the comparison.
 
-If a controller accidentally posted a marker that is still visible on an
-ordinary PR, resolve the history and post a fresh marker with `repo`,
+If a marker is still visible on an ordinary PR, the controller must resolve
+the history and post a fresh marker with `repo`,
 `pr`, `head`, `branch`, `base`, public `evidence` explaining the correction
 and `"decision": "LOCAL_ONLY"`. Obtain a fresh private decision for this
 comparison and add `"recovery_comment": "<GRAPHQL_COMMENT_ID>"` naming that
@@ -163,7 +166,9 @@ cannot grant readiness. Any observed activity restarts the quiet window or holds
 the current attempt. Missing reviews, API errors, and incomplete pagination fail
 closed. GitHub does not support an atomic review-state condition on the merge
 API; activity after the final query and before server-side merge remains a
-residual race. Keep one writer on the target. The guard requires strict
+residual race. Keep one writer on the target. The guard rejects merge
+queues and pending auto-merge requests because a deferred merge could
+outlive the final review check. The guard requires strict
 up-to-date checks and compares the exact commits to confirm the head
 contains the live target. It verifies the merged PR, destination, squash
 parent and tree before reporting success. If the result is uncertain or

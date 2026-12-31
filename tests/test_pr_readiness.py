@@ -149,9 +149,10 @@ def native_comment(**changes):
 
 
 def live_repository():
-    return {"id": "repository", "nameWithOwner": "owner/repo", "defaultBranchRef": {"name": "main"},
+    return {"id": "repository", "nameWithOwner": "owner/repo", "defaultBranchRef": {"name": "main"}, "mergeQueue": None,
             "pullRequest": {
                 "headRefOid": HEAD, "state": "OPEN", "isDraft": False, "updatedAt": "then",
+                "isInMergeQueue": False, "mergeQueueEntry": None, "autoMergeRequest": None,
                 "timelineItems": {"nodes": []},
                 "author": {"__typename": "User", "login": "maintainer"},
                 "headRepository": {"id": "repository"}, "reviewDecision": None,
@@ -188,6 +189,9 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
                                  "pageInfo": {"hasNextPage": False, "endCursor": None}}
                 }}}}}
             assert "baseRef { name target { oid }" in query
+            assert "mergeQueue(branch:$branch)" in query
+            if after_checks:
+                assert "branch=main" in args
             repo = live_repository()
             pr = repo["pullRequest"]
             pr["headRepository"]["id"] = source
@@ -241,6 +245,9 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(("mutate", "reason"), [
+    (lambda pr: pr.update(isInMergeQueue=True), "merge queue"),
+    (lambda pr: pr.update(mergeQueueEntry={"id": "queued"}), "merge queue"),
+    (lambda pr: pr.update(autoMergeRequest={"enabledAt": "now"}), "auto-merge"),
     (lambda pr: pr.update(headRefOid="other"), "head changed"),
     (lambda pr: pr["baseRef"]["target"].update(oid="other"), "target changed"),
     (lambda pr: pr["baseRef"].update(name="other"), "target changed"),
@@ -261,6 +268,14 @@ def test_final_graphql_read_after_checks_rejects_drift(monkeypatch, tmp_path, mu
     mock_github(monkeypatch, last=mutate)
     with pytest.raises(ValueError, match=reason):
         guard.snapshot("owner/repo", 155, HEAD, review_file=write_receipt(tmp_path))
+
+
+def test_no_dispatch_to_queue_enabled_target_even_when_not_yet_queued(monkeypatch):
+    repo = live_repository()
+    repo["mergeQueue"] = {"id": "queue"}
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"data": {"repository": repo}})
+    with pytest.raises(ValueError, match="merge queue"):
+        guard.snapshot("owner/repo", 155, HEAD)
 
 
 @pytest.mark.parametrize("route", ["local", "dependabot"])
@@ -647,13 +662,17 @@ def test_native_controller_receipt_requires_write_access_and_current_pass(monkey
     comment = native_comment()
     state["comments"] = [comment]
     monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "read"})
-    assert guard.independent_review(state) is None
+    with pytest.raises(ValueError, match="fresh record"):
+        guard.independent_review(state)
     monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "write"})
+    comment = dict(comment, id="fresh", createdAt="2026-12-31T12:00:00Z")
+    state["comments"] = [comment]
     assert guard.independent_review(state)["reviewer"] == "codex"
     receipt = write_receipt(tmp_path, maker="dependabot", reviewer="claude")
     assert guard.independent_review(state, review_file=receipt) is None
     comment["authorAssociation"] = "NONE"
-    assert guard.independent_review(state) is None
+    with pytest.raises(ValueError, match="fresh record"):
+        guard.independent_review(state)
     comment["authorAssociation"] = "MEMBER"
     later = "2026-12-31T12:00:01Z"
     state["comments"].append(dict(comment, lastEditedAt="now", createdAt=later))
@@ -661,6 +680,22 @@ def test_native_controller_receipt_requires_write_access_and_current_pass(monkey
     for suffix in ("", "\n", "\nbad JSON", "\n" + json.dumps(decision(maker="dependabot", decision="HOLD"))):
         state["comments"][-1] = dict(comment, body=guard.ACCEPTANCE_MARKER + suffix, createdAt=later)
         assert guard.independent_review(state) is None
+
+
+def test_lost_write_access_stops_polling_before_same_record_can_reactivate(monkeypatch):
+    clock = Clock()
+    permissions = iter(["write", "read", "write"])
+
+    def fetch():
+        state = ready_state()
+        state.update(dependabot=True, comments=[native_comment()])
+        state["acceptance"] = guard.independent_review(state)
+        return state
+
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"permission": next(permissions)})
+    with pytest.raises(ValueError, match="fresh record"):
+        guard.wait_until_ready(fetch, 120, 900, now=clock.now, sleep=clock.sleep)
+    assert next(permissions) == "write"
 
 
 @pytest.mark.parametrize("newer", [native_comment(decision="HOLD"), native_comment(head="old"),
@@ -701,11 +736,12 @@ def test_later_controller_activity_cannot_restore_an_old_pass(monkeypatch, event
     assert guard.independent_review(state)["reviewer"] == "codex"
 
 
-def test_unrelated_outside_edit_cannot_invalidate_controller_decision(monkeypatch):
+def test_edits_before_new_decision_and_unmarked_outside_comments_do_not_hold(monkeypatch):
     state = ready_state()
-    edited = dict(native_comment(), author={"login": "reader"}, authorAssociation="NONE",
-                  body="Unrelated", lastEditedAt="later")
-    state.update(dependabot=True, comments=[native_comment(), edited])
+    edited = dict(native_comment(), author={"login": "reader"}, authorAssociation="NONE", id="earlier",
+                  body="Unrelated", createdAt="2026-12-31T11:59:58Z", lastEditedAt="2026-12-31T11:59:59Z")
+    newer = dict(edited, id="later", createdAt="2026-12-31T12:00:01Z", lastEditedAt=None)
+    state.update(dependabot=True, comments=[native_comment(), edited, newer])
 
     def permission(api, endpoint, **kwargs):
         return {"permission": "write" if endpoint.endswith("/controller/permission") else "read"}
@@ -715,9 +751,11 @@ def test_unrelated_outside_edit_cannot_invalidate_controller_decision(monkeypatc
 
 
 @pytest.mark.parametrize("erased", [True, False])
-def test_loss_of_write_access_cannot_revive_a_pass(monkeypatch, erased):
+@pytest.mark.parametrize("association", ["MEMBER", "NONE", "CONTRIBUTOR"])
+def test_loss_of_write_access_cannot_revive_a_pass(monkeypatch, erased, association):
     state = ready_state()
-    hold = dict(native_comment(decision="HOLD"), author={"login": "former"}, createdAt="2026-12-31T12:00:01Z")
+    hold = dict(native_comment(decision="HOLD"), author={"login": "former"}, authorAssociation=association,
+                createdAt="2026-12-31T12:00:01Z")
     if erased:
         hold.update(body="Record removed.", lastEditedAt="2026-12-31T12:00:01Z")
     state.update(dependabot=True, comments=[native_comment(), hold])
@@ -726,7 +764,11 @@ def test_loss_of_write_access_cannot_revive_a_pass(monkeypatch, erased):
         return {"permission": "read" if endpoint.endswith("/former/permission") else "write"}
 
     monkeypatch.setattr(guard, "gh_json", permission)
-    assert guard.independent_review(state) is None
+    if erased:
+        assert guard.independent_review(state) is None
+    else:
+        with pytest.raises(ValueError, match="fresh record"):
+            guard.independent_review(state)
     state["comments"].append(dict(native_comment(), createdAt="2026-12-31T12:00:02Z"))
     assert guard.independent_review(state)["reviewer"] == "codex"
 
@@ -970,6 +1012,26 @@ def test_unconfirmed_merge_stops_for_reconciliation(monkeypatch, mutation):
         guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
     assert len(calls) == 1
 
+
+
+@pytest.mark.parametrize("diagnostic", ["GraphQL: Resource not accessible by integration",
+                                        "base branch policy prohibits the merge", "required status check"])
+def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkeypatch, capsys, diagnostic):
+    state, calls = ready_state(), []
+    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD, "--merge"])
+    monkeypatch.setattr(guard, "wait_until_ready", lambda *args: state)
+    monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
+
+    def failed_merge(*args, **kwargs):
+        calls.append(args)
+        raise subprocess.CalledProcessError(1, ["gh", "pr", "merge"], stderr=diagnostic + ": private detail")
+
+    monkeypatch.setattr(guard, "gh_run", failed_merge)
+    assert guard.main() == 1
+    message = capsys.readouterr().err
+    assert "Merge unconfirmed" in message and "Inspect GitHub before any retry" in message
+    assert diagnostic in message and "private detail" not in message
+    assert len(calls) == 1
 
 
 def test_cli_subprocess_timeout_fails_closed_before_merge(monkeypatch):

@@ -18,11 +18,12 @@ ACCEPTANCE_MARKER = "<!-- little-canary-independent-review/v1 -->"
 DISPOSITION_MARKER = "<!-- little-canary-review-disposition/v1 -->"
 TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 QUERY = """
-query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
+query($owner:String!, $name:String!, $number:Int!, $cursor:String, $branch:String) {
   repository(owner:$owner,name:$name) {
-    id nameWithOwner defaultBranchRef { name }
+    id nameWithOwner defaultBranchRef { name } mergeQueue(branch:$branch) { id }
     pullRequest(number:$number) {
       state isDraft updatedAt
+      isInMergeQueue mergeQueueEntry { id } autoMergeRequest { enabledAt }
       author { __typename login ... on Bot { databaseId } }
       headRepository { id }
       timelineItems(last:1, itemTypes:[COMMENT_DELETED_EVENT]) {
@@ -179,6 +180,8 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
     query = QUERY.replace("CONNECTION", connection).replace("FIELDS", CONNECTIONS[connection])
     args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
             "-F", f"number={result['pr']}"]
+    if "branch" in result:
+        args += ["-f", "branch=" + result["branch"]]
     if cursor:
         args += ["-f", "cursor=" + cursor]
     response = gh_json(*args, deadline=deadline)
@@ -205,6 +208,11 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
         raise ValueError("PR target changed during readiness query")
     if branch != repository["defaultBranchRef"]["name"]:
         raise ValueError("PR does not target the default branch")
+    # After discovering the target, bind the queue check to that branch on
+    # every read. A deferred merge could outlive the last withdrawal check.
+    if (repository["mergeQueue"] is not None or pr["isInMergeQueue"] is not False
+            or pr["mergeQueueEntry"] is not None or pr["autoMergeRequest"] is not None):
+        raise ValueError("Cannot use a merge queue or deferred auto-merge with this controller")
     # GraphQL preserves null. gh pr view would turn it into an empty string.
     if result.setdefault("reviewDecision", pr["reviewDecision"]) != pr["reviewDecision"]:
         raise ValueError("GitHub review decision changed during readiness query")
@@ -402,10 +410,9 @@ def independent_review(state, *, deadline=None, review_file=None):
             permissions[login] = permission["permission"] in {"admin", "write", "maintain"}
         return permissions[login]
 
-    # Select before checking current permissions. Losing write access must
-    # not expose an earlier PASS when a newer controller posted a withdrawal.
-    marked = [c for c in state["comments"] if ACCEPTANCE_MARKER in c["body"]
-              and c["authorAssociation"] in TRUSTED_ASSOCIATIONS]
+    # Select before checking current association and permissions. Removing
+    # a former controller must not hide their later withdrawal.
+    marked = [c for c in state["comments"] if ACCEPTANCE_MARKER in c["body"]]
     if any(not c.get("createdAt") for c in marked):
         return None
     selected_at = None
@@ -415,7 +422,9 @@ def independent_review(state, *, deadline=None, review_file=None):
         if selected_at and comment["createdAt"] != selected_at:
             break
         body = comment["body"].replace("\r\n", "\n")
-        if not writer(comment) or comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
+        if not writer(comment):
+            raise ValueError("Latest publisher lacks verified write access. Inspect history and issue a fresh record")
+        if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
             return None
         try:
             record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
@@ -442,8 +451,7 @@ def independent_review(state, *, deadline=None, review_file=None):
     cutoff = selected_at or ""
     deletion = state["deletion"]
     edits = sorted(fingerprint(c) for c in state["comments"]
-                   if c["lastEditedAt"] and c["lastEditedAt"] >= cutoff
-                   and c["authorAssociation"] in TRUSTED_ASSOCIATIONS)
+                   if c["lastEditedAt"] and c["lastEditedAt"] >= cutoff)
     if (deletion and deletion["createdAt"] >= cutoff) or edits:
         if selected_at:
             return None
@@ -576,6 +584,17 @@ def verify_merge(state, *, deadline):
     return {"commit": commit["oid"], "parent": state["base"], "tree": commit["tree"]["oid"]}
 
 
+def github_diagnostic(error):
+    """Preserve known GitHub failure reasons without echoing arbitrary stderr."""
+    if isinstance(error, subprocess.CalledProcessError) and error.stderr:
+        for reason in ("GraphQL: Resource not accessible by integration", "base branch policy prohibits the merge",
+                       "required status check", "pull request is not mergeable", "head branch was modified",
+                       "rate limit exceeded", "repository rule violations"):
+            if reason.lower() in error.stderr.lower():
+                return f"{error}: {reason}"
+    return str(error)
+
+
 def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
     # Kept inside the controller process so there is no separate CLI handoff
     # between the final complete review recheck and the head-matched merge.
@@ -588,7 +607,7 @@ def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
                deadline=deadline)
         return verify_merge(confirmed, deadline=deadline)
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
-        raise ValueError("Merge unconfirmed. Inspect GitHub before any retry. " + str(error)) from error
+        raise ValueError("Merge unconfirmed. Inspect GitHub before any retry. " + github_diagnostic(error)) from error
 
 
 def main():
@@ -615,9 +634,7 @@ def main():
         if args.merge:
             merged = merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline, review_file=args.review_file)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-        print(str(error), file=sys.stderr)
-        if isinstance(error, subprocess.CalledProcessError) and error.stderr:
-            print(error.stderr.rstrip(), file=sys.stderr)
+        print(github_diagnostic(error), file=sys.stderr)
         return 1
     print(json.dumps({"head": args.head, "merged": merged is not None, "integration": merged,
                       "acceptance": state["acceptance"], "base": state["base"],
