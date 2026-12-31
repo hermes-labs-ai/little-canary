@@ -103,10 +103,12 @@ class FakePipeline:
 
     def __init__(self, interrupt_on=None):
         self.calls = 0
+        self.texts = []
         self.interrupt_on = interrupt_on
         self.structural_filter = types.SimpleNamespace(max_input_length=4000)
 
     def check(self, text):
+        self.texts.append(text)
         self.calls += 1
         if self.interrupt_on is not None and self.calls == self.interrupt_on:
             raise KeyboardInterrupt
@@ -588,6 +590,7 @@ def test_prefetched_stdin_reads_remaining_raw_lines_and_stays_open(paths, capsys
         ["ingest", "-", "--manifest", str(paths.manifest), "--json"], capsys, stdin=stdin,
     )
     assert code == 0 and pipeline.calls == 1
+    assert pipeline.texts == ["two"]
     assert not stdin.closed and stdin.read() == ""
     assert json.loads(out.out)["run"]["input_sha256"] == hashlib.sha256(tail).hexdigest()
 
@@ -602,6 +605,38 @@ def test_ingest_stdin_buffer_remains_open_after_result(paths, capsys, data, expe
     assert not stdin.closed
     stdin.seek(0)
     assert stdin.read()
+
+
+@pytest.mark.parametrize("prefetched", [False, True])
+def test_seekable_stdin_parser_error_preserves_input_for_retry(paths, capsys, prefetched):
+    data = b'"one"\nnot-json\n"after"\n'
+    stdin = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors="strict", newline="")
+    if prefetched:
+        assert stdin.readline() == '"one"\n'
+    start = stdin.tell()
+    code, _, pipeline = _run(
+        ["ingest", "-", "--manifest", str(paths.manifest)], capsys, stdin=stdin,
+    )
+    assert code == 3 and pipeline.calls == 0
+    assert not stdin.closed and not paths.manifest.exists()
+    # No output or model call took place: retrying from the original position
+    # must not lose records read ahead by an abandoned temporary decoder.
+    assert stdin.tell() == start
+    assert stdin.read() == data[start:].decode()
+
+
+def test_seekable_stdin_opaque_cookie_is_rejected_without_losing_remaining_text(paths, capsys):
+    stdin = io.TextIOWrapper(io.BytesIO(b'"one"\r"two"\n'), encoding="utf-8",
+                             errors="strict", newline="")
+    assert stdin.readline() == '"one"\r'
+    before = stdin.tell()
+    code, out, pipeline = _run(
+        ["ingest", "-", "--manifest", str(paths.manifest)], capsys, stdin=stdin,
+    )
+    assert code == 3 and pipeline.calls == 0
+    assert "not an exact byte boundary" in out.err
+    assert stdin.tell() == before and stdin.read() == '"two"\n'
+    assert not paths.manifest.exists()
 
 
 class _NonSeekableBuffer(io.BytesIO):
@@ -626,6 +661,7 @@ def test_nonseekable_stdin_preserves_digest_or_fails_closed(paths, capsys, prefe
         assert stdin.readline() == '"two"\n'
     else:
         assert code == 0 and pipeline.calls == 2
+        assert pipeline.texts == ["one", "two"]
         assert json.loads(out.out)["run"]["input_sha256"] == hashlib.sha256(data).hexdigest()
 
 
