@@ -81,7 +81,7 @@ def screen_prompt(value: Any, *, checker: Any = pipeline) -> dict[str, Any]:
         return {
             "status": "degraded",
             "allowed": False,
-            "message": "Little Canary coverage degraded; treating this input as unscreened.",
+            "message": f"Not screened, so this input is held. {verdict.summary}",
             "prompt": prompt,
             "verdict": verdict_payload,
         }
@@ -91,6 +91,16 @@ def screen_prompt(value: Any, *, checker: Any = pipeline) -> dict[str, Any]:
             "status": "blocked",
             "allowed": False,
             "message": "Little Canary reported unsafe input.",
+            "prompt": prompt,
+            "verdict": verdict_payload,
+        }
+
+    if verdict.canary_status != "exercised":
+        # For example, the model is turned off. Patterns alone are not this check.
+        return {
+            "status": "unscreened",
+            "allowed": False,
+            "message": f"Not screened by the model, so this input is held. {verdict.summary}",
             "prompt": prompt,
             "verdict": verdict_payload,
         }

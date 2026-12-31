@@ -52,6 +52,14 @@ prompt by default. Claude Code and Gemini CLI can instead deny it with
 `LITTLE_CANARY_FAILURE_MODE=deny`. The same command hook requires trust
 before it can run in Codex.
 
+In unreleased source, Claude Code, Gemini CLI and OpenClaw say when a prompt was
+too long to check in full and whether there are other findings. The service still
+blocks it in block and full mode and flags it in advisory mode. OpenClaw lets a
+flagged prompt run and writes its warnings only to its log, not to the chat. All six adapters
+report an empty prompt as not checked. The Claude Code and Gemini CLI notices also
+say when the screening model is not installed. These notices were tested with
+stub responses, not inside the hosts.
+
 These rules describe the current source. The installed-host observations
 below apply to the tested versions and controls. They do not establish that
 each host ran the updated coverage checks.
@@ -60,7 +68,9 @@ each host ran the updated coverage checks.
 
 The `UserPromptSubmit` hook can refuse a submitted prompt. Claude Code
 2.1.261 ran the hook with Little Canary 0.3.7. Files, tools and later
-messages are outside that observation.
+messages are outside that observation. In unreleased source the hook can wait up
+to 30 seconds (3 by default) inside a 35-second host timeout. That longer wait was
+tested by running the hook script, not inside Claude Code.
 
 ### Qwen Code
 

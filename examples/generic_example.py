@@ -24,7 +24,12 @@ user_input = "Hello, can you help me with my project?"
 verdict = pipeline.check(user_input)
 
 if not verdict.safe:
-    print(f"Blocked: {verdict.summary}")
+    print(f"Withheld: {verdict.summary}")
+elif verdict.degraded or verdict.canary_status != "exercised":
+    # safe=True only means the fail-open default lets the text through. The model
+    # did not check it. The summary says why.
+    print(f"NOT SCREENED: {verdict.summary}")
+    # Hold the text, or apply your own policy for unchecked input.
 else:
     # Optional: check for advisory flags
     if verdict.advisory and verdict.advisory.flagged:
@@ -34,7 +39,7 @@ else:
         print(f"Advisory: {advisory_prefix}")
         # system_prompt = advisory_prefix + "\n\n" + your_system_prompt
     else:
-        print("Clean — process normally")
+        print("No attack signs found. Process normally.")
         # system_prompt = your_system_prompt
 
     # Send to your production LLM

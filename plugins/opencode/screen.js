@@ -57,5 +57,6 @@ export async function screenMessage(text, options) {
   if (result === "degraded") return "Screening coverage is incomplete; OpenCode continued.";
   if (result === "flag") return "Prompt flagged; OpenCode continued.";
   if (result === "unavailable") return "Screening unavailable; OpenCode continued.";
+  if (result === "skip") return "Prompt not checked because it has no text typed by the user; OpenCode continued.";
   return null;
 }

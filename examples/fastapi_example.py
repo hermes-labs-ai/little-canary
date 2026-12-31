@@ -76,7 +76,7 @@ def screen_then_answer(
         return {
             "status": "degraded",
             "allowed": False,
-            "message": "Little Canary coverage degraded; treating this input as unscreened.",
+            "message": f"Not screened, so this input is held. {verdict.summary}",
             "verdict": verdict_payload,
         }
 
@@ -85,6 +85,15 @@ def screen_then_answer(
             "status": "blocked",
             "allowed": False,
             "message": "Little Canary reported unsafe input.",
+            "verdict": verdict_payload,
+        }
+
+    if verdict.canary_status != "exercised":
+        # For example, the model is turned off. Patterns alone are not this check.
+        return {
+            "status": "unscreened",
+            "allowed": False,
+            "message": f"Not screened by the model, so this input is held. {verdict.summary}",
             "verdict": verdict_payload,
         }
 
@@ -114,7 +123,7 @@ def create_app(*, checker: Any = pipeline, model: Any = call_model) -> Any:
 
         result = screen_then_answer(message, checker=checker, model=model)
         if not result["allowed"]:
-            status_code = 503 if result["status"] == "degraded" else 403
+            status_code = 403 if result["status"] == "blocked" else 503
             raise HTTPException(status_code=status_code, detail=result)
         return result
 

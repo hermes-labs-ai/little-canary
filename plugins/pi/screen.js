@@ -35,6 +35,7 @@ export function createInputHandler({
   const url = checkUrl(endpoint);
   return async (event, ctx) => {
     if (typeof event?.text !== "string" || event.text.length === 0) {
+      report(ctx, "Little Canary: input not checked because it has no text; Pi continued.");
       return { action: "continue" };
     }
     if (!url || typeof fetchImpl !== "function") {

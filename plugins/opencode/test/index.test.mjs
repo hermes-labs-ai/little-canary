@@ -143,3 +143,22 @@ test("raw MCP text content is screened and replaced on an unsafe verdict", async
     else process.env.LITTLE_CANARY_ENDPOINT = originalEndpoint;
   }
 });
+
+test("a prompt without text is reported as not checked", async () => {
+  const toasts = [];
+  const originalWrite = process.stderr.write;
+  try {
+    process.stderr.write = () => true;
+    const hooks = await LittleCanaryPlugin({
+      client: { tui: { showToast: async (toast) => { toasts.push(toast); return { data: true }; } } },
+    });
+    for (const parts of [[], [{ type: "text", text: "" }], [{ type: "file", filename: "private.txt" }],
+      [{ type: "text", text: "added by the host", synthetic: true }]]) {
+      await hooks["chat.message"]({ sessionID: "test" }, { message: { role: "user" }, parts });
+    }
+  } finally {
+    process.stderr.write = originalWrite;
+  }
+  assert.equal(toasts.length, 4);
+  for (const toast of toasts) assert.match(toast.body.message, /not checked.*no text typed by the user/i);
+});

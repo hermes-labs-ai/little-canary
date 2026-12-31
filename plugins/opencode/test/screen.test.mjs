@@ -45,8 +45,11 @@ test("invalid endpoint cannot send a prompt to a remote host", async () => {
   assert.match(warning, /unavailable/);
 });
 
-test("empty text does not call the screening service", async () => {
-  assert.equal(await screenMessage("", { fetchImpl: async () => { throw new Error("called"); } }), null);
+test("empty text is reported as not checked without calling the service", async () => {
+  let called = false;
+  const warning = await screenMessage("", { fetchImpl: async () => { called = true; throw new Error("called"); } });
+  assert.equal(called, false);
+  assert.match(warning, /not checked.*no text/i);
 });
 
 

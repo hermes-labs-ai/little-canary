@@ -53,7 +53,9 @@ def test_readme_route_handles_partial_coverage_and_findings(capsys):
     snippet = README.split("```python\n", 1)[1].split("```", 1)[0]
     namespace = {}
     exec(compile(snippet, "README.md", "exec"), namespace)
-    assert capsys.readouterr().out.splitlines() == ["hold", "block"]
+    assert capsys.readouterr().out.splitlines() == [
+        "The model did not finish a check. Canary disabled by configuration.", "hold", "block",
+    ]
     route = namespace["route"]
     live = README.split("### Try a live check", 1)[1]
     assignment = next(code for code in live.split("`") if code.startswith("screen = "))

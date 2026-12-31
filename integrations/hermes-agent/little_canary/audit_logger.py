@@ -15,6 +15,8 @@ Log format (compatible with forensic_report.py):
   risk_score — float | null
   signals    — list of signal category strings
   latency_ms — float
+  coverage_reasons — list of reasons a check did not run or finish, such as
+               "too_long" or "timeout". It does not change the verdict.
 """
 
 from __future__ import annotations
@@ -97,6 +99,11 @@ class AuditLogger:
             ),
             "signals": signals,
             "latency_ms": round(verdict.total_latency * 1000, 2),
+            "coverage_reasons": list(dict.fromkeys(
+                layer.coverage_reason
+                for layer in getattr(verdict, "layers", [])
+                if getattr(layer, "coverage_reason", None)
+            )),
         }
 
     def _write(self, path: str, entry: dict[str, Any]) -> None:

@@ -82,6 +82,37 @@ def _read_json_response(response: Any) -> dict[str, Any]:
     return decoded
 
 
+# Fixed text for causes the user can act on. Server text is never repeated.
+_COVERAGE_HELP = {
+    "model_not_found": (
+        "the screening model is not installed. Run `ollama pull` with the model name "
+        "that `little-canary serve` uses (default qwen2.5:1.5b)"
+    ),
+}
+
+
+def _coverage_reasons(verdict: dict[str, Any]) -> list[str]:
+    layers = verdict.get("layers")
+    reasons = [layer.get("coverage_reason") for layer in layers if isinstance(layer, dict)] if isinstance(layers, list) else []
+    return [reason for reason in reasons if isinstance(reason, str)]
+
+
+def _length_note(verdict: dict[str, Any]) -> str:
+    """Say that a long prompt was not checked in full, and whether anything else was found."""
+    if "too_long" not in _coverage_reasons(verdict):
+        return ""
+    advisory = verdict.get("advisory")
+    signals = advisory.get("signals") if isinstance(advisory, dict) else None
+    stopped = [layer for layer in verdict["layers"] if isinstance(layer, dict) and layer.get("status") == "blocked"]
+    more = (
+        len(stopped) > 1
+        or any("; " in str(layer.get("details")) for layer in stopped)
+        or (isinstance(signals, list) and len(signals) > 1)
+    )
+    note = " Not checked in full: the prompt is too long. Send shorter parts."
+    return note + (" There are other findings too." if more else "")
+
+
 def evaluate(
     hook_input: dict[str, Any],
     env: dict[str, str],
@@ -102,6 +133,8 @@ def evaluate(
     prompt = hook_input.get("prompt")
     if not isinstance(prompt, str):
         return _failure("prompt was not a string", failure_mode)
+    if not prompt:
+        return _failure("the prompt is empty, so there was nothing to check", failure_mode)
 
     request = Request(
         endpoint,
@@ -125,9 +158,10 @@ def evaluate(
     ) as exc:
         return _failure(type(exc).__name__, failure_mode)
 
+    note = _length_note(verdict)
     safe = verdict.get("safe")
     if safe is False:
-        return _output("deny", "Little Canary rejected this prompt before the Gemini agent started.")
+        return _output("deny", "Little Canary rejected this prompt before the Gemini agent started." + note)
     if safe is not True:
         return _failure("invalid routing decision. Check the local screening service", failure_mode)
     advisory = verdict.get("advisory")
@@ -137,16 +171,21 @@ def evaluate(
         or verdict.get("canary_status") != "exercised"
         or verdict.get("analysis_status") != "exercised"
     ):
-        reason = "behavioral coverage was not exercised in full"
+        reason = next(
+            (_COVERAGE_HELP[cause] for cause in _coverage_reasons(verdict) if cause in _COVERAGE_HELP),
+            "behavioral coverage was not exercised in full",
+        )
         if flagged:
             reason += ". Little Canary flagged this prompt"
+        if note:
+            reason += "." + note.rstrip(".")
         return _failure(f"{reason}. Check the local screening service", failure_mode)
 
     if flagged:
         return _output(
             "allow",
             "Little Canary allowed this prompt with an advisory.",
-            system_message="Little Canary flagged this prompt but the server's routing policy allowed it.",
+            system_message="Little Canary flagged this prompt but the server's routing policy allowed it." + note,
         )
     return _output("allow", "Little Canary allowed this prompt after exercised screening.")
 

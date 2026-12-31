@@ -41,4 +41,4 @@ The adapter writes fixed diagnostics to OpenCode server stderr. In standalone
 CLI runs, use `--print-logs` to see them. An unavailable service leaves content
 in place and writes a diagnostic. Allowed content also stays in place, with a
 coverage warning unless the canary and analysis both report `exercised` and
-`degraded` is false. Known flags remain visible alongside this warning.
+`degraded` is false. A prompt without text is reported as not checked. Known flags remain visible alongside this warning.

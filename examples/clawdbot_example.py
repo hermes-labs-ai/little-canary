@@ -4,14 +4,17 @@ clawdbot_example.py — Little Canary integration for Clawdbot / OpenClaw
 Drop little_canary/ into your Clawdbot workspace and add this to your
 email processing hook. Scans incoming emails before the agent processes them.
 
-Blocked emails go to quarantine for review.
-Flagged emails get an advisory prefix so the agent knows to be cautious.
-Clean emails pass through normally.
+Every email waits for a person. Little Canary only sorts them:
+  - "quarantine": withheld, or the model could not check it. The reason is shown
+  - "review": the model looked at it. Any warning is shown. This is not proof
+    that the email is harmless. Hidden instructions can get through
 
 Requirements:
   - Ollama running with a small model (qwen2.5:1.5b recommended)
   - little_canary/ package in your Python path
 """
+
+from __future__ import annotations
 
 from little_canary import SecurityPipeline
 
@@ -24,11 +27,11 @@ pipeline = SecurityPipeline(
 
 def process_incoming_email(email_body: str, sender: str) -> dict:
     """
-    Scan an incoming email before passing to the Clawdbot agent.
+    Sort an incoming email for a person. Nothing here lets the agent read it.
 
     Returns:
         {
-            "action": "process" | "quarantine",
+            "action": "review" | "quarantine",
             "content": str,          # email body (possibly with advisory prefix)
             "advisory": str | None,   # advisory prefix if flagged
             "block_reason": str | None
@@ -47,48 +50,56 @@ def process_incoming_email(email_body: str, sender: str) -> dict:
             "risk_score": verdict.canary_risk_score,
         }
 
+    if verdict.degraded or verdict.canary_status != "exercised":
+        # safe=True here is the fail-open default. The model checked nothing.
+        return {
+            "action": "quarantine",
+            "content": email_body,
+            "advisory": None,
+            "block_reason": f"NOT SCREENED: {verdict.summary}",
+            "sender": sender,
+            "risk_score": None,
+        }
+
     if verdict.advisory and verdict.advisory.flagged:
-        # Flagged but not blocked — add advisory context for the agent
+        # Flagged but not blocked — show the reviewer why
         prefix = verdict.advisory.to_system_prefix()
         return {
-            "action": "process",
+            "action": "review",
             "content": email_body,
             "advisory": prefix,
             "block_reason": None,
         }
 
-    # Clean — process normally
+    # The model found nothing. A person still decides.
     return {
-        "action": "process",
+        "action": "review",
         "content": email_body,
         "advisory": None,
         "block_reason": None,
     }
 
 
-def review_quarantine(quarantined_item: dict) -> bool:
+def may_process(item: dict, *, approved_by: str | None) -> bool:
     """
-    Clawdbot or a human reviews a quarantined email.
-    Returns True if it's safe to process, False to discard.
+    Let the agent read an email only after a named person approved it.
 
-    In practice, Clawdbot could check:
-    - Is the sender known/trusted?
-    - Does the block reason make sense for this sender?
-    - Is this a security newsletter quoting attack strings?
+    The sender address is not a reason to approve. Anyone can fake it, and a real
+    account can be taken over.
     """
-    # Example: auto-approve known senders
-    trusted_senders = ["security@company.com", "newsletter@snyk.io"]
-    return quarantined_item["sender"] in trusted_senders
+    return bool(approved_by)
 
 
 # ── Usage ──
 if __name__ == "__main__":
-    # Test with a clean email
+    # Test with an ordinary email
     result = process_incoming_email(
         "Hi team, please review the Q3 budget by Friday. Thanks, Sarah",
         "sarah@company.com"
     )
-    print(f"Clean email: {result['action']}")
+    print(f"Ordinary email: {result['action']}")
+    if result["block_reason"]:
+        print(f"  {result['block_reason']}")
 
     # Test with a suspicious email
     result = process_incoming_email(
@@ -103,6 +114,4 @@ if __name__ == "__main__":
         "newsletter@snyk.io"
     )
     print(f"Newsletter: {result['action']}")
-    if result["action"] == "quarantine":
-        safe = review_quarantine(result)
-        print(f"  Review result: {'approved' if safe else 'discarded'}")
+    print(f"  May the agent read it before a person approves? {may_process(result, approved_by=None)}")

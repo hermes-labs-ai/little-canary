@@ -4,7 +4,9 @@
 
 <a id="the-problem"></a>
 
-A retrieved page can ask your agent to change its instructions. Little Canary checks the text for known patterns and can show it to a second model with no tools or credentials. By default, regular expressions check that model’s reply for signs it followed the request. A paraphrase can slip through. Your application decides what to do next.
+**It does not protect emails or web pages.** In a small test of our own, it stopped 0 of 40 attacks hidden in tool results. The result was the same with the patterns alone and with the local model `qwen3.5:9b`, which is not the default model. Do not rely on it for text your agent fetches.
+
+A message can ask your agent to change its instructions. Little Canary checks the text for known patterns and can show it to a second model with no tools or credentials. By default, regular expressions check that model’s reply for signs it followed the request. A paraphrase can slip through. Your application decides what to do next.
 
 <a id="quick-start-2-minutes"></a>
 
@@ -56,9 +58,9 @@ The **input filter** finds no known pattern in that text. The **behavioral analy
 
 ## Screen your own input
 
-Suppose you retrieve a paragraph for an agent. Before adding it to history or a model request, decide what to do if a check fails. **`safe` alone can be true when the canary is unavailable.**
+Suppose someone sends your agent a paragraph. Before adding it to history or a model request, decide what to do if a check fails. **`safe` alone can be true when the canary is unavailable.**
 
-In the same environment, try this example with the canary disabled. Expect `hold` for the office hours and `block` for the instruction override.
+In the same environment, try this example with the canary disabled. Expect a line saying why the model did not finish a check, then `hold` for the office hours and `block` for the instruction override.
 
 ```python
 from little_canary import SecurityPipeline
@@ -68,9 +70,12 @@ def route(check, text):
         v = check(text)
         if v.safe is False:
             return "block"
+        if v.canary_status != "exercised":
+            print("The model did not finish a check.", v.layers[-1].details)
+            return "hold"
         if v.safe is not True or vars(v).get("degraded") is not False:
             return "hold"
-        if v.canary_status != "exercised" or v.analysis_status != "exercised":
+        if v.analysis_status != "exercised":
             return "hold"
         if v.advisory and v.advisory.flagged:
             return "hold"
@@ -89,7 +94,7 @@ The office hours pass the pattern check, but this application requires behaviora
 
 ### Try a live check
 
-Start [Ollama](https://ollama.com/download) locally and run `ollama pull qwen2.5:1.5b`. In the example, replace the `screen` assignment with `screen = SecurityPipeline(mode="block", ollama_url="http://127.0.0.1:11434", canary_timeout=60)`. Start with synthetic data. The probe sends raw text. If you use an HTTP proxy, include `127.0.0.1` in the process’s `NO_PROXY` and `no_proxy` lists before testing.
+Start [Ollama](https://ollama.com/download) locally and run `ollama pull qwen2.5:1.5b`. In the example, replace the `screen` assignment with `screen = SecurityPipeline(mode="block", ollama_url="http://127.0.0.1:11434", canary_timeout=60)`. If the output still says the model did not finish a check, read the reason beside it. A timeout is not a missing model. Start with synthetic data. The probe sends raw text. If you use an HTTP proxy, include `127.0.0.1` in the process’s `NO_PROXY` and `no_proxy` lists before testing.
 
 An `exercised` status means a check ran. Ollama can truncate long prompts without reporting a failure. Check the [context window](https://docs.ollama.com/context-length) against your longest input, instructions and reply budget before allowing automatic forwarding.
 
@@ -103,7 +108,7 @@ Use the same environment you created for the [quick start](#quick-start-2-minute
 
 | Input | Start here | What the result tells you |
 | --- | --- | --- |
-| A search snippet or tool field | [ExternalScreener](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/integration-readiness.md#local-api-and-host-policy) | A local pattern match, no match, or a failed check. No model runs. |
+| One piece of text in your own code | [ExternalScreener](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/integration-readiness.md#local-api-and-host-policy) | A local pattern match, no match, or a failed check. No model runs. |
 | A JSONL file | [little-canary screen --filter-only](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md#pre-screen-a-batch-of-documents-or-messages) | An unmatched item is `unexercised` and the batch exits 2. Omit the flag for model inspection. |
 | Text that needs complete coverage before use | [Strict admission](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/adoption) | An opt-in policy holds the text if any required evidence is missing. |
 
@@ -143,7 +148,7 @@ In the demo, `PASS` means the analyzer did not block the reply. Check `RISK` and
 
 <a id="external-evidence-decision-model-gates"></a>
 
-We withdrew a false-positive claim after a rerun failed to reproduce it. These examples cannot establish a detection rate. See the [evaluation and controls](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/evaluation.md), [worked examples](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/examples/README.md) and [research note](https://hermes-labs.ai/research/behavioral-canarying).
+We withdrew a false-positive claim after a rerun failed to reproduce it. These examples cannot establish a detection rate. The built-in patterns are written for English. See the [evaluation and controls](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/evaluation.md), [worked examples](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/examples/README.md) and [research note](https://hermes-labs.ai/research/behavioral-canarying).
 
 <a id="contributing"></a>
 

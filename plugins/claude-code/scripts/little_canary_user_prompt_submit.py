@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
 from http.client import HTTPException
 from typing import Any
@@ -14,6 +15,9 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 DEFAULT_ENDPOINT = "http://127.0.0.1:18421/check"
 DEFAULT_TIMEOUT_MS = 3000
+# The timeout in hooks/hooks.json must stay above this, or Claude Code stops the hook
+# before it can report a missed check or deny the prompt.
+MAX_TIMEOUT_MS = 30000
 MAX_HOOK_INPUT_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024
 DIRECT_OPENER = build_opener(ProxyHandler({}))
@@ -61,9 +65,9 @@ def _settings(env: dict[str, str]) -> tuple[str, int]:
     try:
         timeout_ms = int(env.get("LITTLE_CANARY_TIMEOUT_MS", str(DEFAULT_TIMEOUT_MS)))
     except ValueError as exc:
-        raise ValueError("timeout must be an integer from 100 to 5000 milliseconds") from exc
-    if not 100 <= timeout_ms <= 5000:
-        raise ValueError("timeout must be an integer from 100 to 5000 milliseconds")
+        raise ValueError("timeout must be an integer from 100 to 30000 milliseconds") from exc
+    if not 100 <= timeout_ms <= MAX_TIMEOUT_MS:
+        raise ValueError("timeout must be an integer from 100 to 30000 milliseconds")
 
     return endpoint, timeout_ms
 
@@ -80,6 +84,40 @@ def _read_json_response(response: Any) -> dict[str, Any]:
     if not isinstance(decoded, dict):
         raise ValueError("response was not a JSON object")
     return decoded
+
+
+# Fixed text for causes the user can act on. Server text is never repeated.
+_COVERAGE_HELP = {
+    "model_not_found": (
+        "the screening model is not installed. Run `ollama pull` with the model name "
+        "that `little-canary serve` uses (default qwen2.5:1.5b)"
+    ),
+    "output_limit": (
+        "the screening model's reply was cut off, so the check did not finish"
+    ),
+}
+
+
+def _coverage_reasons(verdict: dict[str, Any]) -> list[str]:
+    layers = verdict.get("layers")
+    reasons = [layer.get("coverage_reason") for layer in layers if isinstance(layer, dict)] if isinstance(layers, list) else []
+    return [reason for reason in reasons if isinstance(reason, str)]
+
+
+def _length_note(verdict: dict[str, Any]) -> str:
+    """Say that a long prompt was not checked in full, and whether anything else was found."""
+    if "too_long" not in _coverage_reasons(verdict):
+        return ""
+    advisory = verdict.get("advisory")
+    signals = advisory.get("signals") if isinstance(advisory, dict) else None
+    stopped = [layer for layer in verdict["layers"] if isinstance(layer, dict) and layer.get("status") == "blocked"]
+    more = (
+        len(stopped) > 1
+        or any("; " in str(layer.get("details")) for layer in stopped)
+        or (isinstance(signals, list) and len(signals) > 1)
+    )
+    note = " Not checked in full: the prompt is too long. Send shorter parts."
+    return note + (" There are other findings too." if more else "")
 
 
 def evaluate(
@@ -103,6 +141,8 @@ def evaluate(
     prompt = hook_input.get("prompt")
     if not isinstance(prompt, str):
         return _failure("prompt was not a string", failure_mode)
+    if not prompt:
+        return _failure("the prompt is empty, so there was nothing to check", failure_mode)
 
     request = Request(
         endpoint,
@@ -124,11 +164,16 @@ def evaluate(
         ValueError,
         json.JSONDecodeError,
     ) as exc:
-        return _failure(type(exc).__name__, failure_mode)
+        reason = type(exc).__name__
+        # Before Python 3.10 socket.timeout is not a TimeoutError. urllib can wrap either.
+        if any(isinstance(e, (TimeoutError, socket.timeout)) for e in (exc, getattr(exc, "reason", None))):
+            reason += f", no answer within {timeout_ms} ms (LITTLE_CANARY_TIMEOUT_MS sets the wait)"
+        return _failure(reason, failure_mode)
 
+    note = _length_note(verdict)
     safe = verdict.get("safe")
     if safe is False:
-        return _block("Little Canary rejected this prompt before Claude Code started the turn.")
+        return _block("Little Canary rejected this prompt before Claude Code started the turn." + note)
     if safe is not True:
         return _failure("invalid routing decision. Check the local screening service", failure_mode)
     advisory = verdict.get("advisory")
@@ -138,13 +183,18 @@ def evaluate(
         or verdict.get("canary_status") != "exercised"
         or verdict.get("analysis_status") != "exercised"
     ):
-        reason = "behavioral coverage was not exercised in full"
+        reason = next(
+            (_COVERAGE_HELP[cause] for cause in _coverage_reasons(verdict) if cause in _COVERAGE_HELP),
+            "behavioral coverage was not exercised in full",
+        )
         if flagged:
             reason += ". Little Canary flagged this prompt"
+        if note:
+            reason += "." + note.rstrip(".")
         return _failure(f"{reason}. Check the local screening service", failure_mode)
 
     if flagged:
-        return _allow(system_message="Little Canary flagged this prompt but the server's routing policy allowed it.")
+        return _allow(system_message="Little Canary flagged this prompt but the server's routing policy allowed it." + note)
     return _allow()
 
 
