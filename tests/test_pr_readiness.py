@@ -174,6 +174,7 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
                 comparison=None, inline=()):
     seen = []
     after_checks = False
+    observed = {}
 
     def gh(*args, **kwargs):
         nonlocal after_checks
@@ -182,12 +183,14 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
             query = args[3]
             if query == "query=" + guard.MERGE_QUERY:
                 return {"data": {"repository": merged_repository()}}
-            if "object(expression:" in query:
+            if query == "query=" + guard.CHECKS_QUERY:
                 after_checks = True
+                more = late_thread and "cursor=checks-next" not in args
+                alias = "contexts_1" if "cursor=checks-next" in args else "contexts_0"
+                observed[alias] = {"nodes": [] if more else ready_state()["checks"],
+                                   "pageInfo": {"hasNextPage": more, "endCursor": "checks-next" if more else None}}
                 return {"data": {"repository": {"object": {"oid": HEAD, "statusCheckRollup": {
-                    "contexts": {"nodes": ready_state()["checks"],
-                                 "pageInfo": {"hasNextPage": False, "endCursor": None}}
-                }}}}}
+                    "contexts": observed[alias]}}}}}
             assert "baseRef { name target { oid }" in query
             assert "mergeQueue(branch:$branch)" in query
             if after_checks:
@@ -197,7 +200,8 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
             pr["headRepository"]["id"] = source
             if author:
                 pr["author"] = author
-            connection = next(name for name in guard.CONNECTIONS if name + "(first:" in query)
+            connection = "comments" if after_checks else next(
+                name for name in guard.CONNECTIONS if name + "(first:" in query)
             second_page = "cursor=next" in args
             nodes = list(comments) if connection == "comments" else []
             if inline and connection == "reviewThreads":
@@ -214,8 +218,20 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
             pr[connection] = {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "next"}}
             if connection == "comments" and after_checks:
                 after_checks = False
+                repo["closingHead"] = {"oid": HEAD, "statusCheckRollup": {}}
+                for alias, page in observed.items():
+                    if alias == "comments_0":
+                        continue
+                    assert alias + ":" in query
+                    if alias.startswith("contexts_"):
+                        repo["closingHead"]["statusCheckRollup"][alias] = deepcopy(page)
+                    else:
+                        pr[alias] = deepcopy(page)
+                observed.clear()
                 if last:
                     last(pr)
+            else:
+                observed[f"{connection}_{int(second_page)}"] = pr[connection]
             return {"data": {"repository": repo}}
         if args[:2] == ("api", "--paginate"):
             return [[], deepcopy(inline)]
@@ -247,6 +263,8 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
     assert state["reviewThreads"][-1]["id"] == "late-thread"
     assert state["comment_activity"][0]["updated_at"] == "now"
     assert any("cursor=next" in args for args in seen)
+    assert 'reviewThreads_1: reviewThreads(first:100, after:"next")' in seen[-1][3]
+    assert 'contexts_1: contexts(first:100, after:"checks-next")' in seen[-1][3]
 
     receipt = write_receipt(tmp_path, activity_digest=state["activity_digest"])
     with_receipt = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
@@ -338,7 +356,8 @@ def test_resolved_thread_edits_require_fresh_acceptance(monkeypatch, tmp_path, r
     assert not guard.holds(guard.snapshot("owner/repo", 155, HEAD, review_file=receipt))
 
 
-@pytest.mark.parametrize("change", ["revoked", "wrong_user", "withdrawal"])
+@pytest.mark.parametrize("change", ["revoked", "wrong_user", "withdrawal", "SKIPPED", "NEUTRAL",
+                                    "new_page", "thread", "review", "request"])
 def test_closing_read_checks_publisher_and_comments_together(monkeypatch, change):
     reads = 0
 
@@ -355,6 +374,13 @@ def test_closing_read_checks_publisher_and_comments_together(monkeypatch, change
             repo = response["data"]["repository"]
             if change == "withdrawal":
                 repo["pullRequest"]["comments"]["nodes"].append(native_comment(decision="HOLD"))
+            elif change in ("SKIPPED", "NEUTRAL"):
+                repo["closingHead"]["statusCheckRollup"]["contexts_0"]["nodes"][0]["conclusion"] = change
+            elif change == "new_page":
+                repo["closingHead"]["statusCheckRollup"]["contexts_0"]["pageInfo"]["hasNextPage"] = True
+            elif change in ("thread", "review", "request"):
+                connection = {"thread": "reviewThreads", "review": "reviews", "request": "reviewRequests"}[change]
+                repo["pullRequest"][connection + "_0"]["nodes"].append({"id": "late"})
             elif change == "wrong_user":
                 repo["collaborators"]["edges"][0]["node"]["login"] = "controller2"
             else:
@@ -365,9 +391,26 @@ def test_closing_read_checks_publisher_and_comments_together(monkeypatch, change
     state = guard.snapshot("owner/repo", 155, HEAD)
     assert guard.holds(state) == []
     monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("attempted merge after access loss"))
-    with pytest.raises(ValueError, match="fresh record|comments changed"):
+    with pytest.raises(ValueError, match="fresh record|changed"):
         guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
     assert "confirm=true" in seen[-1]
+
+
+def test_observed_inline_objection_cannot_disappear_and_revive_old_pass(monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"permission": "write"})
+
+    def fetch():
+        state = ready_state()
+        state.update(dependabot=True, comments=[native_comment()])
+        if clock.time == 45:
+            state["comment_activity"] = [{"id": 1, "created_at": "2026-12-31T12:00:01Z",
+                                          "updated_at": "2026-12-31T12:00:01Z", "body": "Hold the merge."}]
+        state["acceptance"] = guard.independent_review(state)
+        return state
+
+    with pytest.raises(ValueError, match="removed"):
+        guard.wait_until_ready(fetch, 120, 300, now=clock.now, sleep=clock.sleep)
 
 
 def test_inline_edit_after_permission_lookup_is_seen_before_dispatch(monkeypatch):
@@ -1157,7 +1200,8 @@ def test_browser_crlf_disposition_is_accepted():
 
 
 
-@pytest.mark.parametrize("diagnostic", [None, "GraphQL: Resource not accessible by integration"])
+@pytest.mark.parametrize("diagnostic", [None, "GraphQL: Resource not accessible by integration",
+                                        "gh: Resource not accessible by integration"])
 def test_cli_github_failure_reports_diagnostic_and_never_merges(monkeypatch, capsys, diagnostic):
     monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD, "--merge"])
 

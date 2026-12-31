@@ -170,8 +170,12 @@ Every API call is bounded by 30 seconds or the remaining overall
 cannot grant readiness. Any observed activity restarts the quiet window or holds
 the current attempt. Missing reviews, API errors, and incomplete pagination fail
 closed. GitHub does not support an atomic review-state condition on the merge
-API; activity after the final query and before server-side merge remains a
-residual race. Keep one writer on the target. The guard rejects merge
+API. The guard checks inline replies again, then confirms the exact review,
+thread, request, comment and check pages with the publisher and target in one
+bounded query. A disappearing issue comment or inline reply stops the attempt,
+even without a deletion event. Inspect the history and obtain a fresh decision
+before retrying. A change after each source's final read and before GitHub
+merges remains possible. Keep one writer on the target. The guard rejects merge
 queues and pending auto-merge requests because a deferred merge could
 outlive the final review check. The guard requires strict
 up-to-date checks and compares the exact commits to confirm the head

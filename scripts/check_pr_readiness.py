@@ -25,6 +25,7 @@ query($owner:String!, $name:String!, $number:Int!, $cursor:String, $branch:Strin
     collaborators(query:$publisher, first:100) @include(if:$confirm) {
       edges { permission node { login } }
     }
+    CLOSING_CHECKS
     pullRequest(number:$number) {
       state isDraft updatedAt
       isInMergeQueue mergeQueueEntry { id } autoMergeRequest { enabledAt }
@@ -42,6 +43,7 @@ query($owner:String!, $name:String!, $number:Int!, $cursor:String, $branch:Strin
         nodes { FIELDS }
         pageInfo { hasNextPage endCursor }
       }
+      CLOSING_REVIEWS
     }
   }
 }
@@ -64,6 +66,17 @@ query($owner:String!, $name:String!, $number:Int!, $head:String!) {
   }
 }
 """
+CHECK_FIELDS = """
+  __typename
+  ... on CheckRun {
+    id databaseId name status conclusion startedAt completedAt
+    checkSuite { app { id } }
+    isRequired(pullRequestNumber:$number)
+  }
+  ... on StatusContext {
+    id context state createdAt isRequired(pullRequestNumber:$number)
+  }
+"""
 CHECKS_QUERY = """
 query($owner:String!, $name:String!, $number:Int!, $head:String!, $cursor:String) {
   repository(owner:$owner,name:$name) {
@@ -72,17 +85,7 @@ query($owner:String!, $name:String!, $number:Int!, $head:String!, $cursor:String
         oid
         statusCheckRollup {
           contexts(first:100, after:$cursor) {
-            nodes {
-              __typename
-              ... on CheckRun {
-                id databaseId name status conclusion startedAt completedAt
-                checkSuite { app { id } }
-                isRequired(pullRequestNumber:$number)
-              }
-              ... on StatusContext {
-                id context state createdAt isRequired(pullRequestNumber:$number)
-              }
-            }
+            nodes { FIELDS }
             pageInfo { hasNextPage endCursor }
           }
         }
@@ -90,7 +93,7 @@ query($owner:String!, $name:String!, $number:Int!, $head:String!, $cursor:String
     }
   }
 }
-"""
+""".replace("FIELDS", CHECK_FIELDS)
 
 
 def remaining(deadline, *, now=None):
@@ -110,7 +113,7 @@ def gh_json(*args, deadline=None):
     return json.loads(gh_run(*args, deadline=deadline).stdout)
 
 
-def commit_checks(repo, number, head, *, deadline=None):
+def commit_checks(repo, number, head, *, deadline=None, pages=None):
     owner, name = repo.split("/", 1)
     checks = []
     cursor = None
@@ -127,6 +130,8 @@ def commit_checks(repo, number, head, *, deadline=None):
         if commit["oid"] != head:
             raise ValueError("Check results do not belong to expected head")
         page = commit["statusCheckRollup"]["contexts"]
+        if pages is not None:
+            pages.append((cursor, fingerprint(page)))
         checks.extend(page["nodes"])
         info = page["pageInfo"]
         if not info["hasNextPage"]:
@@ -178,10 +183,40 @@ def check_run_order(check):
     return order
 
 
-def read_pr(result, *, connection, cursor=None, deadline=None):
+def closing_query(query, result):
+    # Replay each exact page in one bounded GraphQL request. Raw page
+    # fingerprints include node order and pagination, before REST ID enrichment.
+    reviews, checks = [], []
+    for name, pages in result["pages"].items():
+        fields = CHECK_FIELDS if name == "contexts" else CONNECTIONS[name]
+        for index, (cursor, _) in enumerate(pages):
+            if name == "comments" and index == 0:
+                continue  # The primary comments query already selects this page.
+            selection = (f"{name}_{index}: {name}(first:100, after:{json.dumps(cursor)}) "
+                         f"{{ nodes {{ {fields} }} pageInfo {{ hasNextPage endCursor }} }}")
+            (checks if name == "contexts" else reviews).append(selection)
+    head = (f"closingHead: object(expression:{json.dumps(result['head'])}) "
+            "{ ... on Commit { oid statusCheckRollup { " + " ".join(checks) + " } } }")
+    return query.replace("CLOSING_CHECKS", head).replace("CLOSING_REVIEWS", " ".join(reviews))
+
+
+def verify_pages(result, repository):
+    commit = repository["closingHead"]
+    if commit["oid"] != result["head"]:
+        raise ValueError("Check target changed during readiness query")
+    for name, pages in result["pages"].items():
+        parent = commit["statusCheckRollup"] if name == "contexts" else repository["pullRequest"]
+        for index, (_, expected) in enumerate(pages):
+            alias = "comments" if name == "comments" and index == 0 else f"{name}_{index}"
+            if fingerprint(parent.get(alias)) != expected:
+                raise ValueError(f"{name} changed during readiness query")
+
+
+def read_pr(result, *, connection, cursor=None, deadline=None, closing=False):
     """Check the same PR, target and native decision on every page and at close."""
     owner, name = result["repo"].split("/", 1)
     query = QUERY.replace("CONNECTION", connection).replace("FIELDS", CONNECTIONS[connection])
+    query = closing_query(query, result) if closing else query.replace("CLOSING_CHECKS", "").replace("CLOSING_REVIEWS", "")
     args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
             "-F", f"number={result['pr']}"]
     if "branch" in result:
@@ -248,6 +283,8 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
                   and (pr["headRepository"] or {}).get("id") == repository["id"])
     if result.setdefault("dependabot", dependabot) != dependabot:
         raise ValueError("Dependabot identity changed during readiness query")
+    if closing:
+        verify_pages(result, repository)
     return pr
 
 
@@ -258,6 +295,7 @@ def read_connection(result, connection, *, deadline=None):
     while True:
         pr = read_pr(result, connection=connection, cursor=cursor, deadline=deadline)
         page = pr[connection]
+        result["pages"][connection].append((cursor, fingerprint(page)))
         nodes.extend(page["nodes"])
         if not page["pageInfo"]["hasNextPage"]:
             return nodes
@@ -276,6 +314,7 @@ def inline_comments(repo, number, *, deadline=None):
 
 def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     result = {"head": head, "repo": repo, "pr": number}
+    result["pages"] = {name: [] for name in (*CONNECTIONS, "contexts")}
     for connection in CONNECTIONS:
         result[connection] = read_connection(result, connection, deadline=deadline)
     # Strict protection describes the rule. Check its ancestry precondition
@@ -286,14 +325,12 @@ def _snapshot(repo, number, head, *, deadline=None, review_file=None):
             or comparison["base_commit"]["sha"] != base or comparison["merge_base_commit"]["sha"] != base):
         raise ValueError("The reviewed head must contain the live target and be ahead of it")
     result["comment_activity"] = inline_comments(repo, number, deadline=deadline)
-    result["checks"] = commit_checks(repo, number, head, deadline=deadline)
+    result["checks"] = commit_checks(repo, number, head, deadline=deadline, pages=result["pages"]["contexts"])
     result["acceptance"] = independent_review(result, deadline=deadline, review_file=review_file)
-    # Recheck inline edits after CI. Each closing GraphQL page verifies
-    # publisher access, comments and the live PR in the same response.
+    # Recheck inline edits after CI. Confirm all GraphQL pages together.
     if result["acceptance"] and inline_comments(repo, number, deadline=deadline) != result["comment_activity"]:
         raise ValueError("Inline review comments changed during readiness query")
-    if read_connection(result, "comments", deadline=deadline) != result["comments"]:
-        raise ValueError("PR comments changed during readiness query")
+    read_pr(result, connection="comments", deadline=deadline, closing=True)
     # No network wait between the closing query and the local file read.
     if review_file is not None and result["acceptance"] is not None:
         if validate_acceptance(result, private_receipt(review_file)) != result["acceptance"]:
@@ -576,8 +613,20 @@ def wait_until_ready(fetch, quiet_seconds, timeout_seconds, *, now=time.monotoni
     deadline = now() + timeout_seconds
     previous = None
     quiet_since = now()
-    while True:
+    seen = set()
+
+    def observe():
         state = fetch()
+        # A disappearing reply can erase an observed objection without a
+        # timeline event. Never continue this attempt on the earlier decision.
+        current = {(name, item["id"]) for name in ("comments", "comment_activity") for item in state[name]}
+        if not seen <= current:
+            raise ValueError("Observed comment removed. Inspect history and obtain a fresh decision")
+        seen.update(current)
+        return state
+
+    while True:
+        state = observe()
         observed = now()
         # Check the deadline before considering a late result ready.
         if observed >= deadline:
@@ -590,7 +639,7 @@ def wait_until_ready(fetch, quiet_seconds, timeout_seconds, *, now=time.monotoni
             previous = current
         if not holds(state) and observed - quiet_since >= quiet_seconds:
             # A fresh complete read must still agree at the end of the window.
-            confirmed = fetch()
+            confirmed = observe()
             if now() >= deadline:
                 raise ValueError("Readiness timeout elapsed during final confirmation")
             if fingerprint(confirmed) == current and not holds(confirmed):
@@ -625,7 +674,8 @@ def verify_merge(state, *, deadline):
 def github_diagnostic(error):
     """Preserve known GitHub failure reasons without echoing arbitrary stderr."""
     if isinstance(error, subprocess.CalledProcessError) and error.stderr:
-        for reason in ("GraphQL: Resource not accessible by integration", "base branch policy prohibits the merge",
+        for reason in ("GraphQL: Resource not accessible by integration", "gh: Resource not accessible by integration",
+                       "base branch policy prohibits the merge",
                        "required status check", "pull request is not mergeable", "head branch was modified",
                        "rate limit exceeded", "repository rule violations"):
             if reason.lower() in error.stderr.lower():
