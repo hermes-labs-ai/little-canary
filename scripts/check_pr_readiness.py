@@ -434,6 +434,19 @@ def private_receipt(path):
         return json.load(stream, object_pairs_hook=unique_fields)
 
 
+def controller_attempt(state):
+    """Only the trusted default-branch job can consume a public decision."""
+    workflow = f"{state['repo']}/.github/workflows/dependabot-merge-controller.yml@refs/heads/{state['branch']}"
+    expected = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_JOB": "auto-merge",
+                "GITHUB_WORKFLOW_REF": workflow, "GITHUB_REPOSITORY": state["repo"], "GITHUB_SHA": state["base"]}
+    if not state["dependabot"] or any(os.getenv(key) != value for key, value in expected.items()):
+        return None
+    attempt = {"run_id": os.getenv("GITHUB_RUN_ID", ""), "run_attempt": os.getenv("GITHUB_RUN_ATTEMPT", "")}
+    if any(not value.isascii() or not value.isdecimal() or value.startswith("0") for value in attempt.values()):
+        return None
+    return attempt
+
+
 def independent_review(state, *, deadline=None, review_file=None):
     """Read the latest controller decision, never infer it from a bot's presence."""
     # Read only an explicit controller path. Recheck on every snapshot.
@@ -473,6 +486,7 @@ def independent_review(state, *, deadline=None, review_file=None):
         return None
     selected_at = None
     selected = local
+    attempt = controller_attempt(state) if review_file is None else None
     publisher = None
     recovered = False
     for comment in sorted(marked, key=lambda c: c["createdAt"], reverse=True):
@@ -490,14 +504,17 @@ def independent_review(state, *, deadline=None, review_file=None):
             record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
         except ValueError:
             return None
-        if state["dependabot"]:
+        if state["dependabot"] and review_file is None:
             native = validate_acceptance(state, record)
-            # Conflicting routes or simultaneous contradictory decisions hold.
             if native is None or (selected is not None and native != selected):
+                return None
+            # A replacement job cannot remember objections that disappeared
+            # in an earlier attempt. Require a fresh controller attestation.
+            if not attempt or any(record.get(key) != value for key, value in attempt.items()):
                 return None
             selected = native
         else:
-            # An accidental marker on an ordinary PR cannot grant a review.
+            # A public marker cannot grant a private review.
             # A fresh private decision must name the exact correction comment.
             if (not local or not recovery or recovery != comment["id"]
                     or not matches_comparison(state, record) or record.get("decision") != "LOCAL_ONLY"):
@@ -521,7 +538,7 @@ def independent_review(state, *, deadline=None, review_file=None):
             if ACCEPTANCE_MARKER not in comment["body"] and comment["createdAt"] >= selected_at:
                 return None
         state["publisher"] = publisher
-        return selected
+        return {**selected, **attempt} if attempt else selected
     # A private file has no GitHub timestamp. Bind it to all issue comments
     # inspected by its controller, including ordinary objections and edits.
     if state["dependabot"] and not local:
@@ -690,10 +707,21 @@ def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
     remaining(deadline)
     if fingerprint(confirmed) != fingerprint(state) or holds(confirmed):
         raise ValueError("Readiness changed before merge; restart controller verification")
+    if review_file is None:
+        attempt = controller_attempt(confirmed)
+        if not attempt or any(confirmed["acceptance"].get(k) != v for k, v in attempt.items()):
+            raise ValueError("Missing acceptance for this Dependabot controller attempt")
     try:
-        gh_run("pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", head,
-               deadline=deadline)
-        return verify_merge(confirmed, deadline=deadline)
+        # The synchronous endpoint rejects queue-only targets. Never enqueue
+        # or enable a later merge that could outlive the final observation.
+        response = gh_json("api", "--method", "PUT", f"repos/{repo}/pulls/{number}/merge",
+                           "-f", "sha=" + head, "-f", "merge_method=squash", deadline=deadline)
+        if not isinstance(response, dict) or response.get("merged") is not True or not response.get("sha"):
+            raise ValueError("GitHub did not confirm a synchronous merge")
+        result = verify_merge(confirmed, deadline=deadline)
+        if result["commit"] != response["sha"]:
+            raise ValueError("Returned commit differs from the verified merge")
+        return result
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
         raise ValueError("Merge unconfirmed. Inspect GitHub before any retry. " + github_diagnostic(error)) from error
 
@@ -714,10 +742,23 @@ def main():
     try:
         if args.review_file is not None and not args.review_file.is_absolute():
             parser.error("--review-file must be an absolute path outside the checkout")
-        state = wait_until_ready(
-            lambda: snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file),
-            args.quiet_seconds, args.timeout_seconds
-        )
+
+        announced = False
+
+        def fetch():
+            nonlocal announced
+            state = snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file)
+            if args.merge and args.review_file is None:
+                attempt = controller_attempt(state)
+                if not attempt:
+                    raise ValueError("Expected the active Dependabot controller attempt or a private --review-file")
+                if not announced:
+                    print(json.dumps({"pr": state["pr"], "head": state["head"], "base": state["base"], **attempt}),
+                          file=sys.stderr, flush=True)
+                    announced = True
+            return state
+
+        state = wait_until_ready(fetch, args.quiet_seconds, args.timeout_seconds)
         merged = None
         if args.merge:
             merged = merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline, review_file=args.review_file)

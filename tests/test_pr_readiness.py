@@ -19,6 +19,18 @@ def review(author, submitted, state="COMMENTED", head=HEAD):
 
 
 BASE = "a" * 40
+MERGE_ARGS = ("api", "--method", "PUT", "repos/owner/repo/pulls/155/merge",
+              "-f", "sha=" + HEAD, "-f", "merge_method=squash")
+
+
+@pytest.fixture(autouse=True)
+def controller_environment(monkeypatch):
+    # Never use the real workflow's identity in offline examples.
+    fields = {"ACTIONS": "true", "EVENT_NAME": "workflow_run", "REPOSITORY": "owner/repo",
+              "JOB": "auto-merge", "RUN_ID": "701", "RUN_ATTEMPT": "1", "SHA": BASE,
+              "WORKFLOW_REF": "owner/repo/.github/workflows/dependabot-merge-controller.yml@refs/heads/main"}
+    for key, value in fields.items():
+        monkeypatch.setenv("GITHUB_" + key, value)
 
 
 def decision(**changes):
@@ -142,7 +154,7 @@ DEPENDABOT = {"__typename": "Bot", "login": "dependabot", "databaseId": 49699333
 
 
 def native_comment(**changes):
-    record = decision(**{"maker": "dependabot", **changes})
+    record = decision(**{"maker": "dependabot", "run_id": "701", "run_attempt": "1", **changes})
     return {"author": {"login": "controller"}, "authorAssociation": "MEMBER", "lastEditedAt": None,
             "createdAt": "2026-12-31T12:00:00Z", "id": "first",
             "body": guard.ACCEPTANCE_MARKER + "\n" + json.dumps(record)}
@@ -396,7 +408,8 @@ def test_closing_read_checks_publisher_and_comments_together(monkeypatch, change
     assert "confirm=true" in seen[-1]
 
 
-def test_observed_inline_objection_cannot_disappear_and_revive_old_pass(monkeypatch):
+@pytest.mark.parametrize("new_run,new_attempt", [("702", "1"), ("701", "2")])
+def test_observed_inline_objection_cannot_disappear_and_revive_old_pass(monkeypatch, new_run, new_attempt):
     clock = Clock()
     monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"permission": "write"})
 
@@ -411,6 +424,32 @@ def test_observed_inline_objection_cannot_disappear_and_revive_old_pass(monkeypa
 
     with pytest.raises(ValueError, match="removed"):
         guard.wait_until_ready(fetch, 120, 300, now=clock.now, sleep=clock.sleep)
+    monkeypatch.setenv("GITHUB_RUN_ID", new_run)
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", new_attempt)
+    replacement = fetch()
+    assert replacement["acceptance"] is None
+    replacement["comments"].append(dict(native_comment(run_id=new_run, run_attempt=new_attempt), id="new",
+                                         createdAt="2026-12-31T12:00:02Z"))
+    replacement["acceptance"] = guard.independent_review(replacement)
+    start = clock.time
+    guard.wait_until_ready(lambda: replacement, 120, 300, now=clock.now, sleep=clock.sleep)
+    assert clock.time - start == 120
+
+
+@pytest.mark.parametrize("key,value", [
+    ("ACTIONS", ""), ("RUN_ID", ""), ("RUN_ATTEMPT", ""), ("RUN_ID", "0"), ("RUN_ATTEMPT", "x"),
+    ("REPOSITORY", "wrong/repo"), ("EVENT_NAME", "pull_request"), ("JOB", "context"),
+    ("WORKFLOW_REF", "other"), ("SHA", "old"),
+])
+def test_no_unattended_acceptance_outside_the_verified_attempt(monkeypatch, tmp_path, key, value):
+    monkeypatch.setenv("GITHUB_" + key, value)
+    state = ready_state()
+    state.update(dependabot=True, comments=[native_comment()])
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"permission": "write"})
+    assert guard.independent_review(state) is None
+    state["comments"] = []
+    local = write_receipt(tmp_path, maker="dependabot")
+    assert guard.independent_review(state, review_file=local)["reviewer"] == "codex"
 
 
 def test_inline_edit_after_permission_lookup_is_seen_before_dispatch(monkeypatch):
@@ -458,7 +497,7 @@ def test_duplicate_decision_fields_hold_both_routes(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("route", ["local", "dependabot"])
-def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatch, tmp_path, route):
+def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatch, tmp_path, capsys, route):
     # #220: gh pr view returns "" for GraphQL null. Never overwrite the native decision.
     args = ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD, "--merge"]
     if route == "local":
@@ -471,9 +510,32 @@ def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatc
     monkeypatch.setattr(guard, "wait_until_ready", lambda *a: wait(*a, now=clock.now, sleep=clock.sleep))
     monkeypatch.setattr("sys.argv", args)
     merges = []
-    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: merges.append((clock.time, a)))
+    original = guard.gh_json
+
+    def github(*args, **kwargs):
+        if args[:3] == ("api", "--method", "PUT"):
+            merges.append((clock.time, args))
+            return {"merged": True, "sha": "squash"}
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(guard, "gh_json", github)
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
     assert guard.main() == 0
-    assert merges == [(120, ("pr", "merge", "155", "--repo", "owner/repo", "--squash", "--match-head-commit", HEAD))]
+    assert merges == [(120, MERGE_ARGS)]
+    diagnostic = capsys.readouterr().err
+    if route == "local":
+        assert diagnostic == ""
+    else:
+        assert json.loads(diagnostic) == {"pr": 155, "head": HEAD, "base": BASE, "run_id": "701", "run_attempt": "1"}
+
+
+def test_no_unattended_merge_without_controller_identity(monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_RUN_ATTEMPT")
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()])
+    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD, "--merge"])
+    monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("unexpected dispatch"))
+    assert guard.main() == 1
+    assert "active Dependabot controller attempt" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("author", [None, dict(DEPENDABOT, __typename="User"),
@@ -1129,11 +1191,18 @@ def test_controller_merge_rechecks_then_matches_exact_head(monkeypatch):
     state = ready_state()
     calls = []
     monkeypatch.setattr(guard, "snapshot", lambda *args, **kwargs: calls.append("recheck") or state)
-    monkeypatch.setattr(guard, "gh_run", lambda *args, **kwargs: calls.append(args))
-    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"data": {"repository": merged_repository()}})
-    result = guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
+    def github(*args, **kwargs):
+        calls.append(args)
+        if args == MERGE_ARGS:
+            return {"merged": True, "sha": "squash"}
+        return {"data": {"repository": merged_repository()}}
+
+    monkeypatch.setattr(guard, "gh_json", github)
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
+    result = guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"))
     assert calls[0] == "recheck"
-    assert calls[1] == ("pr", "merge", "155", "--repo", "owner/repo", "--squash", "--match-head-commit", HEAD)
+    assert calls[1] == MERGE_ARGS
+    assert len(calls) == 3
     assert result == {"commit": "squash", "parent": BASE, "tree": "tree"}
 
 
@@ -1150,11 +1219,36 @@ def test_unconfirmed_merge_stops_for_reconciliation(monkeypatch, mutation):
     state, repo, calls = ready_state(), merged_repository(), []
     mutation(repo)
     monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
-    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: calls.append(a))
-    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"data": {"repository": repo}})
+    def github(*args, **kwargs):
+        if args == MERGE_ARGS:
+            calls.append(args)
+            return {"merged": True, "sha": "squash"}
+        return {"data": {"repository": repo}}
+
+    monkeypatch.setattr(guard, "gh_json", github)
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
     with pytest.raises(ValueError, match="Merge unconfirmed"):
-        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"))
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("response", [{"merged": False}, {"merged": True}, {"merged": True, "sha": "different"},
+                                      {"queued": True}, {"message": "409 Conflict"}])
+def test_no_deferred_or_repeat_dispatch_on_unconfirmed_response(monkeypatch, response):
+    state, writes = ready_state(), []
+    monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
+
+    def github(*args, **kwargs):
+        if args == MERGE_ARGS:
+            writes.append(args)
+            return response
+        return {"data": {"repository": merged_repository()}}
+
+    monkeypatch.setattr(guard, "gh_json", github)
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
+    with pytest.raises(ValueError, match="Merge unconfirmed"):
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=Path("/test"))
+    assert writes == [MERGE_ARGS]
 
 
 
@@ -1162,13 +1256,14 @@ def test_unconfirmed_merge_stops_for_reconciliation(monkeypatch, mutation):
                                         "base branch policy prohibits the merge", "required status check"])
 def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkeypatch, capsys, diagnostic):
     state, calls = ready_state(), []
-    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD, "--merge"])
+    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD,
+                                    "--merge", "--review-file", "/test"])
     monkeypatch.setattr(guard, "wait_until_ready", lambda *args: state)
     monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
 
     def failed_merge(*args, **kwargs):
         calls.append(args)
-        raise subprocess.CalledProcessError(1, ["gh", "pr", "merge"], stderr=diagnostic + ": private detail")
+        raise subprocess.CalledProcessError(1, ["gh", "api"], stderr=diagnostic + ": private detail")
 
     monkeypatch.setattr(guard, "gh_run", failed_merge)
     assert guard.main() == 1

@@ -82,6 +82,14 @@ as a PR comment starting with this line, followed by the JSON on the next line.
 <!-- little-canary-independent-review/v1 -->
 ```
 
+Add `"run_id": "<GITHUB_RUN_ID>"` and `"run_attempt": "<GITHUB_RUN_ATTEMPT>"`
+as decimal strings for the **active merge controller job**. The notification
+run has a different ID. A restarted job cannot recover vanished objections
+from earlier runs, so every replacement or retry needs a fresh record.
+The guard checks the verified repository, workflow, job and default-branch
+revision. Outside that job, use the private controller route. A read-only
+local invocation cannot authorize an unattended attempt.
+
 Use public evidence only. The latest marked comment by GitHub creation
 time must be unedited and match the current comparison. A stale, malformed
 or incomplete record holds even if an earlier record passed. Conflicting
@@ -110,7 +118,7 @@ decision with that digest and the inspection in `evidence`. Any change to
 issue comments or inline replies invalidates the digest. If the history
 cannot be established, hold.
 
-If a marker is still visible on an ordinary PR, the controller must resolve
+If a marker is still visible when switching to private review, the controller must resolve
 the history and post a fresh marker with `repo`,
 `pr`, `head`, `branch`, `base`, public `evidence` explaining the correction
 and `"decision": "LOCAL_ONLY"`. Obtain a fresh private decision for this
@@ -150,7 +158,10 @@ The independent controller invokes the trusted guard with `--merge`, which
 observes a 120-second quiet window, confirms complete review/check state again,
 then performs a fresh final recheck immediately before its head-matched merge.
 Each check ends with a live GraphQL read of the head, target branch and tip,
-native decision and required contexts.
+native decision and required contexts. The guard uses GitHub's synchronous
+pull request merge endpoint with the reviewed `sha` and `merge_method=squash`.
+There is no asynchronous, queue or admin fallback. Only an explicit merge
+response with the same commit as the independent readback can succeed.
 
 ```bash
 python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
@@ -223,14 +234,28 @@ code. It downloads the guard from the controller's own default-branch commit
 (`github.sha`), runs it in Python isolated mode, and binds its merge to the
 validated head. All existing review, check, disposition, and quiet-window holds
 still apply. A per-PR concurrency group cancels superseded write jobs.
-GitHub Actions has no review-thread-resolution trigger. The running guard observes
-resolutions while polling. After a timeout, inspect changes, complete any
-dispositions, and post fresh acceptance if required. A new acceptance comment
-alone does not start the workflow. After a timeout or transient API failure,
-rerun the existing notification run once readiness has been restored.
+GitHub Actions has no review-thread-resolution trigger. The running guard
+observes resolutions while polling. An acceptance comment does not start a run.
+
+1. Read the PR and compare the exact head and target. Resolve all objections
+   and post verified dispositions. Check for existing runs before retrying.
+2. Reuse the matching live Dependabot merge controller. If its notification
+   is already pending, wait for that run. Only if neither is active, verify
+   the existing eligible notification against the PR head and rerun it once.
+   Recheck Actions before retrying any uncertain dispatch.
+3. Open the controller's active `auto-merge` job. Match the guard's logged
+   PR, head and base against GitHub. Use its `run_id` and `run_attempt`.
+   Check for an existing decision for that attempt. If none applies, inspect
+   the discussion and post the verified decision for that one attempt.
+4. Reread the record and the discussion. Confirm the same attempt completes
+   a fresh 120-second quiet window and verifies the merge. If it times out
+   or is superseded, return to step 1. Never reuse a past attempt's PASS.
 
 ```bash
-gh run rerun <RUN_ID> --repo hermes-labs-ai/little-canary
+gh run list --workflow dependabot-merge-controller.yml --repo hermes-labs-ai/little-canary
+gh run list --workflow dependabot-auto-merge.yml --repo hermes-labs-ai/little-canary
+# Only for step 2, after verifying that no matching run is active.
+gh run rerun <NOTIFICATION_RUN_ID> --repo hermes-labs-ai/little-canary
 ```
 
 The source run's head must still match the live PR. This two-workflow path becomes
@@ -239,8 +264,8 @@ offline tests do not certify a deployed privileged run. On first activation
 confirm the workflow token can read the target queue, repository permissions
 and publisher in the closing comment query. An unreadable field holds the run.
 Initial adoption requires the independent controller's main verification
-before release handback. Missing
-independent acceptance holds the job until a controller verifies the review. There is no
+before release handback. Missing independent acceptance holds the job until
+a controller verifies the review. There is no
 timeout waiver. A rerun retains the source actor and is not a token-permission
 upgrade. A deployed 403 remains a hold for the independent controller to inspect.
 
