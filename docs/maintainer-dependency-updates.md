@@ -50,7 +50,7 @@ Use the existing independent review of this exact comparison. The controller
 verifies the reviewer, checks the evidence and records the result as JSON in a
 private file outside any Git checkout. Create a controller-owned directory
 with mode `0700` and a regular file with mode `0600`. Pass the absolute path
-without a symlink or hard link. The example uses placeholders for both commit
+without symlinks in any component or a hard link. The example uses placeholders for both commit
 IDs. Verify the live default branch and its tip before issuing the record.
 
 ```json
@@ -94,8 +94,15 @@ The deletion event does not reveal the missing text.
 Only an owner, member or collaborator with verified write access qualifies.
 Use one route per comparison. Conflicting records block integration.
 
-If a controller accidentally posts the marker on an ordinary PR, inspect
-the history and resolve all objections. Post a fresh marker with `repo`,
+On an ordinary PR a writer's comment edit or a deletion can hide a
+withdrawal. If there is no surviving marker, inspect the history and
+resolve all objections before issuing a fresh private decision. Include
+the `activity_digest` reported by the guard and document the inspection
+in `evidence`. A later edit or deletion invalidates that digest. If the
+history cannot be established, hold the comparison.
+
+If a controller accidentally posted a marker that is still visible on an
+ordinary PR, resolve the history and post a fresh marker with `repo`,
 `pr`, `head`, `branch`, `base`, public `evidence` explaining the correction
 and `"decision": "LOCAL_ONLY"`. Obtain a fresh private decision for this
 comparison and add `"recovery_comment": "<GRAPHQL_COMMENT_ID>"` naming that

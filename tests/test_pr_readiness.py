@@ -30,7 +30,7 @@ def decision(**changes):
 def ready_state():
     return {"head": HEAD, "repo": "owner/repo", "pr": 155, "branch": "main", "base": BASE, "dependabot": False,
             "acceptance": {"reviewer": "codex", "digest": guard.fingerprint(decision())},
-            "reviewDecision": None, "deleted_at": None, "reviews": [
+            "reviewDecision": None, "deletion": None, "reviews": [
         review("sourcery-ai", "2026-10-20T19:00:46Z"),
         review("copilot-pull-request-reviewer", "2026-10-20T19:01:20Z"),
     ], "reviewRequests": [], "reviewThreads": [],
@@ -574,7 +574,7 @@ def test_receipt_from_checkout_is_not_controller_evidence(monkeypatch, tmp_path)
         guard.independent_review(ready_state(), review_file=Path(__file__))
 
 
-@pytest.mark.parametrize("case", ["mode", "parent", "link", "hardlink", "checkout"])
+@pytest.mark.parametrize("case", ["mode", "parent", "link", "dir-link", "hardlink", "checkout"])
 def test_local_receipt_must_be_private(tmp_path, case):
     directory = tmp_path / "private"
     directory.mkdir(mode=0o700)
@@ -587,6 +587,10 @@ def test_local_receipt_must_be_private(tmp_path, case):
         link = tmp_path / "link"
         link.symlink_to(receipt)
         receipt = link
+    elif case == "dir-link":
+        alias = tmp_path / "archive"
+        alias.symlink_to(directory, target_is_directory=True)
+        receipt = alias / receipt.name
     elif case == "hardlink":
         guard.os.link(receipt, tmp_path / "hardlink")
     else:
@@ -652,7 +656,7 @@ def test_later_controller_activity_cannot_restore_an_old_pass(monkeypatch, event
     later = "2026-12-31T12:00:01Z"
     withdrawal = dict(native_comment(decision="HOLD"), id="second", createdAt=later)
     if event == "delete":
-        state["deleted_at"] = later
+        state["deletion"] = {"createdAt": later, "id": "event"}
     else:
         if event == "edit":
             withdrawal.update(body="Record removed.", lastEditedAt=later)
@@ -666,9 +670,26 @@ def test_later_controller_activity_cannot_restore_an_old_pass(monkeypatch, event
     assert guard.independent_review(state)["reviewer"] == "codex"
 
 
-def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_path):
+def test_read_only_member_edit_cannot_invalidate_controller_decision(monkeypatch):
     state = ready_state()
-    state["comments"] = [native_comment(maker="claude")]
+    edited = dict(native_comment(), author={"login": "reader"}, body="Unrelated", lastEditedAt="later")
+    state.update(dependabot=True, comments=[native_comment(), edited])
+
+    def permission(api, endpoint, **kwargs):
+        return {"permission": "write" if endpoint.endswith("/controller/permission") else "read"}
+
+    monkeypatch.setattr(guard, "gh_json", permission)
+    assert guard.independent_review(state)["reviewer"] == "codex"
+
+
+@pytest.mark.parametrize("event", ["marker", "erased", "deleted"])
+def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_path, event):
+    state = ready_state()
+    state["comments"] = [native_comment(maker="claude", decision="HOLD")]
+    if event == "erased":
+        state["comments"][0].update(body="Marker removed", lastEditedAt="2026-12-31T12:00:00Z")
+    elif event == "deleted":
+        state.update(comments=[], deletion={"createdAt": "2026-12-31T12:00:00Z", "id": "event"})
     monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "write"})
     receipt = write_receipt(tmp_path)
     assert guard.independent_review(state, review_file=receipt) is None
@@ -683,6 +704,24 @@ def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_
     marker["lastEditedAt"] = "2026-12-31T12:00:02Z"
     assert guard.independent_review(state, review_file=receipt) is None
     state["comments"] = []
+    assert guard.independent_review(state, review_file=receipt) is None
+
+
+@pytest.mark.parametrize("event", ["edit", "delete"])
+def test_fresh_private_review_can_acknowledge_inspected_non_marker_activity(monkeypatch, tmp_path, event):
+    state = ready_state()
+    monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "write"})
+    if event == "edit":
+        state["comments"] = [dict(native_comment(), body="Corrected spelling", lastEditedAt="now")]
+    else:
+        state["deletion"] = {"createdAt": "now", "id": "event"}
+    state["acceptance"] = guard.independent_review(state, review_file=write_receipt(tmp_path))
+    assert state["acceptance"] is None
+    digest = state["activity_digest"]
+    assert any(digest in reason for reason in guard.holds(state))
+    receipt = write_receipt(tmp_path, activity_digest=digest, evidence="Independently inspected corrected spelling")
+    assert guard.independent_review(state, review_file=receipt)["reviewer"] == "codex"
+    state["deletion"] = {"createdAt": "now", "id": "next-event"}
     assert guard.independent_review(state, review_file=receipt) is None
 
 @pytest.mark.parametrize("conclusion", ["SKIPPED", "NEUTRAL"])

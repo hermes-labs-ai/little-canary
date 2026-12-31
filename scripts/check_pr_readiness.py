@@ -193,8 +193,8 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
     if result.setdefault("updatedAt", pr["updatedAt"]) != pr["updatedAt"]:
         raise ValueError("PR activity changed during readiness query")
     deletions = pr["timelineItems"]["nodes"]
-    deleted_at = deletions[0]["createdAt"] if deletions else None
-    if result.setdefault("deleted_at", deleted_at) != deleted_at:
+    deletion = deletions[0] if deletions else None
+    if result.setdefault("deletion", deletion) != deletion:
         raise ValueError("PR comment deleted during readiness query")
     contexts = rule["requiredStatusCheckContexts"]
     if result.setdefault("required_contexts", contexts) != contexts:
@@ -310,18 +310,32 @@ def dispositions(state):
 
 def private_receipt(path):
     """Only read a controller-owned regular file in a private directory."""
-    if not path.is_absolute() or path.is_symlink():
-        raise ValueError("Expected an absolute, non-symlink receipt path")
-    path = path.resolve(strict=True)
-    if (path.is_relative_to(Path(__file__).resolve().parents[1])
-            or any((parent / ".git").exists() for parent in path.parents)):
+    if not path.is_absolute() or ".." in path.parts or path.resolve(strict=True) != path:
+        raise ValueError("Expected an absolute, canonical non-symlink receipt path")
+    if path.is_relative_to(Path(__file__).resolve().parents[1]):
         raise ValueError("Local receipt must be outside the checkout")
-    parent = path.parent.stat()
-    if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
-        raise ValueError("Receipt directory must be private to the controller")
+    # Open each component relative to its verified parent. A link swapped
+    # into any directory after the initial path check must not redirect us.
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    directory = os.open(path.anchor, flags | os.O_DIRECTORY)
+    try:
+        for part in path.parts[1:-1]:
+            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
+            os.close(directory)
+            directory = child
+            try:
+                os.stat(".git", dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            raise ValueError("Local receipt must be outside the checkout")
+        parent = os.fstat(directory)
+        if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+            raise ValueError("Receipt directory must be private to the controller")
+        descriptor = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
     # Check the opened file, including its link count. Never wait on a FIFO.
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),
-                   encoding="utf-8") as stream:
+    with os.fdopen(descriptor, encoding="utf-8") as stream:
         info = os.fstat(stream.fileno())
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
                 or info.st_uid != os.geteuid() or info.st_mode & 0o077):
@@ -334,19 +348,32 @@ def independent_review(state, *, deadline=None, review_file=None):
     # Read only an explicit controller path. Recheck on every snapshot.
     local = None
     recovery = None
+    inspected = None
     if review_file is not None:
         receipt = private_receipt(review_file)
         local = validate_acceptance(state, receipt)
         if local is None:
             return None
         recovery = receipt.get("recovery_comment")
+        inspected = receipt.get("activity_digest")
 
     # GitHub verifies the publisher's access, not separation of local sessions.
     # A newer withdrawal, malformed record or stale comparison must not fall
     # back to an earlier PASS. A controller posts a fresh record after changes.
     # GitHub supplies UTC creation times. Do not infer order from pagination.
-    trusted = [c for c in state["comments"] if c["authorAssociation"] in TRUSTED_ASSOCIATIONS]
-    marked = [c for c in trusted if ACCEPTANCE_MARKER in c["body"]]
+    permissions = {}
+
+    def writer(comment):
+        login = (comment.get("author") or {}).get("login")
+        if not login or comment["authorAssociation"] not in TRUSTED_ASSOCIATIONS:
+            return False
+        if login not in permissions:
+            permission = gh_json("api", f"repos/{state['repo']}/collaborators/{login}/permission",
+                                 deadline=deadline)
+            permissions[login] = permission["permission"] in {"admin", "write", "maintain"}
+        return permissions[login]
+
+    marked = [c for c in state["comments"] if ACCEPTANCE_MARKER in c["body"] and writer(c)]
     if any(not c.get("createdAt") for c in marked):
         return None
     selected_at = None
@@ -355,13 +382,6 @@ def independent_review(state, *, deadline=None, review_file=None):
     for comment in sorted(marked, key=lambda c: c["createdAt"], reverse=True):
         if selected_at and comment["createdAt"] != selected_at:
             break
-        login = (comment.get("author") or {}).get("login")
-        if not login:
-            continue
-        permission = gh_json("api", f"repos/{state['repo']}/collaborators/{login}/permission",
-                             deadline=deadline)
-        if permission["permission"] not in {"admin", "write", "maintain"}:
-            continue
         body = comment["body"].replace("\r\n", "\n")
         if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
             return None
@@ -385,12 +405,21 @@ def independent_review(state, *, deadline=None, review_file=None):
         selected_at = comment["createdAt"]
     if recovery and not recovered:
         return None
-    if selected_at:
-        # An edit can remove the marker entirely. GitHub's deletion event
-        # omits the deleted text. Require a new record after either ambiguity.
-        if ((state["deleted_at"] and state["deleted_at"] >= selected_at)
-                or any(c["lastEditedAt"] and c["lastEditedAt"] >= selected_at for c in trusted)):
+    # An edit can remove the only marker. A deletion hides the original
+    # text. An old private PASS cannot establish inspection of this activity.
+    cutoff = selected_at or ""
+    deletion = state["deletion"]
+    edits = sorted(fingerprint(c) for c in state["comments"]
+                   if c["lastEditedAt"] and c["lastEditedAt"] >= cutoff and writer(c))
+    if (deletion and deletion["createdAt"] >= cutoff) or edits:
+        if selected_at:
             return None
+        digest = fingerprint({"deletion": deletion, "edits": edits})
+        state["activity_digest"] = digest
+        if not local or inspected != digest:
+            return None
+    elif inspected is not None:
+        return None
     return selected
 
 
@@ -436,6 +465,9 @@ def holds(state):
     # decision, actual pending reviews and objections are separate holds.
     if not state.get("acceptance"):
         reasons.append("missing independent review for current head and target")
+        if state.get("activity_digest"):
+            reasons.append("inspect edits or deletions before issuing a new private review, activity_digest="
+                           + state["activity_digest"])
     unresolved = [thread["id"] for thread in state["reviewThreads"] if not thread["isResolved"]]
     if unresolved:
         reasons.append("unresolved review threads: " + ", ".join(unresolved))
