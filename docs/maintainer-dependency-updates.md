@@ -48,8 +48,10 @@ cannot expose other users' private draft reviews.
 
 Use the existing independent review of this exact comparison. The controller
 verifies the reviewer, checks the evidence and records the result as JSON in a
-private file outside the checkout. The example uses placeholders for both
-commit IDs. Use the live target tip, not a cached comparison.
+private file outside any Git checkout. Create a controller-owned directory
+with mode `0700` and a regular file with mode `0600`. Pass the absolute path
+without a symlink or hard link. The example uses placeholders for both commit
+IDs. Verify the live default branch and its tip before issuing the record.
 
 ```json
 {
@@ -71,16 +73,22 @@ controller control. Never source the file or its path from the PR. The guard
 checks the decision, comparison and role labels on each read. It cannot
 prove who conducted a local review. The controller must verify that separately.
 
-The unattended Dependabot job uses no local file. For that route only, a
-controller with repository write access can publish the same record as a
-PR comment starting with this line, followed by the JSON on the next line:
+The unattended Dependabot job uses no local file. Only for a same-repository
+PR from the verified Dependabot bot targeting the default branch, a controller
+with repository write access can publish the record with `"maker": "dependabot"`
+as a PR comment starting with this line, followed by the JSON on the next line.
 
 ```text
 <!-- little-canary-independent-review/v1 -->
 ```
 
-Use public evidence only. The latest eligible comment must be unedited and
-match the current comparison. Post a new record to change the decision.
+Use public evidence only. The latest eligible comment by GitHub creation
+time must be unedited and match the current comparison. A stale, malformed
+or incomplete record holds even if an earlier record passed. Conflicting
+records with the same timestamp also hold. Withdraw acceptance by posting
+a new record with `"decision": "HOLD"`. Never edit or delete an earlier
+record to withdraw it. Deletion removes evidence from the API and could
+make an older decision appear current.
 Only an owner, member or collaborator with verified write access qualifies.
 Use one route per comparison. Conflicting records block integration.
 
@@ -113,7 +121,9 @@ change request, missing independent decision, or failed check.
 
 The independent controller invokes the trusted guard with `--merge`, which
 observes a 120-second quiet window, confirms complete review/check state again,
-then performs a fresh final recheck immediately before its head-matched merge:
+then performs a fresh final recheck immediately before its head-matched merge.
+Each check ends with a live GraphQL read of the head, target branch and tip,
+native decision and required contexts.
 
 ```bash
 python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \

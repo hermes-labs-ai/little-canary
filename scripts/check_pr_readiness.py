@@ -7,6 +7,8 @@ controller disposition. API visibility does not include other users' private dra
 import argparse
 import hashlib
 import json
+import os
+import stat
 import subprocess
 import sys
 import time
@@ -16,18 +18,25 @@ ACCEPTANCE_MARKER = "<!-- little-canary-independent-review/v1 -->"
 DISPOSITION_MARKER = "<!-- little-canary-review-disposition/v1 -->"
 TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 QUERY = """
-query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
+query($owner:String!, $name:String!, $number:Int!CURSOR) {
   repository(owner:$owner,name:$name) {
+    id nameWithOwner defaultBranchRef { name }
     pullRequest(number:$number) {
+      state isDraft
+      author { __typename login ... on Bot { databaseId } }
+      headRepository { id }
       headRefOid
       reviewDecision
       baseRef { name target { oid } branchProtectionRule { requiredStatusCheckContexts } }
-      CONNECTION(first:100, after:$cursor) {
-        nodes { FIELDS }
-        pageInfo { hasNextPage endCursor }
-      }
+      PAGE
     }
   }
+}
+"""
+PAGE = """
+CONNECTION(first:100, after:$cursor) {
+  nodes { FIELDS }
+  pageInfo { hasNextPage endCursor }
 }
 """
 CONNECTIONS = {
@@ -150,37 +159,61 @@ def check_run_order(check):
     return order
 
 
+def read_pr(result, *, connection=None, cursor=None, deadline=None):
+    """Check the same PR, target and native decision on every page and at close."""
+    owner, name = result["repo"].split("/", 1)
+    page = ""
+    if connection:
+        page = PAGE.replace("CONNECTION", connection).replace("FIELDS", CONNECTIONS[connection])
+    query = QUERY.replace("CURSOR", ", $cursor:String" if connection else "").replace("PAGE", page)
+    args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
+            "-F", f"number={result['pr']}"]
+    if cursor:
+        args += ["-f", "cursor=" + cursor]
+    response = gh_json(*args, deadline=deadline)
+    if response.get("errors"):
+        raise ValueError("GitHub GraphQL returned errors")
+    repository = response["data"]["repository"]
+    pr = repository["pullRequest"]
+    if pr["headRefOid"] != result["head"]:
+        raise ValueError("PR head changed; obtain a new independent review")
+    rule = pr["baseRef"]["branchProtectionRule"]
+    if rule is None:
+        raise ValueError("No classic required-context policy; refusing to infer completeness from reported checks")
+    if repository["nameWithOwner"] != result["repo"] or pr["state"] != "OPEN" or pr["isDraft"] is not False:
+        raise ValueError("Expected an open, non-draft PR in the selected repository")
+    target = pr["baseRef"]["target"]["oid"]
+    branch = pr["baseRef"]["name"]
+    if not target or not branch or not repository["id"]:
+        raise ValueError("Missing target identity")
+    if result.setdefault("base", target) != target or result.setdefault("branch", branch) != branch:
+        raise ValueError("PR target changed during readiness query")
+    if branch != repository["defaultBranchRef"]["name"]:
+        raise ValueError("PR does not target the default branch")
+    # GraphQL preserves null. gh pr view would turn it into an empty string.
+    if result.setdefault("reviewDecision", pr["reviewDecision"]) != pr["reviewDecision"]:
+        raise ValueError("GitHub review decision changed during readiness query")
+    contexts = rule["requiredStatusCheckContexts"]
+    if result.setdefault("required_contexts", contexts) != contexts:
+        raise ValueError("Required checks changed during readiness query")
+    # Trust the live PR identity, never the maker label in a comment.
+    author = pr["author"] or {}
+    dependabot = (author.get("__typename") == "Bot" and author.get("login") == "dependabot"
+                  and author.get("databaseId") == 49699333
+                  and (pr["headRepository"] or {}).get("id") == repository["id"])
+    if result.setdefault("dependabot", dependabot) != dependabot:
+        raise ValueError("Dependabot identity changed during readiness query")
+    return pr
+
+
 def _snapshot(repo, number, head, *, deadline=None, review_file=None):
-    owner, name = repo.split("/", 1)
     result = {"head": head, "repo": repo, "pr": number}
-    for connection, fields in CONNECTIONS.items():
+    for connection in CONNECTIONS:
         nodes = []
         cursor = None
         seen = set()
         while True:
-            args = ["api", "graphql", "-f", "query=" + QUERY.replace(
-                "CONNECTION", connection
-            ).replace("FIELDS", fields), "-f", "owner=" + owner, "-f", "name=" + name,
-                "-F", f"number={number}"]
-            if cursor:
-                args += ["-f", "cursor=" + cursor]
-            response = gh_json(*args, deadline=deadline)
-            if response.get("errors"):
-                raise ValueError("GitHub GraphQL returned errors")
-            pr = response["data"]["repository"]["pullRequest"]
-            if pr["headRefOid"] != head:
-                raise ValueError("PR head changed; obtain a new independent review")
-            result["reviewDecision"] = pr["reviewDecision"]
-            rule = pr["baseRef"]["branchProtectionRule"]
-            if rule is None:
-                raise ValueError("No classic required-context policy; refusing to infer completeness from reported checks")
-            target = pr["baseRef"]["target"]["oid"]
-            branch = pr["baseRef"]["name"]
-            if not target or not branch:
-                raise ValueError("Missing target identity")
-            if result.setdefault("base", target) != target or result.setdefault("branch", branch) != branch:
-                raise ValueError("PR target changed during readiness query")
-            result["required_contexts"] = rule["requiredStatusCheckContexts"]
+            pr = read_pr(result, connection=connection, cursor=cursor, deadline=deadline)
             page = pr[connection]
             nodes.extend(page["nodes"])
             if not page["pageInfo"]["hasNextPage"]:
@@ -198,11 +231,7 @@ def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     ]
     result["acceptance"] = independent_review(result, deadline=deadline, review_file=review_file)
     result["checks"] = commit_checks(repo, number, head, deadline=deadline)
-    current = gh_json("pr", "view", str(number), "--repo", repo, "--json", "headRefOid,reviewDecision",
-                      deadline=deadline)
-    if current["headRefOid"] != head:
-        raise ValueError("PR head changed during readiness query")
-    result["reviewDecision"] = current["reviewDecision"]
+    read_pr(result, deadline=deadline)
     return result
 
 
@@ -258,44 +287,71 @@ def dispositions(state):
     return accepted
 
 
+def private_receipt(path):
+    """Only read a controller-owned regular file in a private directory."""
+    if not path.is_absolute() or path.is_symlink():
+        raise ValueError("Expected an absolute, non-symlink receipt path")
+    path = path.resolve(strict=True)
+    if (path.is_relative_to(Path(__file__).resolve().parents[1])
+            or any((parent / ".git").exists() for parent in path.parents)):
+        raise ValueError("Local receipt must be outside the checkout")
+    parent = path.parent.stat()
+    if parent.st_uid != os.geteuid() or parent.st_mode & 0o077:
+        raise ValueError("Receipt directory must be private to the controller")
+    # Check the opened file, including its link count. Never wait on a FIFO.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK),
+                   encoding="utf-8") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.geteuid() or info.st_mode & 0o077):
+            raise ValueError("Expected a private, controller-owned regular file")
+        return json.load(stream)
+
+
 def independent_review(state, *, deadline=None, review_file=None):
     """Read the latest controller decision, never infer it from a bot's presence."""
     # Read only an explicit controller path. Recheck on every snapshot.
     local = None
     if review_file is not None:
-        path = review_file.resolve(strict=True)
-        if path.is_relative_to(Path.cwd().resolve()) or not path.is_file():
-            raise ValueError("Local receipt must be a file outside the working directory")
-        local = validate_acceptance(state, json.loads(path.read_text(encoding="utf-8")))
+        local = validate_acceptance(state, private_receipt(review_file))
         if local is None:
             return None
 
     # GitHub verifies the publisher's access, not separation of local sessions.
     # A newer withdrawal, malformed record or stale comparison must not fall
     # back to an earlier PASS. A controller posts a fresh record after changes.
-    for comment in reversed(state["comments"]):
-        body = comment["body"].replace("\r\n", "\n")
-        if not body.startswith(ACCEPTANCE_MARKER + "\n"):
-            continue
+    # GitHub supplies UTC creation times. Do not infer order from pagination.
+    marked = [c for c in state["comments"] if c["body"].startswith(ACCEPTANCE_MARKER)
+              and c["authorAssociation"] in TRUSTED_ASSOCIATIONS]
+    if any(not c.get("createdAt") for c in marked):
+        return None
+    selected_at = None
+    selected = local
+    for comment in sorted(marked, key=lambda c: c["createdAt"], reverse=True):
+        if selected_at and comment["createdAt"] != selected_at:
+            break
         login = (comment.get("author") or {}).get("login")
-        if not login or comment["authorAssociation"] not in TRUSTED_ASSOCIATIONS:
+        if not login:
             continue
         permission = gh_json("api", f"repos/{state['repo']}/collaborators/{login}/permission",
                              deadline=deadline)
         if permission["permission"] not in {"admin", "write", "maintain"}:
             continue
-        if comment["lastEditedAt"] is not None:
+        body = comment["body"].replace("\r\n", "\n")
+        if (comment["lastEditedAt"] is not None or not state["dependabot"]
+                or not body.startswith(ACCEPTANCE_MARKER + "\n")):
             return None
         try:
-            record = json.loads(body.split("\n", 1)[1])
+            record = json.loads(body.partition("\n")[2])
         except ValueError:
             return None
         native = validate_acceptance(state, record)
-        # Conflicting routes require reconciliation, never choose the easier one.
-        if local is not None and native != local:
+        # Conflicting routes or simultaneous contradictory decisions hold.
+        if native is None or (selected is not None and native != selected):
             return None
-        return native
-    return local
+        selected_at = comment["createdAt"]
+        selected = native
+    return selected
 
 
 def validate_acceptance(state, record):
@@ -306,6 +362,8 @@ def validate_acceptance(state, record):
     if any(record.get(key) != state[key] for key in ("repo", "pr", "head", "branch", "base")):
         return None
     maker, reviewer = record.get("maker"), record.get("reviewer")
+    if (maker == "dependabot") != state["dependabot"]:
+        return None
     if maker not in ("claude", "codex", "external", "dependabot", "human"):
         return None
     if reviewer not in ("claude", "codex", "human") or maker == reviewer:
@@ -418,7 +476,7 @@ def main():
     deadline = time.monotonic() + args.timeout_seconds
     try:
         if args.review_file is not None and not args.review_file.is_absolute():
-            parser.error("--review-file must be an absolute path outside the working directory")
+            parser.error("--review-file must be an absolute path outside the checkout")
         state = wait_until_ready(
             lambda: snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file),
             args.quiet_seconds, args.timeout_seconds
