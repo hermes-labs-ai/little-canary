@@ -92,6 +92,8 @@ comparison. If a trusted comment was edited or GitHub reports a deletion
 at or after the decision, inspect the history and post a fresh record.
 The deletion event does not reveal the missing text.
 Only an owner, member or collaborator with verified write access qualifies.
+If the latest controller loses write access, obtain a new record after
+checking the history. Losing access cannot revive an earlier decision.
 Use one route per comparison. Conflicting records block integration.
 
 On an ordinary PR a writer's comment edit or a deletion can hide a
@@ -160,7 +162,11 @@ cannot grant readiness. Any observed activity restarts the quiet window or holds
 the current attempt. Missing reviews, API errors, and incomplete pagination fail
 closed. GitHub does not support an atomic review-state condition on the merge
 API; activity after the final query and before server-side merge remains a
-residual race. This procedure narrows that gap and does not claim to remove it.
+residual race. Keep one writer on the target. The guard requires strict
+up-to-date checks and verifies the actual merged PR, destination, squash
+parent and tree before reporting success. If the result is uncertain or
+differs from the accepted comparison, inspect the destination and resolve
+the discrepancy before considering a retry.
 
 Required checks come from the classic branch policy and the exact commit's
 status rollup, using GitHub's required-check app binding. Only the latest attempt

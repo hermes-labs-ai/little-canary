@@ -30,7 +30,9 @@ query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
       }
       headRefOid
       reviewDecision
-      baseRef { name target { oid } branchProtectionRule { requiredStatusCheckContexts } }
+      baseRef { name target { oid } branchProtectionRule {
+        requiresStatusChecks requiresStrictStatusChecks requiredStatusCheckContexts
+      } }
       CONNECTION(first:100, after:$cursor) {
         nodes { FIELDS }
         pageInfo { hasNextPage endCursor }
@@ -45,6 +47,18 @@ CONNECTIONS = {
     "reviewRequests": "id requestedReviewer { __typename ... on Node { id } }",
     "comments": "id author { login } authorAssociation body createdAt updatedAt lastEditedAt",
 }
+MERGE_QUERY = """
+query($owner:String!, $name:String!, $number:Int!, $head:String!) {
+  repository(owner:$owner,name:$name) {
+    id nameWithOwner defaultBranchRef { name target { oid } }
+    object(expression:$head) { ... on Commit { oid tree { oid } } }
+    pullRequest(number:$number) {
+      merged headRefOid baseRefName
+      mergeCommit { oid tree { oid } parents(first:2) { totalCount nodes { oid } } }
+    }
+  }
+}
+"""
 CHECKS_QUERY = """
 query($owner:String!, $name:String!, $number:Int!, $head:String!, $cursor:String) {
   repository(owner:$owner,name:$name) {
@@ -177,12 +191,16 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
     rule = pr["baseRef"]["branchProtectionRule"]
     if rule is None:
         raise ValueError("No classic required-context policy; refusing to infer completeness from reported checks")
+    if rule["requiresStatusChecks"] is not True or rule["requiresStrictStatusChecks"] is not True:
+        raise ValueError("Strict up-to-date checks are required for head-matched integration")
     if repository["nameWithOwner"] != result["repo"] or pr["state"] != "OPEN" or pr["isDraft"] is not False:
         raise ValueError("Expected an open, non-draft PR in the selected repository")
     target = pr["baseRef"]["target"]["oid"]
     branch = pr["baseRef"]["name"]
     if not target or not branch or not repository["id"]:
         raise ValueError("Missing target identity")
+    if result.setdefault("repository_id", repository["id"]) != repository["id"]:
+        raise ValueError("Repository changed during readiness query")
     if result.setdefault("base", target) != target or result.setdefault("branch", branch) != branch:
         raise ValueError("PR target changed during readiness query")
     if branch != repository["defaultBranchRef"]["name"]:
@@ -193,6 +211,10 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
     if result.setdefault("updatedAt", pr["updatedAt"]) != pr["updatedAt"]:
         raise ValueError("PR activity changed during readiness query")
     deletions = pr["timelineItems"]["nodes"]
+    if (not isinstance(deletions, list) or len(deletions) > 1
+            or any(not isinstance(item, dict) or not item.get("id") or not item.get("createdAt")
+                   for item in deletions)):
+        raise ValueError("Incomplete comment deletion history")
     deletion = deletions[0] if deletions else None
     if result.setdefault("deletion", deletion) != deletion:
         raise ValueError("PR comment deleted during readiness query")
@@ -373,7 +395,10 @@ def independent_review(state, *, deadline=None, review_file=None):
             permissions[login] = permission["permission"] in {"admin", "write", "maintain"}
         return permissions[login]
 
-    marked = [c for c in state["comments"] if ACCEPTANCE_MARKER in c["body"] and writer(c)]
+    # Select before checking current permissions. Losing write access must
+    # not expose an earlier PASS when a newer controller posted a withdrawal.
+    marked = [c for c in state["comments"] if ACCEPTANCE_MARKER in c["body"]
+              and c["authorAssociation"] in TRUSTED_ASSOCIATIONS]
     if any(not c.get("createdAt") for c in marked):
         return None
     selected_at = None
@@ -383,7 +408,7 @@ def independent_review(state, *, deadline=None, review_file=None):
         if selected_at and comment["createdAt"] != selected_at:
             break
         body = comment["body"].replace("\r\n", "\n")
-        if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
+        if not writer(comment) or comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
             return None
         try:
             record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
@@ -521,6 +546,28 @@ def wait_until_ready(fetch, quiet_seconds, timeout_seconds, *, now=time.monotoni
         sleep(min(15, deadline - now()))
 
 
+def verify_merge(state, *, deadline):
+    """GitHub binds the source only. Never report success on another base or tree."""
+    owner, name = state["repo"].split("/", 1)
+    response = gh_json("api", "graphql", "-f", "query=" + MERGE_QUERY, "-f", "owner=" + owner,
+                       "-f", "name=" + name, "-F", f"number={state['pr']}", "-f", "head=" + state["head"],
+                       deadline=deadline)
+    remaining(deadline)
+    if response.get("errors"):
+        raise ValueError("Incomplete merge readback")
+    repo = response["data"]["repository"]
+    target, head, pr = repo["defaultBranchRef"], repo["object"], repo["pullRequest"]
+    commit = pr["mergeCommit"]
+    if (repo["id"] != state["repository_id"] or repo["nameWithOwner"] != state["repo"]
+            or pr["merged"] is not True or pr["headRefOid"] != state["head"] or head["oid"] != state["head"]
+            or pr["baseRefName"] != state["branch"] or target["name"] != state["branch"]
+            or not commit or not commit["oid"] or target["target"]["oid"] != commit["oid"]
+            or commit["parents"]["totalCount"] != 1 or commit["parents"]["nodes"] != [{"oid": state["base"]}]
+            or not head["tree"]["oid"] or head["tree"]["oid"] != commit["tree"]["oid"]):
+        raise ValueError("Merged comparison differs from the reviewed result")
+    return {"commit": commit["oid"], "parent": state["base"], "tree": commit["tree"]["oid"]}
+
+
 def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
     # Kept inside the controller process so there is no separate CLI handoff
     # between the final complete review recheck and the head-matched merge.
@@ -528,8 +575,12 @@ def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
     remaining(deadline)
     if fingerprint(confirmed) != fingerprint(state) or holds(confirmed):
         raise ValueError("Readiness changed before merge; restart controller verification")
-    gh_run("pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", head,
-           deadline=deadline)
+    try:
+        gh_run("pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", head,
+               deadline=deadline)
+        return verify_merge(confirmed, deadline=deadline)
+    except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        raise ValueError("Merge unconfirmed. Inspect GitHub before any retry. " + str(error)) from error
 
 
 def main():
@@ -552,14 +603,15 @@ def main():
             lambda: snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file),
             args.quiet_seconds, args.timeout_seconds
         )
+        merged = None
         if args.merge:
-            merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline, review_file=args.review_file)
+            merged = merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline, review_file=args.review_file)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         if isinstance(error, subprocess.CalledProcessError) and error.stderr:
             print(error.stderr.rstrip(), file=sys.stderr)
         return 1
-    print(json.dumps({"head": args.head, "merged": args.merge,
+    print(json.dumps({"head": args.head, "merged": merged is not None, "integration": merged,
                       "acceptance": state["acceptance"], "base": state["base"],
                       "unresolved_threads": sum(not thread["isResolved"] for thread in state["reviewThreads"]),
                       "quiet_seconds": args.quiet_seconds,

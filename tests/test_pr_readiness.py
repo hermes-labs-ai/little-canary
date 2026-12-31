@@ -29,6 +29,7 @@ def decision(**changes):
 
 def ready_state():
     return {"head": HEAD, "repo": "owner/repo", "pr": 155, "branch": "main", "base": BASE, "dependabot": False,
+            "repository_id": "repository",
             "acceptance": {"reviewer": "codex", "digest": guard.fingerprint(decision())},
             "reviewDecision": None, "deletion": None, "reviews": [
         review("sourcery-ai", "2026-10-20T19:00:46Z"),
@@ -155,7 +156,17 @@ def live_repository():
                 "author": {"__typename": "User", "login": "maintainer"},
                 "headRepository": {"id": "repository"}, "reviewDecision": None,
                 "baseRef": {"name": "main", "target": {"oid": BASE},
-                            "branchProtectionRule": {"requiredStatusCheckContexts": ["test"]}}}}
+                            "branchProtectionRule": {"requiresStatusChecks": True, "requiresStrictStatusChecks": True,
+                                                     "requiredStatusCheckContexts": ["test"]}}}}
+
+
+def merged_repository():
+    return {"id": "repository", "nameWithOwner": "owner/repo",
+            "defaultBranchRef": {"name": "main", "target": {"oid": "squash"}},
+            "object": {"oid": HEAD, "tree": {"oid": "tree"}},
+            "pullRequest": {"merged": True, "headRefOid": HEAD, "baseRefName": "main",
+                            "mergeCommit": {"oid": "squash", "tree": {"oid": "tree"},
+                                            "parents": {"totalCount": 1, "nodes": [{"oid": BASE}]}}}}
 
 
 def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread=False, source="repository"):
@@ -167,6 +178,8 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
         seen.append(args)
         if args[:2] == ("api", "graphql"):
             query = args[3]
+            if query == "query=" + guard.MERGE_QUERY:
+                return {"data": {"repository": merged_repository()}}
             if "object(expression:" in query:
                 after_checks = True
                 return {"data": {"repository": {"object": {"oid": HEAD, "statusCheckRollup": {
@@ -223,7 +236,11 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
     (lambda pr: pr.update(state="CLOSED"), "open"),
     (lambda pr: pr.update(state="MERGED"), "open"),
     (lambda pr: pr.update(updatedAt="later"), "activity changed"),
-    (lambda pr: pr["timelineItems"]["nodes"].append({"createdAt": "now"}), "comment deleted"),
+    (lambda pr: pr["timelineItems"]["nodes"].append({"createdAt": "now", "id": "d"}), "comment deleted"),
+    (lambda pr: pr["timelineItems"].update(nodes=None), "Incomplete comment deletion"),
+    (lambda pr: pr["timelineItems"].update(nodes=[None]), "Incomplete comment deletion"),
+    (lambda pr: pr["timelineItems"].update(nodes=[{}]), "Incomplete comment deletion"),
+    (lambda pr: pr["baseRef"]["branchProtectionRule"].update(requiresStrictStatusChecks=False), "Strict"),
     (lambda pr: pr["baseRef"]["branchProtectionRule"].update(requiredStatusCheckContexts=[]), "checks changed"),
 ])
 def test_final_graphql_read_after_checks_rejects_drift(monkeypatch, tmp_path, mutate, reason):
@@ -682,6 +699,20 @@ def test_read_only_member_edit_cannot_invalidate_controller_decision(monkeypatch
     assert guard.independent_review(state)["reviewer"] == "codex"
 
 
+def test_loss_of_write_access_cannot_revive_a_pass(monkeypatch):
+    state = ready_state()
+    hold = dict(native_comment(decision="HOLD"), author={"login": "former"}, createdAt="2026-12-31T12:00:01Z")
+    state.update(dependabot=True, comments=[native_comment(), hold])
+
+    def permission(api, endpoint, **kwargs):
+        return {"permission": "read" if endpoint.endswith("/former/permission") else "write"}
+
+    monkeypatch.setattr(guard, "gh_json", permission)
+    assert guard.independent_review(state) is None
+    state["comments"].append(dict(native_comment(), createdAt="2026-12-31T12:00:02Z"))
+    assert guard.independent_review(state)["reviewer"] == "codex"
+
+
 @pytest.mark.parametrize("event", ["marker", "erased", "deleted"])
 def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_path, event):
     state = ready_state()
@@ -894,9 +925,31 @@ def test_controller_merge_rechecks_then_matches_exact_head(monkeypatch):
     calls = []
     monkeypatch.setattr(guard, "snapshot", lambda *args, **kwargs: calls.append("recheck") or state)
     monkeypatch.setattr(guard, "gh_run", lambda *args, **kwargs: calls.append(args))
-    guard.merge_ready_pr("owner/repo", 156, HEAD, state, deadline=float("inf"))
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"data": {"repository": merged_repository()}})
+    result = guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
     assert calls[0] == "recheck"
-    assert calls[1] == ("pr", "merge", "156", "--repo", "owner/repo", "--squash", "--match-head-commit", HEAD)
+    assert calls[1] == ("pr", "merge", "155", "--repo", "owner/repo", "--squash", "--match-head-commit", HEAD)
+    assert result == {"commit": "squash", "parent": BASE, "tree": "tree"}
+
+
+@pytest.mark.parametrize("mutation", [
+    lambda repo: repo["pullRequest"]["mergeCommit"]["parents"]["nodes"][0].update(oid="other-base"),
+    lambda repo: repo["pullRequest"]["mergeCommit"]["tree"].update(oid="other-tree"),
+    lambda repo: repo["pullRequest"].update(merged=False),
+    lambda repo: repo["pullRequest"].update(headRefOid="other-head"),
+    lambda repo: repo["pullRequest"].update(baseRefName="other-branch"),
+    lambda repo: repo["defaultBranchRef"]["target"].update(oid="other-tip"),
+    lambda repo: repo.update(id="other-repo"),
+])
+def test_unconfirmed_merge_stops_for_reconciliation(monkeypatch, mutation):
+    state, repo, calls = ready_state(), merged_repository(), []
+    mutation(repo)
+    monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: calls.append(a))
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"data": {"repository": repo}})
+    with pytest.raises(ValueError, match="Merge unconfirmed"):
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
+    assert len(calls) == 1
 
 
 
