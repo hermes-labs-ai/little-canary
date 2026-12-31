@@ -25,6 +25,9 @@ query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
       state isDraft updatedAt
       author { __typename login ... on Bot { databaseId } }
       headRepository { id }
+      timelineItems(last:1, itemTypes:[COMMENT_DELETED_EVENT]) {
+        nodes { ... on CommentDeletedEvent { id createdAt } }
+      }
       headRefOid
       reviewDecision
       baseRef { name target { oid } branchProtectionRule { requiredStatusCheckContexts } }
@@ -189,6 +192,10 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
         raise ValueError("GitHub review decision changed during readiness query")
     if result.setdefault("updatedAt", pr["updatedAt"]) != pr["updatedAt"]:
         raise ValueError("PR activity changed during readiness query")
+    deletions = pr["timelineItems"]["nodes"]
+    deleted_at = deletions[0]["createdAt"] if deletions else None
+    if result.setdefault("deleted_at", deleted_at) != deleted_at:
+        raise ValueError("PR comment deleted during readiness query")
     contexts = rule["requiredStatusCheckContexts"]
     if result.setdefault("required_contexts", contexts) != contexts:
         raise ValueError("Required checks changed during readiness query")
@@ -326,21 +333,25 @@ def independent_review(state, *, deadline=None, review_file=None):
     """Read the latest controller decision, never infer it from a bot's presence."""
     # Read only an explicit controller path. Recheck on every snapshot.
     local = None
+    recovery = None
     if review_file is not None:
-        local = validate_acceptance(state, private_receipt(review_file))
+        receipt = private_receipt(review_file)
+        local = validate_acceptance(state, receipt)
         if local is None:
             return None
+        recovery = receipt.get("recovery_comment")
 
     # GitHub verifies the publisher's access, not separation of local sessions.
     # A newer withdrawal, malformed record or stale comparison must not fall
     # back to an earlier PASS. A controller posts a fresh record after changes.
     # GitHub supplies UTC creation times. Do not infer order from pagination.
-    marked = [c for c in state["comments"] if c["body"].startswith(ACCEPTANCE_MARKER)
-              and c["authorAssociation"] in TRUSTED_ASSOCIATIONS]
+    trusted = [c for c in state["comments"] if c["authorAssociation"] in TRUSTED_ASSOCIATIONS]
+    marked = [c for c in trusted if ACCEPTANCE_MARKER in c["body"]]
     if any(not c.get("createdAt") for c in marked):
         return None
     selected_at = None
     selected = local
+    recovered = False
     for comment in sorted(marked, key=lambda c: c["createdAt"], reverse=True):
         if selected_at and comment["createdAt"] != selected_at:
             break
@@ -352,28 +363,45 @@ def independent_review(state, *, deadline=None, review_file=None):
         if permission["permission"] not in {"admin", "write", "maintain"}:
             continue
         body = comment["body"].replace("\r\n", "\n")
-        if (comment["lastEditedAt"] is not None or not state["dependabot"]
-                or not body.startswith(ACCEPTANCE_MARKER + "\n")):
+        if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
             return None
         try:
             record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
         except ValueError:
             return None
-        native = validate_acceptance(state, record)
-        # Conflicting routes or simultaneous contradictory decisions hold.
-        if native is None or (selected is not None and native != selected):
-            return None
+        if state["dependabot"]:
+            native = validate_acceptance(state, record)
+            # Conflicting routes or simultaneous contradictory decisions hold.
+            if native is None or (selected is not None and native != selected):
+                return None
+            selected = native
+        else:
+            # An accidental marker on an ordinary PR cannot grant a review.
+            # A fresh private decision must name the exact correction comment.
+            if (not local or not recovery or recovery != comment["id"]
+                    or not matches_comparison(state, record) or record.get("decision") != "LOCAL_ONLY"):
+                return None
+            recovered = True
         selected_at = comment["createdAt"]
-        selected = native
+    if recovery and not recovered:
+        return None
+    if selected_at:
+        # An edit can remove the marker entirely. GitHub's deletion event
+        # omits the deleted text. Require a new record after either ambiguity.
+        if ((state["deleted_at"] and state["deleted_at"] >= selected_at)
+                or any(c["lastEditedAt"] and c["lastEditedAt"] >= selected_at for c in trusted)):
+            return None
     return selected
 
 
+def matches_comparison(state, record):
+    return (isinstance(record, dict) and type(record.get("pr")) is int
+            and all(record.get(key) == state[key] for key in ("repo", "pr", "head", "branch", "base"))
+            and isinstance(record.get("evidence"), str) and bool(record["evidence"].strip()))
+
+
 def validate_acceptance(state, record):
-    if not isinstance(record, dict) or record.get("decision") != "PASS":
-        return None
-    if not isinstance(record.get("pr"), int) or isinstance(record["pr"], bool):
-        return None
-    if any(record.get(key) != state[key] for key in ("repo", "pr", "head", "branch", "base")):
+    if not matches_comparison(state, record) or record.get("decision") != "PASS":
         return None
     maker, reviewer = record.get("maker"), record.get("reviewer")
     if (maker == "dependabot") != state["dependabot"]:
@@ -381,9 +409,6 @@ def validate_acceptance(state, record):
     if maker not in ("claude", "codex", "external", "dependabot", "human"):
         return None
     if reviewer not in ("claude", "codex", "human") or maker == reviewer:
-        return None
-    evidence = record.get("evidence")
-    if not isinstance(evidence, str) or not evidence.strip():
         return None
     return {"reviewer": reviewer, "digest": fingerprint(record)}
 

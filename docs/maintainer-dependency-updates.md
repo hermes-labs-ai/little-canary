@@ -87,10 +87,19 @@ time must be unedited and match the current comparison. A stale, malformed
 or incomplete record holds even if an earlier record passed. Conflicting
 records with the same timestamp also hold. Withdraw acceptance by posting
 a new record with `"decision": "HOLD"`. Never edit or delete an earlier
-record to withdraw it. Deletion removes evidence from the API and could
-make an older decision appear current.
+record to withdraw it. A misplaced marker in a trusted comment holds the
+comparison. If a trusted comment was edited or GitHub reports a deletion
+at or after the decision, inspect the history and post a fresh record.
+The deletion event does not reveal the missing text.
 Only an owner, member or collaborator with verified write access qualifies.
 Use one route per comparison. Conflicting records block integration.
+
+If a controller accidentally posts the marker on an ordinary PR, inspect
+the history and resolve all objections. Post a fresh marker with `repo`,
+`pr`, `head`, `branch`, `base`, public `evidence` explaining the correction
+and `"decision": "LOCAL_ONLY"`. Obtain a fresh private decision for this
+comparison and add `"recovery_comment": "<GRAPHQL_COMMENT_ID>"` naming that
+correction to the private JSON. The correction alone cannot grant acceptance.
 
 ### Handle findings from any reviewer
 

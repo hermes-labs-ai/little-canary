@@ -30,7 +30,7 @@ def decision(**changes):
 def ready_state():
     return {"head": HEAD, "repo": "owner/repo", "pr": 155, "branch": "main", "base": BASE, "dependabot": False,
             "acceptance": {"reviewer": "codex", "digest": guard.fingerprint(decision())},
-            "reviewDecision": None, "reviews": [
+            "reviewDecision": None, "deleted_at": None, "reviews": [
         review("sourcery-ai", "2026-10-20T19:00:46Z"),
         review("copilot-pull-request-reviewer", "2026-10-20T19:01:20Z"),
     ], "reviewRequests": [], "reviewThreads": [],
@@ -143,7 +143,7 @@ DEPENDABOT = {"__typename": "Bot", "login": "dependabot", "databaseId": 49699333
 def native_comment(**changes):
     record = decision(**{"maker": "dependabot", **changes})
     return {"author": {"login": "controller"}, "authorAssociation": "MEMBER", "lastEditedAt": None,
-            "createdAt": "2026-12-31T12:00:00Z",
+            "createdAt": "2026-12-31T12:00:00Z", "id": "first",
             "body": guard.ACCEPTANCE_MARKER + "\n" + json.dumps(record)}
 
 
@@ -151,6 +151,7 @@ def live_repository():
     return {"id": "repository", "nameWithOwner": "owner/repo", "defaultBranchRef": {"name": "main"},
             "pullRequest": {
                 "headRefOid": HEAD, "state": "OPEN", "isDraft": False, "updatedAt": "then",
+                "timelineItems": {"nodes": []},
                 "author": {"__typename": "User", "login": "maintainer"},
                 "headRepository": {"id": "repository"}, "reviewDecision": None,
                 "baseRef": {"name": "main", "target": {"oid": BASE},
@@ -222,6 +223,7 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
     (lambda pr: pr.update(state="CLOSED"), "open"),
     (lambda pr: pr.update(state="MERGED"), "open"),
     (lambda pr: pr.update(updatedAt="later"), "activity changed"),
+    (lambda pr: pr["timelineItems"]["nodes"].append({"createdAt": "now"}), "comment deleted"),
     (lambda pr: pr["baseRef"]["branchProtectionRule"].update(requiredStatusCheckContexts=[]), "checks changed"),
 ])
 def test_final_graphql_read_after_checks_rejects_drift(monkeypatch, tmp_path, mutate, reason):
@@ -641,6 +643,47 @@ def test_native_receipt_chronology_and_conflicts(monkeypatch, newer):
         assert guard.independent_review(state) is None  # latest withdrawal or stale decision
     state["comments"][1] = dict(native_comment(), createdAt="2026-12-31T12:00:02Z")
     assert guard.independent_review(state)["reviewer"] == "codex"
+
+
+@pytest.mark.parametrize("event", ["blank", "prose", "edit", "delete"])
+def test_later_controller_activity_cannot_restore_an_old_pass(monkeypatch, event):
+    state = ready_state()
+    state.update(dependabot=True, comments=[native_comment()])
+    later = "2026-12-31T12:00:01Z"
+    withdrawal = dict(native_comment(decision="HOLD"), id="second", createdAt=later)
+    if event == "delete":
+        state["deleted_at"] = later
+    else:
+        if event == "edit":
+            withdrawal.update(body="Record removed.", lastEditedAt=later)
+        else:
+            prefix = "\n" if event == "blank" else "Wait.\n"
+            withdrawal["body"] = prefix + withdrawal["body"]
+        state["comments"].append(withdrawal)
+    monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "write"})
+    assert guard.independent_review(state) is None
+    state["comments"].append(dict(native_comment(), id="third", createdAt="2026-12-31T12:00:02Z"))
+    assert guard.independent_review(state)["reviewer"] == "codex"
+
+
+def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_path):
+    state = ready_state()
+    state["comments"] = [native_comment(maker="claude")]
+    monkeypatch.setattr(guard, "gh_json", lambda *args, **kwargs: {"permission": "write"})
+    receipt = write_receipt(tmp_path)
+    assert guard.independent_review(state, review_file=receipt) is None
+    correction = {k: v for k, v in decision(decision="LOCAL_ONLY").items() if k not in ("reviewer", "maker")}
+    marker = dict(native_comment(), id="second", createdAt="2026-12-31T12:00:01Z",
+                  body=guard.ACCEPTANCE_MARKER + "\n" + json.dumps(correction))
+    state["comments"].append(marker)
+    assert guard.independent_review(state) is None
+    assert guard.independent_review(state, review_file=receipt) is None
+    receipt = write_receipt(tmp_path, recovery_comment="second")
+    assert guard.independent_review(state, review_file=receipt)["reviewer"] == "codex"
+    marker["lastEditedAt"] = "2026-12-31T12:00:02Z"
+    assert guard.independent_review(state, review_file=receipt) is None
+    state["comments"] = []
+    assert guard.independent_review(state, review_file=receipt) is None
 
 @pytest.mark.parametrize("conclusion", ["SKIPPED", "NEUTRAL"])
 def test_required_coverage_check_must_exercise_success(conclusion):
