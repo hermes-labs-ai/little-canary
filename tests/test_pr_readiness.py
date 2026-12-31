@@ -171,7 +171,7 @@ def merged_repository():
 
 
 def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread=False, source="repository",
-                comparison=None):
+                comparison=None, inline=()):
     seen = []
     after_checks = False
 
@@ -200,6 +200,14 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
             connection = next(name for name in guard.CONNECTIONS if name + "(first:" in query)
             second_page = "cursor=next" in args
             nodes = list(comments) if connection == "comments" else []
+            if inline and connection == "reviewThreads":
+                nodes = [{"id": "resolved", "isResolved": True}]
+            if "confirm=true" in args:
+                assert "publisher=controller" in args and connection == "comments"
+                assert "collaborators(" in query and "@include(if:$confirm)" in query
+                repo["collaborators"] = {"edges": [{"permission": "WRITE", "node": {"login": "controller"}}]}
+            else:
+                assert "confirm=false" in args
             if second_page:
                 nodes = [{"id": "late-thread", "isResolved": False}]
             more = connection == "reviewThreads" and late_thread and not second_page
@@ -210,7 +218,7 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
                     last(pr)
             return {"data": {"repository": repo}}
         if args[:2] == ("api", "--paginate"):
-            return [[], [{"id": 1, "created_at": "then", "updated_at": "now", "body": "edit"}]]
+            return [[], deepcopy(inline)]
         if args == ("api", f"repos/owner/repo/compare/{BASE}...{HEAD}?per_page=1"):
             return {"status": "ahead", "ahead_by": 1, "behind_by": 0, "base_commit": {"sha": BASE},
                     "merge_base_commit": {"sha": BASE}, **(comparison or {})}
@@ -233,13 +241,15 @@ def test_strict_policy_alone_cannot_prove_head_contains_live_target(monkeypatch,
 
 
 def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
-    seen = mock_github(monkeypatch, late_thread=True)
+    inline = [{"id": 1, "created_at": "then", "updated_at": "now", "body": "edit"}]
+    seen = mock_github(monkeypatch, late_thread=True, inline=inline)
     state = guard.snapshot("owner/repo", 155, HEAD)
-    assert state["reviewThreads"][0]["id"] == "late-thread"
+    assert state["reviewThreads"][-1]["id"] == "late-thread"
     assert state["comment_activity"][0]["updated_at"] == "now"
     assert any("cursor=next" in args for args in seen)
 
-    with_receipt = guard.snapshot("owner/repo", 155, HEAD, review_file=write_receipt(tmp_path))
+    receipt = write_receipt(tmp_path, activity_digest=state["activity_digest"])
+    with_receipt = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
     assert with_receipt["acceptance"]["reviewer"] == "codex"
     assert any("unresolved" in hold for hold in guard.holds(with_receipt))
 
@@ -303,27 +313,80 @@ def test_withdrawal_during_final_graphql_read_prevents_merge(monkeypatch, tmp_pa
         guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=receipt)
 
 
-def test_revocation_during_closing_comment_read_blocks_dispatch(monkeypatch):
+@pytest.mark.parametrize("route", ["local", "dependabot"])
+def test_resolved_thread_edits_require_fresh_acceptance(monkeypatch, tmp_path, route):
+    inline = [{"id": 1, "created_at": "2026-12-31T11:59:00Z", "updated_at": "2026-12-31T11:59:40Z",
+               "body": "Original"}]
+    comments = [native_comment()] if route == "dependabot" else []
+    mock_github(monkeypatch, author=DEPENDABOT if comments else None, comments=comments, inline=inline)
+    receipt = None
+    if route == "local":
+        before = guard.snapshot("owner/repo", 155, HEAD)
+        receipt = write_receipt(tmp_path, activity_digest=before["activity_digest"])
+    before = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
+    assert guard.holds(before) == []
+    inline[0].update(body="Wait until I check this", updated_at="2026-12-31T12:00:01Z")
+    changed = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
+    assert changed["reviewThreads"][0]["isResolved"] and changed["acceptance"] is None
+    if route == "local":
+        receipt = write_receipt(tmp_path, activity_digest=changed["activity_digest"])
+        inline[0].update(body="Another objection at the same timestamp")
+        assert guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)["acceptance"] is None
+        inline[0].update(body="Wait until I check this")
+    else:
+        comments.append(dict(native_comment(), id="fresh", createdAt="2026-12-31T12:00:02Z"))
+    assert not guard.holds(guard.snapshot("owner/repo", 155, HEAD, review_file=receipt))
+
+
+@pytest.mark.parametrize("change", ["revoked", "wrong_user", "withdrawal"])
+def test_closing_read_checks_publisher_and_comments_together(monkeypatch, change):
     reads = 0
 
     def finish_comments(pr):
         nonlocal reads
         reads += 1
 
-    mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()], last=finish_comments)
+    seen = mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()], last=finish_comments)
     original = guard.gh_json
 
     def revoke(*args, **kwargs):
-        if reads == 4 and args[1].endswith("/controller/permission"):
-            return {"permission": "read"}
-        return original(*args, **kwargs)
+        response = original(*args, **kwargs)
+        if reads == 4 and "confirm=true" in args:
+            repo = response["data"]["repository"]
+            if change == "withdrawal":
+                repo["pullRequest"]["comments"]["nodes"].append(native_comment(decision="HOLD"))
+            elif change == "wrong_user":
+                repo["collaborators"]["edges"][0]["node"]["login"] = "controller2"
+            else:
+                repo["collaborators"]["edges"][0]["permission"] = "READ"
+        return response
 
     monkeypatch.setattr(guard, "gh_json", revoke)
     state = guard.snapshot("owner/repo", 155, HEAD)
     assert guard.holds(state) == []
     monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("attempted merge after access loss"))
-    with pytest.raises(ValueError, match="fresh record"):
+    with pytest.raises(ValueError, match="fresh record|comments changed"):
         guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"))
+    assert "confirm=true" in seen[-1]
+
+
+def test_inline_edit_after_permission_lookup_is_seen_before_dispatch(monkeypatch):
+    inline = [{"id": 4329030001, "created_at": "2026-10-20T19:00:47Z", "updated_at": "2026-10-20T19:00:47Z",
+               "body": "Initial finding"}]
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()], inline=inline)
+    before = guard.snapshot("owner/repo", 155, HEAD)
+    original = guard.gh_json
+
+    def changed(*args, **kwargs):
+        response = original(*args, **kwargs)
+        if args[1].endswith("/controller/permission"):
+            inline[0].update(body="Reopening the objection", updated_at="2026-12-31T12:00:01Z")
+        return response
+
+    monkeypatch.setattr(guard, "gh_json", changed)
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("merged after inline edit"))
+    with pytest.raises(ValueError, match="Inline review comments changed"):
+        guard.merge_ready_pr("owner/repo", 155, HEAD, before, deadline=float("inf"))
 
 
 def test_replaced_review_invitation_restarts_stability_window():

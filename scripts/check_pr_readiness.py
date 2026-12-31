@@ -18,9 +18,13 @@ ACCEPTANCE_MARKER = "<!-- little-canary-independent-review/v1 -->"
 DISPOSITION_MARKER = "<!-- little-canary-review-disposition/v1 -->"
 TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 QUERY = """
-query($owner:String!, $name:String!, $number:Int!, $cursor:String, $branch:String) {
+query($owner:String!, $name:String!, $number:Int!, $cursor:String, $branch:String,
+      $publisher:String, $confirm:Boolean!) {
   repository(owner:$owner,name:$name) {
     id nameWithOwner defaultBranchRef { name } mergeQueue(branch:$branch) { id }
+    collaborators(query:$publisher, first:100) @include(if:$confirm) {
+      edges { permission node { login } }
+    }
     pullRequest(number:$number) {
       state isDraft updatedAt
       isInMergeQueue mergeQueueEntry { id } autoMergeRequest { enabledAt }
@@ -182,12 +186,20 @@ def read_pr(result, *, connection, cursor=None, deadline=None):
             "-F", f"number={result['pr']}"]
     if "branch" in result:
         args += ["-f", "branch=" + result["branch"]]
+    publisher = result.get("publisher")
+    if publisher:
+        args += ["-f", "publisher=" + publisher, "-F", "confirm=true"]
+    else:
+        args += ["-F", "confirm=false"]
     if cursor:
         args += ["-f", "cursor=" + cursor]
     response = gh_json(*args, deadline=deadline)
     if response.get("errors"):
         raise ValueError("GitHub GraphQL returned errors")
     repository = response["data"]["repository"]
+    if publisher and not any(edge["node"]["login"] == publisher and edge["permission"] in {"WRITE", "MAINTAIN", "ADMIN"}
+                             for edge in repository["collaborators"]["edges"]):
+        raise ValueError("Publisher no longer has verified write access. Inspect history and issue a fresh record")
     pr = repository["pullRequest"]
     if pr["headRefOid"] != result["head"]:
         raise ValueError("PR head changed; obtain a new independent review")
@@ -255,6 +267,13 @@ def read_connection(result, connection, *, deadline=None):
         seen.add(cursor)
 
 
+def inline_comments(repo, number, *, deadline=None):
+    pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/comments?per_page=100",
+                    deadline=deadline)
+    return [{key: comment[key] for key in ("id", "created_at", "updated_at", "body")}
+            for page in pages for comment in page]
+
+
 def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     result = {"head": head, "repo": repo, "pr": number}
     for connection in CONNECTIONS:
@@ -266,22 +285,16 @@ def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     if (comparison["status"] != "ahead" or comparison["behind_by"] != 0 or comparison["ahead_by"] < 1
             or comparison["base_commit"]["sha"] != base or comparison["merge_base_commit"]["sha"] != base):
         raise ValueError("The reviewed head must contain the live target and be ahead of it")
-    pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/comments?per_page=100",
-                    deadline=deadline)
-    result["comment_activity"] = [
-        {key: comment[key] for key in ("id", "created_at", "updated_at", "body")}
-        for page in pages for comment in page
-    ]
+    result["comment_activity"] = inline_comments(repo, number, deadline=deadline)
     result["checks"] = commit_checks(repo, number, head, deadline=deadline)
     result["acceptance"] = independent_review(result, deadline=deadline, review_file=review_file)
-    # Recheck the live PR and comments after CI and permission lookups.
+    # Recheck inline edits after CI. Each closing GraphQL page verifies
+    # publisher access, comments and the live PR in the same response.
+    if result["acceptance"] and inline_comments(repo, number, deadline=deadline) != result["comment_activity"]:
+        raise ValueError("Inline review comments changed during readiness query")
     if read_connection(result, "comments", deadline=deadline) != result["comments"]:
         raise ValueError("PR comments changed during readiness query")
-    # Pagination may take time. Read permissions again without a cached
-    # result, then check the file last so a network wait cannot hide a withdrawal.
-    if result["acceptance"] and any(ACCEPTANCE_MARKER in c["body"] for c in result["comments"]):
-        if independent_review(result, deadline=deadline, review_file=review_file) != result["acceptance"]:
-            raise ValueError("Controller decision changed during readiness query")
+    # No network wait between the closing query and the local file read.
     if review_file is not None and result["acceptance"] is not None:
         if validate_acceptance(result, private_receipt(review_file)) != result["acceptance"]:
             raise ValueError("Private decision changed during readiness query")
@@ -423,6 +436,7 @@ def independent_review(state, *, deadline=None, review_file=None):
         return None
     selected_at = None
     selected = local
+    publisher = None
     recovered = False
     for comment in sorted(marked, key=lambda c: c["createdAt"], reverse=True):
         if selected_at and comment["createdAt"] != selected_at:
@@ -430,6 +444,9 @@ def independent_review(state, *, deadline=None, review_file=None):
         body = comment["body"].replace("\r\n", "\n")
         if not writer(comment):
             raise ValueError("Latest publisher lacks verified write access. Inspect history and issue a fresh record")
+        if publisher and publisher != comment["author"]["login"]:
+            return None
+        publisher = comment["author"]["login"]
         if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
             return None
         try:
@@ -455,21 +472,26 @@ def independent_review(state, *, deadline=None, review_file=None):
     # A plain comment can raise a hold. Never guess intent from wording or
     # current permissions. Require a decision after the last observed activity.
     deletion = state["deletion"]
+    inline = state["comment_activity"]
     if selected_at:
         if inspected is not None or (deletion and deletion["createdAt"] >= selected_at):
+            return None
+        if any(not c[field] or c[field] >= selected_at for c in inline for field in ("created_at", "updated_at")):
             return None
         for comment in state["comments"]:
             if comment["lastEditedAt"] and comment["lastEditedAt"] >= selected_at:
                 return None
             if ACCEPTANCE_MARKER not in comment["body"] and comment["createdAt"] >= selected_at:
                 return None
+        state["publisher"] = publisher
         return selected
     # A private file has no GitHub timestamp. Bind it to all issue comments
     # inspected by its controller, including ordinary objections and edits.
     if state["dependabot"] and not local:
         return None
-    if state["comments"] or deletion:
-        digest = fingerprint({"deletion": deletion, "comments": sorted(map(fingerprint, state["comments"]))})
+    if state["comments"] or deletion or inline:
+        digest = fingerprint({"deletion": deletion, "comments": sorted(map(fingerprint, state["comments"])),
+                              "inline": sorted(map(fingerprint, inline))})
         state["activity_digest"] = digest
         if not local or inspected != digest:
             return None

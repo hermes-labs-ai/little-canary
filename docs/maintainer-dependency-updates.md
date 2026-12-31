@@ -89,8 +89,10 @@ records with the same timestamp also hold. Withdraw acceptance by posting
 a new record with `"decision": "HOLD"`. Never edit or delete an earlier
 record to withdraw it. A misplaced marker or a marker from an unverified
 publisher holds the comparison. Post dispositions first, then acceptance.
-Any ordinary issue comment, edit or deletion at or after acceptance requires
-inspection and a fresh decision, even when the change was a routine bot update.
+Read the full discussion immediately before and after issuing the record.
+If anything went unseen, post a new HOLD and inspect it. A new issue or
+inline comment, edit or observed deletion at or after acceptance requires
+inspection and a fresh decision, even on a resolved thread or bot summary.
 The deletion event does not reveal the missing text.
 Only an owner, member or collaborator with verified write access qualifies.
 If the latest publisher lacks write access, the attempt stops. Inspect
@@ -104,8 +106,9 @@ On an ordinary PR, a comment can raise a hold and an edit or deletion can
 hide one. With no surviving marker, finish dispositions and run the read-only
 guard. When comments or deletions exist, it reports `activity_digest` before
 polling. Inspect the history, resolve objections, then issue a fresh private
-decision with that digest and the inspection in `evidence`. Any change to the
-comments invalidates the digest. If the history cannot be established, hold.
+decision with that digest and the inspection in `evidence`. Any change to
+issue comments or inline replies invalidates the digest. If the history
+cannot be established, hold.
 
 If a marker is still visible on an ordinary PR, the controller must resolve
 the history and post a fresh marker with `repo`,
@@ -173,9 +176,10 @@ queues and pending auto-merge requests because a deferred merge could
 outlive the final review check. The guard requires strict
 up-to-date checks and compares the exact commits to confirm the head
 contains the live target. It verifies the merged PR, destination, squash
-parent and tree before reporting success. If the result is uncertain or
-differs from the accepted comparison, inspect the destination and resolve
-the discrepancy before considering a retry.
+parent and tree before reporting success. A successful merge may take time
+to appear in GitHub's readback. If the result is uncertain or differs from
+the accepted comparison, recheck the PR and destination without writing.
+Resolve any discrepancy before considering a retry.
 
 Required checks come from the classic branch policy and the exact commit's
 status rollup, using GitHub's required-check app binding. Only the latest attempt
@@ -227,8 +231,11 @@ gh run rerun <RUN_ID> --repo hermes-labs-ai/little-canary
 
 The source run's head must still match the live PR. This two-workflow path becomes
 active only after the controller and its scripts exist on the default branch;
-offline tests do not certify a deployed privileged run. Initial adoption requires
-the independent controller's main verification before release handback. Missing
+offline tests do not certify a deployed privileged run. On first activation
+confirm the workflow token can read the target queue, repository permissions
+and publisher in the closing comment query. An unreadable field holds the run.
+Initial adoption requires the independent controller's main verification
+before release handback. Missing
 independent acceptance holds the job until a controller verifies the review. There is no
 timeout waiver. A rerun retains the source actor and is not a token-permission
 upgrade. A deployed 403 remains a hold for the independent controller to inspect.
