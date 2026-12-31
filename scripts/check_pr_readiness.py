@@ -35,7 +35,7 @@ query($owner:String!, $name:String!, $number:Int!, $cursor:String, $branch:Strin
         nodes { ... on CommentDeletedEvent { id createdAt } }
       }
       headRefOid
-      reviewDecision
+      reviewDecision mergeStateStatus
       baseRef { name target { oid } branchProtectionRule {
         requiresStatusChecks requiresStrictStatusChecks requiredStatusCheckContexts
       } }
@@ -212,10 +212,12 @@ def verify_pages(result, repository):
                 raise ValueError(f"{name} changed during readiness query")
 
 
-def read_pr(result, *, connection, cursor=None, deadline=None, closing=False):
+def read_pr(result, *, connection, cursor=None, deadline=None, closing=False, latest=False):
     """Check the same PR, target and native decision on every page and at close."""
     owner, name = result["repo"].split("/", 1)
     query = QUERY.replace("CONNECTION", connection).replace("FIELDS", CONNECTIONS[connection])
+    if latest:
+        query = query.replace("comments(first:100, after:$cursor)", "comments(last:1, before:$cursor)")
     query = closing_query(query, result) if closing else query.replace("CLOSING_CHECKS", "").replace("CLOSING_REVIEWS", "")
     args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
             "-F", f"number={result['pr']}"]
@@ -263,6 +265,8 @@ def read_pr(result, *, connection, cursor=None, deadline=None, closing=False):
     # GraphQL preserves null. gh pr view would turn it into an empty string.
     if result.setdefault("reviewDecision", pr["reviewDecision"]) != pr["reviewDecision"]:
         raise ValueError("GitHub review decision changed during readiness query")
+    if result.setdefault("mergeStateStatus", pr["mergeStateStatus"]) != pr["mergeStateStatus"]:
+        raise ValueError("GitHub merge status changed during readiness query")
     if result.setdefault("updatedAt", pr["updatedAt"]) != pr["updatedAt"]:
         raise ValueError("PR activity changed during readiness query")
     deletions = pr["timelineItems"]["nodes"]
@@ -447,6 +451,48 @@ def controller_attempt(state):
     return attempt
 
 
+def marker_record(comment):
+    body = comment["body"].replace("\r\n", "\n")
+    if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
+        return None
+    try:
+        return json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
+    except ValueError:
+        return None
+
+
+def await_publication(repo, number, head, *, deadline, sleep=time.sleep):
+    """Wait for a new marker before starting the full stability checks."""
+    def latest():
+        state = {"head": head, "repo": repo, "pr": number}
+        pr = read_pr(state, connection="comments", latest=True, deadline=deadline)
+        remaining(deadline)
+        attempt = controller_attempt(state)
+        if not attempt:
+            raise ValueError("Expected the active Dependabot controller attempt or a private --review-file")
+        nodes = pr["comments"]["nodes"]
+        if not isinstance(nodes, list) or len(nodes) > 1 or any(
+                not c or not c.get("id") or not c.get("createdAt") for c in nodes):
+            raise ValueError("Incomplete publication history")
+        return state, attempt, nodes[0] if nodes else None
+
+    initial, attempt, previous = latest()
+    cutoff = previous["createdAt"] if previous else ""
+    print(json.dumps({"pr": number, "head": head, "base": initial["base"], **attempt}), file=sys.stderr, flush=True)
+    while True:
+        remaining(deadline)
+        state, current, comment = latest()
+        if current != attempt or state["repository_id"] != initial["repository_id"]:
+            raise ValueError("Dependabot controller attempt changed")
+        if comment and comment["createdAt"] > cutoff and comment["authorAssociation"] in TRUSTED_ASSOCIATIONS:
+            record = marker_record(comment)
+            if validate_acceptance(state, record) and all(record.get(k) == v for k, v in attempt.items()):
+                # This wakes the guard only. The full snapshot verifies the
+                # writer, chronology and comparison, including all older pages.
+                return {**attempt, "comment_id": comment["id"]}
+        sleep(min(15, remaining(deadline)))
+
+
 def independent_review(state, *, deadline=None, review_file=None):
     """Read the latest controller decision, never infer it from a bot's presence."""
     # Read only an explicit controller path. Recheck on every snapshot.
@@ -485,6 +531,7 @@ def independent_review(state, *, deadline=None, review_file=None):
     if any(not c.get("createdAt") for c in state["comments"]):
         return None
     selected_at = None
+    comment_id = None
     selected = local
     attempt = controller_attempt(state) if review_file is None else None
     publisher = None
@@ -492,17 +539,14 @@ def independent_review(state, *, deadline=None, review_file=None):
     for comment in sorted(marked, key=lambda c: c["createdAt"], reverse=True):
         if selected_at and comment["createdAt"] != selected_at:
             break
-        body = comment["body"].replace("\r\n", "\n")
         if not writer(comment):
             raise ValueError("Latest publisher lacks verified write access. Inspect history and issue a fresh record")
-        if publisher and publisher != comment["author"]["login"]:
+        if selected_at and comment["id"] != comment_id:
             return None
+        comment_id = comment["id"]
         publisher = comment["author"]["login"]
-        if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
-            return None
-        try:
-            record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
-        except ValueError:
+        record = marker_record(comment)
+        if record is None:
             return None
         if state["dependabot"] and review_file is None:
             native = validate_acceptance(state, record)
@@ -538,11 +582,9 @@ def independent_review(state, *, deadline=None, review_file=None):
             if ACCEPTANCE_MARKER not in comment["body"] and comment["createdAt"] >= selected_at:
                 return None
         state["publisher"] = publisher
-        return {**selected, **attempt} if attempt else selected
+        return {**selected, **attempt, "comment_id": comment_id} if attempt else selected
     # A private file has no GitHub timestamp. Bind it to all issue comments
     # inspected by its controller, including ordinary objections and edits.
-    if state["dependabot"] and not local:
-        return None
     if state["comments"] or deletion or inline:
         digest = fingerprint({"deletion": deletion, "comments": sorted(map(fingerprint, state["comments"])),
                               "inline": sorted(map(fingerprint, inline))})
@@ -592,6 +634,8 @@ def holds(state):
         reasons.append("required checks are missing")
     if state["reviewDecision"] not in (None, "APPROVED"):
         reasons.append("GitHub review decision: " + state["reviewDecision"])
+    if state["mergeStateStatus"] not in ("CLEAN", "UNSTABLE", "HAS_HOOKS"):
+        reasons.append("GitHub merge status: " + str(state["mergeStateStatus"]))
     # Requests remain in the quiet-window fingerprint. GitHub's review
     # decision, actual pending reviews and objections are separate holds.
     if not state.get("acceptance"):
@@ -700,7 +744,7 @@ def github_diagnostic(error):
     return str(error)
 
 
-def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
+def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None, publication=None):
     # Kept inside the controller process so there is no separate CLI handoff
     # between the final complete review recheck and the head-matched merge.
     confirmed = snapshot(repo, number, head, deadline=deadline, review_file=review_file)
@@ -709,7 +753,9 @@ def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None):
         raise ValueError("Readiness changed before merge; restart controller verification")
     if review_file is None:
         attempt = controller_attempt(confirmed)
-        if not attempt or any(confirmed["acceptance"].get(k) != v for k, v in attempt.items()):
+        if (not attempt or not publication or not publication.get("comment_id")
+                or any(publication.get(k) != v for k, v in attempt.items())
+                or not publication.items() <= confirmed["acceptance"].items()):
             raise ValueError("Missing acceptance for this Dependabot controller attempt")
     try:
         # The synchronous endpoint rejects queue-only targets. Never enqueue
@@ -743,25 +789,21 @@ def main():
         if args.review_file is not None and not args.review_file.is_absolute():
             parser.error("--review-file must be an absolute path outside the checkout")
 
-        announced = False
+        publication = None
+        if args.merge and args.review_file is None:
+            publication = await_publication(args.repo, args.pr, args.head, deadline=deadline)
 
         def fetch():
-            nonlocal announced
             state = snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file)
-            if args.merge and args.review_file is None:
-                attempt = controller_attempt(state)
-                if not attempt:
-                    raise ValueError("Expected the active Dependabot controller attempt or a private --review-file")
-                if not announced:
-                    print(json.dumps({"pr": state["pr"], "head": state["head"], "base": state["base"], **attempt}),
-                          file=sys.stderr, flush=True)
-                    announced = True
+            if publication and not publication.items() <= (state.get("acceptance") or {}).items():
+                raise ValueError("Controller publication superseded or withdrawn. Recheck this attempt")
             return state
 
-        state = wait_until_ready(fetch, args.quiet_seconds, args.timeout_seconds)
+        state = wait_until_ready(fetch, args.quiet_seconds, deadline - time.monotonic())
         merged = None
         if args.merge:
-            merged = merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline, review_file=args.review_file)
+            merged = merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline,
+                                    review_file=args.review_file, publication=publication)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(github_diagnostic(error), file=sys.stderr)
         return 1

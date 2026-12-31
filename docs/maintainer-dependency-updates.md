@@ -44,6 +44,13 @@ required approval still outstanding, visible pending review, request for
 changes or unresolved thread (even outdated) stops the merge. The GitHub API
 cannot expose other users' private draft reviews.
 
+The classic policy on `main` requires zero approvals and permits owner or
+admin bypass. The active **Protect main** ruleset separately enforces pull
+requests and required checks with no bypass actors. Recheck both policies
+before integration. Never exercise a bypass. Even for an elevated token,
+the guard holds unless GitHub reports `CLEAN`, `UNSTABLE` or `HAS_HOOKS`
+on the live PR. Every required check and independent review still applies.
+
 ### Pass one verified decision to the guard
 
 Use the existing independent review of this exact comparison. The controller
@@ -89,6 +96,12 @@ from earlier runs, so every replacement or retry needs a fresh record.
 The guard checks the verified repository, workflow, job and default-branch
 revision. Outside that job, use the private controller route. A read-only
 local invocation cannot authorize an unattended attempt.
+
+Wait for the verified guard log line before posting. The guard first reads
+the latest issue comment, then waits for a newer, unedited record for this
+attempt. A preposted record cannot activate on retry. The new comment ID
+must survive every full observation and the final recheck. This wait and
+the 120-second quiet window share the same 15-minute deadline.
 
 Use public evidence only. The latest marked comment by GitHub creation
 time must be unedited and match the current comparison. A stale, malformed
@@ -245,8 +258,9 @@ observes resolutions while polling. An acceptance comment does not start a run.
    Recheck Actions before retrying any uncertain dispatch.
 3. Open the controller's active `auto-merge` job. Match the guard's logged
    PR, head and base against GitHub. Use its `run_id` and `run_attempt`.
-   Check for an existing decision for that attempt. If none applies, inspect
-   the discussion and post the verified decision for that one attempt.
+   Check for an existing decision posted after the guard started. If none
+   applies, inspect the discussion and post the verified decision for that
+   one attempt. Keep at least 120 seconds plus time for full reads available.
 4. Reread the record and the discussion. Confirm the same attempt completes
    a fresh 120-second quiet window and verifies the merge. If it times out
    or is superseded, return to step 1. Never reuse a past attempt's PASS.

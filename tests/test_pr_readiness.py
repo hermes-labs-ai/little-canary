@@ -43,7 +43,7 @@ def ready_state():
     return {"head": HEAD, "repo": "owner/repo", "pr": 155, "branch": "main", "base": BASE, "dependabot": False,
             "repository_id": "repository",
             "acceptance": {"reviewer": "codex", "digest": guard.fingerprint(decision())},
-            "reviewDecision": None, "deletion": None, "reviews": [
+            "reviewDecision": None, "mergeStateStatus": "CLEAN", "deletion": None, "reviews": [
         review("sourcery-ai", "2026-10-20T19:00:46Z"),
         review("copilot-pull-request-reviewer", "2026-10-20T19:01:20Z"),
     ], "reviewRequests": [], "reviewThreads": [],
@@ -163,7 +163,7 @@ def native_comment(**changes):
 def live_repository():
     return {"id": "repository", "nameWithOwner": "owner/repo", "defaultBranchRef": {"name": "main"}, "mergeQueue": None,
             "pullRequest": {
-                "headRefOid": HEAD, "state": "OPEN", "isDraft": False, "updatedAt": "then",
+                "headRefOid": HEAD, "state": "OPEN", "isDraft": False, "updatedAt": "then", "mergeStateStatus": "CLEAN",
                 "isInMergeQueue": False, "mergeQueueEntry": None, "autoMergeRequest": None,
                 "timelineItems": {"nodes": []},
                 "author": {"__typename": "User", "login": "maintainer"},
@@ -183,7 +183,7 @@ def merged_repository():
 
 
 def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread=False, source="repository",
-                comparison=None, inline=()):
+                comparison=None, inline=(), merge_status="CLEAN", latest=None):
     seen = []
     after_checks = False
     observed = {}
@@ -209,9 +209,15 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
                 assert "branch=main" in args
             repo = live_repository()
             pr = repo["pullRequest"]
+            assert "mergeStateStatus" in query
+            pr["mergeStateStatus"] = merge_status
             pr["headRepository"]["id"] = source
             if author:
                 pr["author"] = author
+            if "comments(last:1" in query:
+                nodes = latest() if latest else list(comments)[-1:]
+                pr["comments"] = {"nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}
+                return {"data": {"repository": repo}}
             connection = "comments" if after_checks else next(
                 name for name in guard.CONNECTIONS if name + "(first:" in query)
             second_page = "cursor=next" in args
@@ -293,6 +299,7 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
     (lambda pr: pr["baseRef"].update(name="other"), "target changed"),
     (lambda pr: pr.update(reviewDecision="CHANGES_REQUESTED"), "review decision changed"),
     (lambda pr: pr.update(reviewDecision="REVIEW_REQUIRED"), "review decision changed"),
+    (lambda pr: pr.update(mergeStateStatus="BLOCKED"), "merge status changed"),
     (lambda pr: pr.update(isDraft=True), "non-draft"),
     (lambda pr: pr.update(state="CLOSED"), "open"),
     (lambda pr: pr.update(state="MERGED"), "open"),
@@ -316,6 +323,24 @@ def test_no_dispatch_to_queue_enabled_target_even_when_not_yet_queued(monkeypatc
     monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"data": {"repository": repo}})
     with pytest.raises(ValueError, match="merge queue"):
         guard.snapshot("owner/repo", 155, HEAD)
+
+
+@pytest.mark.parametrize("route", ["local", "dependabot"])
+@pytest.mark.parametrize("status", ["CLEAN", "UNSTABLE", "HAS_HOOKS", "BLOCKED", "BEHIND", "DIRTY", "UNKNOWN", None])
+def test_merge_status_is_an_independent_hold_on_both_routes(monkeypatch, tmp_path, route, status):
+    native = route == "dependabot"
+    mock_github(monkeypatch, author=DEPENDABOT if native else None, comments=[native_comment()] if native else [],
+                merge_status=status)
+    receipt = None if native else write_receipt(tmp_path)
+    state = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
+    if status in ("CLEAN", "UNSTABLE", "HAS_HOOKS"):
+        assert not guard.holds(state)
+        state["reviews"].append(review("person", None, state="PENDING"))
+        assert any("pending" in reason for reason in guard.holds(state))
+    else:
+        assert any("merge status" in reason for reason in guard.holds(state))
+        with pytest.raises(ValueError, match="Readiness changed"):
+            guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=receipt)
 
 
 @pytest.mark.parametrize("route", ["local", "dependabot"])
@@ -504,7 +529,10 @@ def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatc
         mock_github(monkeypatch)
         args.extend(["--review-file", str(write_receipt(tmp_path))])
     else:
-        mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()])
+        older = dict(native_comment(decision="HOLD"), id="old", createdAt="2026-12-31T11:59:00Z")
+        current = native_comment()
+        arrivals = iter([[older], [current]])
+        mock_github(monkeypatch, author=DEPENDABOT, comments=[older, current], latest=lambda: next(arrivals))
     clock = Clock()
     wait = guard.wait_until_ready
     monkeypatch.setattr(guard, "wait_until_ready", lambda *a: wait(*a, now=clock.now, sleep=clock.sleep))
@@ -536,6 +564,39 @@ def test_no_unattended_merge_without_controller_identity(monkeypatch, capsys):
     monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("unexpected dispatch"))
     assert guard.main() == 1
     assert "active Dependabot controller attempt" in capsys.readouterr().err
+
+
+def test_current_attempt_label_cannot_activate_record_published_before_start(monkeypatch):
+    clock = Clock()
+    old = native_comment()
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[old])
+    monkeypatch.setattr(guard.time, "monotonic", clock.now)
+    with pytest.raises(ValueError, match="timeout"):
+        guard.await_publication("owner/repo", 155, HEAD, deadline=30, sleep=clock.sleep)
+    assert clock.time == 30
+
+
+def test_preflight_accepts_only_new_marker_and_refuses_supersession(monkeypatch):
+    clock = Clock()
+    old = native_comment()
+    newer = dict(old, createdAt="2026-12-31T12:00:01Z", id="new")
+    arrivals = iter([[old], [old], [newer]])
+    mock_github(monkeypatch, author=DEPENDABOT, latest=lambda: next(arrivals))
+    monkeypatch.setattr(guard.time, "monotonic", clock.now)
+    publication = guard.await_publication("owner/repo", 155, HEAD, deadline=60, sleep=clock.sleep)
+    assert publication["comment_id"] == "new"
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[old])
+    old_state = guard.snapshot("owner/repo", 155, HEAD)
+    with pytest.raises(ValueError, match="controller attempt"):
+        guard.merge_ready_pr("owner/repo", 155, HEAD, old_state, deadline=60, publication=publication)
+
+
+def test_local_diagnostic_digest_for_dependabot_with_no_receipt(monkeypatch):
+    monkeypatch.delenv("GITHUB_ACTIONS")
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[dict(native_comment(), body="Disposition")])
+    state = guard.snapshot("owner/repo", 155, HEAD)
+    assert state["acceptance"] is None
+    assert any(state["activity_digest"] in reason for reason in guard.holds(state))
 
 
 @pytest.mark.parametrize("author", [None, dict(DEPENDABOT, __typename="User"),
@@ -1274,7 +1335,8 @@ def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkey
 
 
 def test_cli_subprocess_timeout_fails_closed_before_merge(monkeypatch):
-    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD, "--merge"])
+    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD,
+                                     "--merge", "--review-file", "/test"])
 
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired(["gh", "api"], 30)
@@ -1298,7 +1360,8 @@ def test_browser_crlf_disposition_is_accepted():
 @pytest.mark.parametrize("diagnostic", [None, "GraphQL: Resource not accessible by integration",
                                         "gh: Resource not accessible by integration"])
 def test_cli_github_failure_reports_diagnostic_and_never_merges(monkeypatch, capsys, diagnostic):
-    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD, "--merge"])
+    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD,
+                                     "--merge", "--review-file", "/test"])
 
     def failure(*args, **kwargs):
         raise subprocess.CalledProcessError(1, ["gh", "api"], stderr=diagnostic)
