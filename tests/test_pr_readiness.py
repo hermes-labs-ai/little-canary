@@ -150,7 +150,7 @@ def native_comment(**changes):
 def live_repository():
     return {"id": "repository", "nameWithOwner": "owner/repo", "defaultBranchRef": {"name": "main"},
             "pullRequest": {
-                "headRefOid": HEAD, "state": "OPEN", "isDraft": False,
+                "headRefOid": HEAD, "state": "OPEN", "isDraft": False, "updatedAt": "then",
                 "author": {"__typename": "User", "login": "maintainer"},
                 "headRepository": {"id": "repository"}, "reviewDecision": None,
                 "baseRef": {"name": "main", "target": {"oid": BASE},
@@ -159,12 +159,15 @@ def live_repository():
 
 def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread=False, source="repository"):
     seen = []
+    after_checks = False
 
     def gh(*args, **kwargs):
+        nonlocal after_checks
         seen.append(args)
         if args[:2] == ("api", "graphql"):
             query = args[3]
             if "object(expression:" in query:
+                after_checks = True
                 return {"data": {"repository": {"object": {"oid": HEAD, "statusCheckRollup": {
                     "contexts": {"nodes": ready_state()["checks"],
                                  "pageInfo": {"hasNextPage": False, "endCursor": None}}
@@ -175,19 +178,17 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
             pr["headRepository"]["id"] = source
             if author:
                 pr["author"] = author
-            connection = next((name for name in guard.CONNECTIONS if name + "(first:" in query), None)
-            if connection is None:
-                assert "$cursor" not in query
-                assert "object(expression:" in seen[-2][3]
+            connection = next(name for name in guard.CONNECTIONS if name + "(first:" in query)
+            second_page = "cursor=next" in args
+            nodes = list(comments) if connection == "comments" else []
+            if second_page:
+                nodes = [{"id": "late-thread", "isResolved": False}]
+            more = connection == "reviewThreads" and late_thread and not second_page
+            pr[connection] = {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "next"}}
+            if connection == "comments" and after_checks:
+                after_checks = False
                 if last:
                     last(pr)
-            else:
-                second_page = "cursor=next" in args
-                nodes = list(comments) if connection == "comments" else []
-                if second_page:
-                    nodes = [{"id": "late-thread", "isResolved": False}]
-                more = connection == "reviewThreads" and late_thread and not second_page
-                pr[connection] = {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": "next"}}
             return {"data": {"repository": repo}}
         if args[:2] == ("api", "--paginate"):
             return [[], [{"id": 1, "created_at": "then", "updated_at": "now", "body": "edit"}]]
@@ -219,12 +220,64 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
     (lambda pr: pr.update(reviewDecision="REVIEW_REQUIRED"), "review decision changed"),
     (lambda pr: pr.update(isDraft=True), "non-draft"),
     (lambda pr: pr.update(state="CLOSED"), "open"),
+    (lambda pr: pr.update(state="MERGED"), "open"),
+    (lambda pr: pr.update(updatedAt="later"), "activity changed"),
     (lambda pr: pr["baseRef"]["branchProtectionRule"].update(requiredStatusCheckContexts=[]), "checks changed"),
 ])
 def test_final_graphql_read_after_checks_rejects_drift(monkeypatch, tmp_path, mutate, reason):
     mock_github(monkeypatch, last=mutate)
     with pytest.raises(ValueError, match=reason):
         guard.snapshot("owner/repo", 155, HEAD, review_file=write_receipt(tmp_path))
+
+
+@pytest.mark.parametrize("route", ["local", "dependabot"])
+def test_withdrawal_during_final_graphql_read_prevents_merge(monkeypatch, tmp_path, route):
+    receipt = write_receipt(tmp_path) if route == "local" else None
+    calls = 0
+
+    def withdraw(pr):
+        nonlocal calls
+        calls += 1
+        if calls == 4:  # second read of merge_ready_pr's final snapshot
+            if receipt:
+                write_receipt(tmp_path, decision="HOLD")
+            else:
+                pr["comments"]["nodes"].append(native_comment(decision="HOLD"))
+
+    if receipt:
+        mock_github(monkeypatch, last=withdraw)
+    else:
+        mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()], last=withdraw)
+    state = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
+    assert guard.holds(state) == []
+    monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("attempted merge after withdrawal"))
+    with pytest.raises(ValueError, match="comments changed|decision changed"):
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=float("inf"), review_file=receipt)
+
+
+def test_replaced_review_invitation_restarts_stability_window():
+    assert "requestedReviewer { __typename ... on Node { id } }" in guard.CONNECTIONS["reviewRequests"]
+    clock = Clock()
+
+    def fetch():
+        state = ready_state()
+        identity = "a" if clock.time < 105 else "b"
+        state["reviewRequests"] = [{"id": identity, "requestedReviewer": {"__typename": "User", "id": identity}}]
+        return state
+
+    guard.wait_until_ready(fetch, 120, 270, now=clock.now, sleep=clock.sleep)
+    assert clock.time == 225
+
+
+def test_duplicate_decision_fields_hold_both_routes(monkeypatch, tmp_path):
+    receipt = write_receipt(tmp_path)
+    receipt.write_text('{"decision": "HOLD", ' + json.dumps(decision())[1:], encoding="utf-8")
+    with pytest.raises(ValueError, match="Duplicate field"):
+        guard.independent_review(ready_state(), review_file=receipt)
+    comment = native_comment()
+    comment["body"] = comment["body"].replace("{", '{"decision": "HOLD", ')
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[comment])
+    assert guard.snapshot("owner/repo", 155, HEAD)["acceptance"] is None
 
 
 @pytest.mark.parametrize("route", ["local", "dependabot"])

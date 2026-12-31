@@ -131,8 +131,14 @@ python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
 ```
 
 Run from the checkout root using the trusted base version of the guard.
-Omit `--merge` for read-only readiness and release handback, then verify fresh
-main CI. Every API call is bounded by 30 seconds or the remaining overall
+While the PR is open, omit `--merge` for read-only readiness and retain the
+result for handback. After a squash merge the original base has changed.
+Before release handback, verify the merged PR and destination ref on GitHub,
+confirm that the squash commit has the reviewed base as its parent and the
+tested tree, check attribution and verify fresh main CI on that commit.
+Preserve the original decision with its original comparison.
+
+Every API call is bounded by 30 seconds or the remaining overall
 15-minute deadline, whichever is shorter. A fetch returning after the deadline
 cannot grant readiness. Any observed activity restarts the quiet window or holds
 the current attempt. Missing reviews, API errors, and incomplete pagination fail

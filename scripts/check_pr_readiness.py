@@ -18,31 +18,28 @@ ACCEPTANCE_MARKER = "<!-- little-canary-independent-review/v1 -->"
 DISPOSITION_MARKER = "<!-- little-canary-review-disposition/v1 -->"
 TRUSTED_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 QUERY = """
-query($owner:String!, $name:String!, $number:Int!CURSOR) {
+query($owner:String!, $name:String!, $number:Int!, $cursor:String) {
   repository(owner:$owner,name:$name) {
     id nameWithOwner defaultBranchRef { name }
     pullRequest(number:$number) {
-      state isDraft
+      state isDraft updatedAt
       author { __typename login ... on Bot { databaseId } }
       headRepository { id }
       headRefOid
       reviewDecision
       baseRef { name target { oid } branchProtectionRule { requiredStatusCheckContexts } }
-      PAGE
+      CONNECTION(first:100, after:$cursor) {
+        nodes { FIELDS }
+        pageInfo { hasNextPage endCursor }
+      }
     }
   }
-}
-"""
-PAGE = """
-CONNECTION(first:100, after:$cursor) {
-  nodes { FIELDS }
-  pageInfo { hasNextPage endCursor }
 }
 """
 CONNECTIONS = {
     "reviews": "id state submittedAt updatedAt author { login } commit { oid } body",
     "reviewThreads": "id isResolved isOutdated",
-    "reviewRequests": "requestedReviewer { __typename }",
+    "reviewRequests": "id requestedReviewer { __typename ... on Node { id } }",
     "comments": "id author { login } authorAssociation body createdAt updatedAt lastEditedAt",
 }
 CHECKS_QUERY = """
@@ -159,13 +156,10 @@ def check_run_order(check):
     return order
 
 
-def read_pr(result, *, connection=None, cursor=None, deadline=None):
+def read_pr(result, *, connection, cursor=None, deadline=None):
     """Check the same PR, target and native decision on every page and at close."""
     owner, name = result["repo"].split("/", 1)
-    page = ""
-    if connection:
-        page = PAGE.replace("CONNECTION", connection).replace("FIELDS", CONNECTIONS[connection])
-    query = QUERY.replace("CURSOR", ", $cursor:String" if connection else "").replace("PAGE", page)
+    query = QUERY.replace("CONNECTION", connection).replace("FIELDS", CONNECTIONS[connection])
     args = ["api", "graphql", "-f", "query=" + query, "-f", "owner=" + owner, "-f", "name=" + name,
             "-F", f"number={result['pr']}"]
     if cursor:
@@ -193,6 +187,8 @@ def read_pr(result, *, connection=None, cursor=None, deadline=None):
     # GraphQL preserves null. gh pr view would turn it into an empty string.
     if result.setdefault("reviewDecision", pr["reviewDecision"]) != pr["reviewDecision"]:
         raise ValueError("GitHub review decision changed during readiness query")
+    if result.setdefault("updatedAt", pr["updatedAt"]) != pr["updatedAt"]:
+        raise ValueError("PR activity changed during readiness query")
     contexts = rule["requiredStatusCheckContexts"]
     if result.setdefault("required_contexts", contexts) != contexts:
         raise ValueError("Required checks changed during readiness query")
@@ -206,32 +202,41 @@ def read_pr(result, *, connection=None, cursor=None, deadline=None):
     return pr
 
 
+def read_connection(result, connection, *, deadline=None):
+    nodes = []
+    cursor = None
+    seen = set()
+    while True:
+        pr = read_pr(result, connection=connection, cursor=cursor, deadline=deadline)
+        page = pr[connection]
+        nodes.extend(page["nodes"])
+        if not page["pageInfo"]["hasNextPage"]:
+            return nodes
+        cursor = page["pageInfo"]["endCursor"]
+        if not cursor or cursor in seen:
+            raise ValueError("Incomplete review pagination")
+        seen.add(cursor)
+
+
 def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     result = {"head": head, "repo": repo, "pr": number}
     for connection in CONNECTIONS:
-        nodes = []
-        cursor = None
-        seen = set()
-        while True:
-            pr = read_pr(result, connection=connection, cursor=cursor, deadline=deadline)
-            page = pr[connection]
-            nodes.extend(page["nodes"])
-            if not page["pageInfo"]["hasNextPage"]:
-                break
-            cursor = page["pageInfo"]["endCursor"]
-            if not cursor or cursor in seen:
-                raise ValueError("Incomplete review pagination")
-            seen.add(cursor)
-        result[connection] = nodes
+        result[connection] = read_connection(result, connection, deadline=deadline)
     pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/comments?per_page=100",
                     deadline=deadline)
     result["comment_activity"] = [
         {key: comment[key] for key in ("id", "created_at", "updated_at", "body")}
         for page in pages for comment in page
     ]
-    result["acceptance"] = independent_review(result, deadline=deadline, review_file=review_file)
     result["checks"] = commit_checks(repo, number, head, deadline=deadline)
-    read_pr(result, deadline=deadline)
+    result["acceptance"] = independent_review(result, deadline=deadline, review_file=review_file)
+    # Recheck native decisions and the live PR after checks and permission
+    # lookups. The file read is last so no network wait can hide a withdrawal.
+    if read_connection(result, "comments", deadline=deadline) != result["comments"]:
+        raise ValueError("PR comments changed during readiness query")
+    if review_file is not None and result["acceptance"] is not None:
+        if validate_acceptance(result, private_receipt(review_file)) != result["acceptance"]:
+            raise ValueError("Private decision changed during readiness query")
     return result
 
 
@@ -267,6 +272,15 @@ def latest_required_checks(state):
     return [check for _, check in latest.values()]
 
 
+def unique_fields(pairs):
+    record = {}
+    for key, value in pairs:
+        if key in record:
+            raise ValueError("Duplicate field in controller record")
+        record[key] = value
+    return record
+
+
 def dispositions(state):
     accepted = set()
     for comment in state["comments"]:
@@ -276,7 +290,7 @@ def dispositions(state):
         if not body.startswith(DISPOSITION_MARKER + "\n"):
             continue
         try:
-            record = json.loads(body.split("\n", 1)[1])
+            record = json.loads(body.split("\n", 1)[1], object_pairs_hook=unique_fields)
             if record["head"] != state["head"]:
                 continue
             for item in record["reviews"]:
@@ -305,7 +319,7 @@ def private_receipt(path):
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
                 or info.st_uid != os.geteuid() or info.st_mode & 0o077):
             raise ValueError("Expected a private, controller-owned regular file")
-        return json.load(stream)
+        return json.load(stream, object_pairs_hook=unique_fields)
 
 
 def independent_review(state, *, deadline=None, review_file=None):
@@ -342,7 +356,7 @@ def independent_review(state, *, deadline=None, review_file=None):
                 or not body.startswith(ACCEPTANCE_MARKER + "\n")):
             return None
         try:
-            record = json.loads(body.partition("\n")[2])
+            record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
         except ValueError:
             return None
         native = validate_acceptance(state, record)

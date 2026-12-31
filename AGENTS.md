@@ -100,8 +100,9 @@ Inspect all review bodies, comments and threads. Dispose every nonempty review
 body with verified evidence. A quota notice cannot supply independent review.
 Preserve required checks and reviews, all explicit holds, unresolved findings,
 the 120-second quiet window and the final head-matched merge. Recheck after
-any change to the source or target. For release handback repeat the read-only
-guard without `--merge` and verify fresh main CI.
+any change to the source or target. Before release handback retain the
+read-only guard result from the open PR, then verify the actual merge commit,
+parent, tree and fresh main CI after integration.
 
 ## Definition of done
 
