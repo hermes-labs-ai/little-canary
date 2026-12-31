@@ -645,6 +645,7 @@ def _run_ingest(args) -> int:
         if args.input == "-":
             stdin = sys.stdin
             raw = getattr(stdin, "buffer", None)
+            position = None
             # Preserve the caller's ownership and any already-decoded read-ahead.
             if isinstance(stdin, io.TextIOWrapper) and stdin.seekable():
                 position = stdin.tell()
@@ -668,12 +669,19 @@ def _run_ingest(args) -> int:
                 result = ingest_records(pipeline, read_records(reader, **reader_limits), policy=policy)
             else:
                 stream = io.TextIOWrapper(raw, encoding="utf-8", errors="strict", newline="")
+                completed = False
                 try:
                     reader = _HashingReader(stream)
                     result = ingest_records(pipeline, read_records(reader, **reader_limits), policy=policy)
+                    completed = True
                 finally:
                     # The caller owns the underlying buffer, not this decoder.
                     stream.detach()
+                    # A failed preflight cannot safely discard decoded read-ahead.
+                    # Rewind the caller to its original logical position so it can
+                    # retry the same input with its original encoding and settings.
+                    if not completed and position is not None:
+                        stdin.seek(position)
         else:
             with open(args.input, encoding="utf-8", errors="strict", newline="") as handle:
                 reader = _HashingReader(handle)
