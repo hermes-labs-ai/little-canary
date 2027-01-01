@@ -609,6 +609,8 @@ def independent_review(state: Record, *, deadline: float | None = None, review_f
         if user.get("login") != login or user.get("type") != "User" or permission["permission"] not in {"admin", "write", "maintain"}:
             raise ValueError("Publisher lacks verified write access. Inspect history and issue a fresh record")
         record = marker_record(latest)
+        if local and login != state["viewer"]:
+            return None
         if not record or inspected is not None or (deletion and deletion["createdAt"] >= cutoff):
             return None
         if any(not c[k] or c[k] >= cutoff for c in inline for k in ("created_at", "updated_at")):
@@ -619,7 +621,8 @@ def independent_review(state: Record, *, deadline: float | None = None, review_f
             return None
         state["publisher"] = login
         if local:
-            if recovery and recovery == latest["id"] and matches_comparison(state, record) and record.get("decision") == "LOCAL_ONLY":
+            if (recovery and recovery == latest["id"] and matches_comparison(state, record)
+                    and record.get("decision") == "LOCAL_ONLY"):
                 return local
             return None
         attempt = controller_attempt(state)

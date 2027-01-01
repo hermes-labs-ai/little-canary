@@ -1325,6 +1325,8 @@ def test_ordinary_pr_recovers_only_with_linked_private_receipt(monkeypatch, tmp_
     assert acceptance(state, receipt) is None
     both = write_receipt(tmp_path, recovery_comment="second", activity_digest="unmarked")
     assert acceptance(state, both) is None
+    other = write_receipt(tmp_path, recovery_comment="second", controller="other")
+    assert acceptance(dict(state, viewer="other", pr_author="controller"), other) is None
     receipt = write_receipt(tmp_path, recovery_comment="second")
     assert acceptance(state, receipt)["reviewer"] == "codex"
     marker["lastEditedAt"] = LATEST

@@ -52,10 +52,10 @@ on the live PR. Every required check and independent review still applies.
 
 ### Pass one verified decision to the guard
 
-Use POSIX with directory-relative, no-follow opens. The authenticated
-controller needs GitHub write access. Verify the default branch, tip and
-review. Store private JSON outside Git in one controller-owned directory
-(`0700`, regular files `0600`). Use absolute paths without links.
+Require POSIX no-follow directory-relative opens and GitHub write access.
+Verify the default branch, tip and review. Store private JSON outside Git
+in one controller-owned directory (`0700`, regular files `0600`). Use
+absolute paths without links.
 
 ```json
 {
@@ -90,12 +90,12 @@ same comparison, roles, controller, verified `evidence` and a `sessions` object.
 }
 ```
 
-Require distinct sessions. For historical work without a maker session use
-`sessions.source_commit` instead and document provenance. Name this file
+Use distinct sessions. For a missing historical maker session substitute
+`sessions.source_commit` and document provenance. Name this file
 `review-<sha256>.json` beside the decision. Set `native_review_sha256` in
 the decision to that lowercase file digest. The guard checks account and
-file binding. The controller authenticates the handoff. Exclude authoring
-processes and never publish evidence. Hold if separation is uncertain.
+file binding. The controller authenticates the handoff. Keep records private
+and inaccessible to authors. Hold if separation is uncertain.
 
 Set `directory_id` from the controller's canonical private directory.
 
@@ -164,7 +164,7 @@ Omit both if there is no activity.
   the read-only guard reports `activity_digest` before polling. Include it
   and inspection `evidence` in a fresh private decision. Changing any issue
   comment or inline reply invalidates the digest.
-- **Visible marker.** The controller posts a fresh marker with `repo`, `pr`,
+- **Visible marker.** The same controller posts a fresh marker with `repo`, `pr`,
   `head`, `branch`, `base`, public `evidence` explaining the correction and
   `"decision": "LOCAL_ONLY"`. This grants no approval. In a fresh matching
   private decision identify that correction with
