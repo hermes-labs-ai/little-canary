@@ -19,9 +19,8 @@ pip install -e ".[dev]"
 
 ## Optional framework example checks
 
-CI's `framework-examples` job checks one dependency set on Python 3.12:
-FastAPI 0.162.0, Starlette 1.9.0, Pydantic 2.14.1, HTTPX 0.28.1 and
-LangChain Core 1.7.0. To reproduce it in a separate Python 3.12 environment:
+Reproduce CI's `framework-examples` job in a separate Python 3.12 environment
+with [the pinned dependencies](requirements-framework-examples.txt).
 
 ```bash
 python -m pip install . -r requirements-framework-examples.txt
