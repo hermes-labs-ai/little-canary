@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://cubic.dev/schema/cubic-repository-config.schema.json
+#
+# cubic AI review: manual-only, comment-only.
+# Automatic reviews are off; a maintainer requests one with `@cubic-dev-ai review`.
+# cubic never approves, resolves threads, edits code, or writes PR descriptions here.
+# Merge decisions stay with the controller described in AGENTS.md.
+# Reference: https://docs.cubic.dev/configure/cubic-yaml
+
+version: 1
+
+reviews:
+  enabled: false
+  incremental_commits: false
+  check_drafts: false
+  resolve_threads_when_addressed: false
+  auto_approve_behavior: disabled
+  auto_approve: disabled
+  ultrareview: disabled
+  auto_ultrareview: disabled
+
+pr_descriptions:
+  generate: false
+  cubic_review_link: false
+
+issues:
+  fix_with_cubic_buttons: false
+  pr_comment_fixes: false
+  auto_fix: "off"
