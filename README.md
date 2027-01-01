@@ -114,6 +114,7 @@ The HTTP service defaults to `advisory`. Both `--mode block` and `--mode full` c
 | Host | Integration | Can it stop the turn? |
 | --- | --- | --- |
 | **Claude Code** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/claude-code) | Can deny a submitted prompt through the hook |
+| **Codex CLI** | [Prompt hook](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md#codex-cli-install) requires explicit trust | Untrusted hooks screen nothing. Blocking after trust is unverified. |
 | **Gemini CLI** | [Extension](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md#gemini-cli-install) | Can deny a run before the agent loop |
 | **Pi** | [Extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) | An explicit unsafe verdict requests a stop. Service failures allow the input |
 | **OpenClaw** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/openclaw) | Current prompt only on the tested local path in 2026.12.8 |

@@ -244,6 +244,7 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | Host | Integration | Can it block the turn? |
 | --- | --- | --- |
 | **Claude Code** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/claude-code) screens `UserPromptSubmit` | Yes |
+| **Codex CLI** | [Prompt hook](#codex-cli-install) requires explicit trust | Untrusted hooks screen nothing. Blocking after trust is unverified. |
 | **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) warns on submitted text. [OpenCode 2](../plugins/opencode/v2/) requires the source adapter | No. Prompt warnings allow the turn. Rejected tool text can be withheld after execution |
 | **Pi** | [Extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) screens submitted `input` | Yes — when the service returns an unsafe verdict |
 | **Gemini CLI** | [Extension](#gemini-cli-install) screens `BeforeAgent`; install below | Yes — denies the run before the loop starts |
@@ -303,3 +304,44 @@ is installed separately. See the
 for verification, catalog discovery, model selection, and hook limits.
 
 </details>
+
+### Codex CLI install
+
+**An installed hook can silently skip every prompt.** In a fresh Codex CLI
+0.179.0 profile, `codex exec` sent a synthetic prompt to a local test provider
+without contacting the screening service. The plugin showed
+`installed, enabled` but the hook had no trust approval.
+
+1. Check that Codex can run `python3` (3.9+). Start the [local screening
+   service](#screen-your-own-input) separately and check `/health` for
+   `ready: true`. The plugin includes neither the service nor a model.
+2. Install from the [shared catalog](https://github.com/hermes-labs-ai/plugins).
+   Skip the first command if you already added this catalog. If another
+   repository uses the name `hermes-labs`, check the marketplace source
+   before proceeding.
+
+   ```bash
+   codex plugin marketplace add hermes-labs-ai/plugins
+   codex plugin add little-canary@hermes-labs
+   codex plugin list
+   ```
+
+3. In interactive Codex, open `/hooks` and inspect Little Canary's
+   `UserPromptSubmit` command. Read the local script it runs in the
+   installed plugin directory before deciding whether to trust it.
+   If you can't verify the installed code, leave it untrusted.
+   The 0.6.0 hook sends
+   just the current prompt to `http://127.0.0.1:18421/check` by default.
+   Check where your service sends model requests. History, files, tool
+   calls and tool results are outside this check.
+4. Before relying on it, use synthetic text to verify three things separately:
+   the service received the prompt, it returned a verdict, and Codex actually
+   stopped a rejected turn. A direct `curl` check tests only the service.
+
+With plugin 0.6.0, a `safe: false` verdict makes the script request a block.
+If the service is down or times out (3 seconds by default), the script returns
+a warning and allows the prompt. Set `LITTLE_CANARY_FAILURE_MODE=deny` in
+the environment that starts Codex to request a block on those failures.
+This setting cannot help if the hook never runs. We tested these responses
+directly with a simulated rejection and a stopped service. We did not test
+trusted execution or enforcement in Codex.
