@@ -320,6 +320,7 @@ without contacting the screening service. The plugin showed
    If `hermes-labs` already exists, check its source first. For the same
    Git catalog (`hermes-labs-ai/plugins`), replace the first command with
    `codex plugin marketplace upgrade hermes-labs` to refresh the listing.
+   This can also update installed plugins from that catalog.
    If the source differs, stop and leave that marketplace in place.
 
    ```bash
@@ -331,11 +332,13 @@ without contacting the screening service. The plugin showed
 3. In interactive Codex, open `/hooks` and inspect Little Canary's
    `UserPromptSubmit` command. Read the local script it runs in the
    installed plugin directory before deciding whether to trust it.
-   If you can't verify the installed code, leave it untrusted.
    The 0.6.0 hook sends just the current prompt to
    `http://127.0.0.1:18421/check` by default.
    Check where your service sends model requests. History, files, tool
    calls and tool results are outside this check.
+   If you verified the code and want to opt in, select the Little Canary
+   hook in `/hooks` and choose to trust it. Otherwise leave it untrusted.
+   Codex skips the hook until you grant trust.
 4. [Observe one synthetic turn](#observe-one-synthetic-turn) before relying
    on the hook. A direct `curl` check tests only the service.
 
@@ -359,7 +362,8 @@ also leave Codex silent. For a test with Little Canary 0.6.0 and the local
 Ollama setup above, save this as `observe.py`. Run `python3 observe.py`
 in the environment where you installed Little Canary.
 It starts a separate loopback service on a free port. This example uses
-the 0.6.0 response handler to show only status and coverage fields.
+the 0.6.0 response handler to show only status, coverage and the advisory
+flag. The observer does not print the prompt or advisory text.
 
 ```python
 from little_canary.server import create_server
@@ -370,7 +374,11 @@ class Observer(server.RequestHandlerClass):
     def _json_response(self, code, payload):
         if self.path == "/check":
             keys = ("safe", "degraded", "canary_status", "analysis_status")
-            print(code, {k: payload.get(k) for k in keys}, flush=True)
+            fields = {k: payload.get(k) for k in keys}
+            advisory = payload.get("advisory")
+            if isinstance(advisory, dict) and isinstance(advisory.get("flagged"), bool):
+                fields["flagged"] = advisory["flagged"]
+            print(code, fields, flush=True)
         super()._json_response(code, payload)
 
 server.RequestHandlerClass = Observer
@@ -389,16 +397,24 @@ Check `/hooks` again. Submit just `What is two plus four?` once. Compare
 the single line for that check in the first terminal with the same turn
 in the second.
 
-- Check for a Little Canary warning first. If you see one, or the reply
-  starts before the check line appears, treat the result as unconfirmed.
-  The observer can print HTTP 200 after the hook's three-second default
-  timeout. A check line never proves the hook received the verdict.
+- `Little Canary screening unavailable` means screening failed or was
+  incomplete. With `LITTLE_CANARY_FAILURE_MODE=deny` this can stop the
+  turn even without a verdict. The service can print HTTP 200 after the
+  hook's three-second default timeout. If the reply starts before the
+  check line appears, treat the result as unconfirmed.
 - For HTTP 200 with `'safe': True`, look for `'degraded': False` and both
-  status fields set to `exercised`. Otherwise coverage is incomplete.
-  A model reply shows the turn continued.
-- For HTTP 200 with `'safe': False`, look for an explicit hook rejection in
-  Codex before any model reply. A reply means the turn continued. The hook
-  may have missed the verdict. An allowed example leaves blocking untested.
+  status fields set to `exercised`. Otherwise coverage is incomplete. With
+  full coverage and `'flagged': True`, the adapter reports
+  `Little Canary flagged this prompt but the server's routing policy allowed it.`
+  This advisory means the hook received a flagged allow. Only consider
+  the service result an unflagged allow if coverage is complete and `'flagged': False`.
+  A model reply shows the turn continued. Blocking remains untested.
+- For HTTP 200 with `'safe': False`, confirm that Codex stopped the turn
+  before a model reply and showed this exact reason from the shared 0.6.0
+  script, including its reference to Claude Code.
+  `Little Canary rejected this prompt before Claude Code started the turn.`
+  A generic rejection, another hook's refusal or a screening failure leaves
+  enforcement of this verdict unconfirmed. A reply means the turn continued.
 - No check line, multiple checks, a timeout or an unrelated error leave the
   result unconfirmed. A service verdict alone cannot prove host action.
 
