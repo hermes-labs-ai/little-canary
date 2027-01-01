@@ -643,16 +643,45 @@ def _run_ingest(args) -> int:
         # JSON or a run-level limit fails here with zero checks and nothing written.
         # The input is always decoded as strict UTF-8 (never the locale), and digested.
         if args.input == "-":
-            raw = getattr(sys.stdin, "buffer", None)
-            # Decode stdin as strict UTF-8 regardless of locale; a text-only stand-in
-            # (tests) has no buffer and is used as-is.
-            stream = (
-                io.TextIOWrapper(raw, encoding="utf-8", errors="strict", newline="")
-                if raw is not None
-                else sys.stdin
-            )
-            reader = _HashingReader(stream)
-            result = ingest_records(pipeline, read_records(reader, **reader_limits), policy=policy)
+            stdin = sys.stdin
+            raw = getattr(stdin, "buffer", None)
+            position = None
+            # Preserve the caller's ownership and any already-decoded read-ahead.
+            if isinstance(stdin, io.TextIOWrapper) and stdin.seekable():
+                position = stdin.tell()
+                stdin.seek(position)
+                if raw.tell() != position:
+                    raise ValueError("stdin position is not an exact byte boundary")
+            elif isinstance(stdin, io.TextIOWrapper):
+                # On a pipe, the original decoder may already have read ahead.
+                # Reconfiguring a fresh stream preserves exact bytes; after a
+                # prior read, fail rather than skip buffered text or hash
+                # potentially translated line endings as if they were raw bytes.
+                try:
+                    stdin.reconfigure(encoding="utf-8", errors="strict", newline="")
+                except io.UnsupportedOperation:
+                    raise ValueError(
+                        "cannot verify exact input bytes of previously read non-seekable stdin"
+                    ) from None
+                raw = None
+            if raw is None:
+                reader = _HashingReader(stdin)
+                result = ingest_records(pipeline, read_records(reader, **reader_limits), policy=policy)
+            else:
+                stream = io.TextIOWrapper(raw, encoding="utf-8", errors="strict", newline="")
+                completed = False
+                try:
+                    reader = _HashingReader(stream)
+                    result = ingest_records(pipeline, read_records(reader, **reader_limits), policy=policy)
+                    completed = True
+                finally:
+                    # The caller owns the underlying buffer, not this decoder.
+                    stream.detach()
+                    # A failed preflight cannot safely discard decoded read-ahead.
+                    # Rewind the caller to its original logical position so it can
+                    # retry the same input with its original encoding and settings.
+                    if not completed and position is not None:
+                        stdin.seek(position)
         else:
             with open(args.input, encoding="utf-8", errors="strict", newline="") as handle:
                 reader = _HashingReader(handle)
