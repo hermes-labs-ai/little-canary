@@ -1,0 +1,9 @@
+{
+  "name": "little-canary-research-inbox",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@openclaw/lobster": "2026.12.15",
+    "openclaw": "2026.12.15"
+  }
+}
