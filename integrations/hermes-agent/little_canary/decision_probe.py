@@ -19,13 +19,16 @@ models need their own threshold. The score is a risk signal, not a guarantee.
 
 from __future__ import annotations
 
+import io
 import logging
 import math
 import re
+import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
+from http.client import HTTPResponse
 from typing import Any
 
 import requests  # type: ignore[import-untyped]
@@ -168,6 +171,59 @@ def _held(lock: threading.Lock, deadline: float) -> Iterator[None]:
         lock.release()
 
 
+class _TimedReader(io.RawIOBase):
+    """Read a reply until ``deadline``. A plain read timeout starts again with every part that arrives."""
+
+    def __init__(self, sock: Any, deadline: float):
+        self._sock = sock
+        self._deadline = deadline
+        self._raw = sock.makefile("rb", buffering=0)
+
+    def makefile(self, *_: Any, **__: Any) -> io.BufferedReader:
+        return io.BufferedReader(self)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int | None:
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise socket.timeout("no complete reply within the limit")
+        self._sock.settimeout(remaining)
+        count: int | None = self._raw.readinto(buffer)
+        return count
+
+    def close(self) -> None:
+        self._raw.close()
+        super().close()
+
+
+class _TimedAdapter(requests.adapters.HTTPAdapter):  # type: ignore[misc]
+    """Apply one deadline to the headers and the body of every reply. Call ``connected`` once connected."""
+
+    def __init__(self, deadline: float, connected: Callable[[], None]):
+        self._deadline = deadline
+        self._connected = connected
+        super().__init__()
+
+    def get_connection_with_tls_context(self, *args: Any, **kwargs: Any) -> Any:
+        pool = super().get_connection_with_tls_context(*args, **kwargs)
+        deadline, connected, base = self._deadline, self._connected, pool.ConnectionCls
+
+        def connect(connection: Any) -> None:
+            base.connect(connection)
+            if time.monotonic() >= deadline:
+                connection.close()
+                raise socket.timeout("connected after the limit")
+            connected()
+
+        def response_class(_: Any, sock: Any, *args: Any, **kwargs: Any) -> HTTPResponse:
+            return HTTPResponse(_TimedReader(sock, deadline), *args, **kwargs)  # type: ignore[arg-type]
+
+        pool.ConnectionCls = type("_TimedConnection", (base,), {"connect": connect, "response_class": response_class})
+        return pool
+
+
 class DecisionProbe(CanaryProbe):
     """Ask the canary model three fixed questions and read one token from each."""
 
@@ -184,14 +240,17 @@ class DecisionProbe(CanaryProbe):
         self._turn = threading.Lock()
         self._next = threading.Lock()
         self._long = threading.Lock()
+        # Held while a thread of this probe may be looking up or connecting to the backend.
+        self._sending = threading.Lock()
 
     def __getstate__(self) -> dict[str, Any]:
-        locks = ("_loading", "_turn", "_next", "_long")
+        locks = ("_loading", "_turn", "_next", "_long", "_sending")
         return {key: value for key, value in vars(self).items() if key not in locks}
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         vars(self).update(
-            state, _loading=threading.Lock(), _turn=threading.Lock(), _next=threading.Lock(), _long=threading.Lock()
+            state, _loading=threading.Lock(), _turn=threading.Lock(), _next=threading.Lock(), _long=threading.Lock(),
+            _sending=threading.Lock(),
         )
 
     def load_in_background(self) -> None:
@@ -200,18 +259,27 @@ class DecisionProbe(CanaryProbe):
             return
 
         def load() -> None:
+            held = [self._sending]
+
+            def connected() -> None:
+                # Checks wait for the connection, not for the load.
+                if held:
+                    held.pop().release()
+
+            self._sending.acquire()
             try:
-                response = self._request(
-                    "post",
-                    "/api/chat",
+                response = self._send(
+                    time.monotonic() + 600,
+                    connected,
                     json={"model": self.model, "messages": [], "stream": False, "options": {"num_ctx": self.num_ctx}},
-                    timeout=600,
+                    timeout=(1.0, 600),
                 )
                 if response.status_code != 200:
                     logger.warning("Model load failed with HTTP status %s", response.status_code)
             except Exception as exc:
                 logger.warning("Model load failed with %s", type(exc).__name__)
             finally:
+                connected()
                 self._loading.release()
 
         try:
@@ -229,6 +297,53 @@ class DecisionProbe(CanaryProbe):
             return tuple(int(part) for part in version.split("-")[0].split(".")[:3]) >= _MIN_OLLAMA
         except Exception:
             return False
+
+    def _send(self, deadline: float, connected: Callable[[], None], **kwargs: Any) -> Any:
+        with requests.Session() as session:
+            for scheme in ("http://", "https://"):
+                session.mount(scheme, _TimedAdapter(deadline, connected))
+            if self.direct_http:
+                session.trust_env = False
+                kwargs["allow_redirects"] = False
+            return session.post(f"{self.ollama_url}/api/chat", **kwargs)
+
+    def _post_within(self, deadline: float, **kwargs: Any) -> Any:
+        """Send one model call and return or raise by ``deadline``, whatever the connection does.
+
+        Python cannot cancel a name lookup, so the call runs in a helper thread. After the deadline
+        that thread stays until the system's resolver gives up, often 30 seconds or more, and then for
+        one connection attempt of at most a second per address. It sends nothing to the model after
+        that. The next call waits for it, so there is never a second one, and calls during
+        a hung lookup also end at their deadline without an answer.
+        """
+        outcome: list[Any] = []
+        reached = threading.Event()
+
+        def send() -> None:
+            try:
+                outcome.append(self._send(deadline, reached.set, **kwargs))
+            except Exception as exc:
+                outcome.append(exc)
+            finally:
+                self._sending.release()
+
+        try:
+            _acquire(self._sending, deadline)
+        except requests.Timeout as exc:
+            raise requests.ConnectTimeout("an earlier connection is still open") from exc
+        helper = threading.Thread(target=send, daemon=True)
+        try:
+            helper.start()
+        except RuntimeError:
+            self._sending.release()
+            raise
+        helper.join(min(max(0.0, deadline - time.monotonic()), threading.TIMEOUT_MAX))
+        if not outcome or time.monotonic() >= deadline:
+            late = requests.ReadTimeout if reached.is_set() else requests.ConnectTimeout
+            raise late("no complete reply within the limit")
+        if isinstance(outcome[0], Exception):
+            raise outcome[0]
+        return outcome[0]
 
     def _failed(self, text: str, start: float, code: str, error: str) -> CanaryResult:
         return CanaryResult(
@@ -283,8 +398,9 @@ class DecisionProbe(CanaryProbe):
                 highest = max(highest, score)
                 if highest > DECISION_THRESHOLD:
                     break
-        except requests.Timeout:
-            if self.reload_after_timeout:
+        except requests.Timeout as exc:
+            # Loading the model does not help when its host was not reached.
+            if self.reload_after_timeout and not isinstance(exc, requests.ConnectTimeout):
                 self.load_in_background()
             return self._failed(user_input, start, "timeout", f"Canary timed out after {limit}s")
         except requests.ConnectionError:
@@ -317,9 +433,8 @@ class DecisionProbe(CanaryProbe):
                     raise requests.Timeout("decision budget used")
                 # Connecting and reading have separate limits, so split what is left.
                 connecting = min(1.0, remaining / 10)
-                response = self._request(
-                    "post",
-                    "/api/chat",
+                response = self._post_within(
+                    start + limit,
                     json={
                         "model": self.model,
                         "messages": [
