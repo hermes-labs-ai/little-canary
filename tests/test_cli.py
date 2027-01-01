@@ -157,7 +157,22 @@ def test_serve_passes_explicit_ollama_origin():
         canary_model="model:tag",
         ollama_url="http://127.0.0.1:9999",
         canary_timeout=DEFAULT_CANARY_TIMEOUT,
+        canary_max_tokens=256,
     )
+
+
+def test_serve_passes_the_reply_length_through():
+    with patch("little_canary.server.run_server") as run_server:
+        assert main(["serve", "--canary-max-tokens", "1024"]) == 0
+    assert run_server.call_args.kwargs["canary_max_tokens"] == 1024
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "many", "1.5"])
+def test_serve_rejects_an_invalid_reply_length(value, capsys):
+    with patch("little_canary.server.run_server") as run_server, pytest.raises(SystemExit):
+        main(["serve", "--canary-max-tokens", value])
+    run_server.assert_not_called()
+    assert "invalid token count" in capsys.readouterr().err
 
 
 def test_serve_timeout_flag_overrides_default():

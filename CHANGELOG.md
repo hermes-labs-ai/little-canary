@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Benchmark and latency figures in entries before `0.3.3` are historical release notes, not current support or performance claims.
 
+## [Unreleased]
+
+### Added
+
+- `little-canary serve --canary-max-tokens` sets the longest canary reply. The default is still 256.
+- The OpenAI Agents SDK result has `coverage_reasons`, which says why a check did not run or finish. `invalid_text` means that a new message has no text, for example only an image. Routing is unchanged.
+
+### Changed
+
+- `serve` runs up to 8 checks at once instead of one at a time. A further check gets HTTP 503 and is not checked. In 0.6.0 it waited for its turn. The model may still take checks one by one, so a check can use up its timeout while it waits.
+
+### Documentation
+
+- The OpenAI Agents SDK guardrail checks user messages only, not tool results. Once a conversation's user messages are together over the length limit, blocking modes stop every later run in it. Start a new session then.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

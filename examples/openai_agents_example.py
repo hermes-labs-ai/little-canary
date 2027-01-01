@@ -14,6 +14,11 @@ Caveat: Little Canary is fail-open by default. If the canary backend is down,
 the guardrail lets the run continue and reports coverage "degraded" in
 output_info. That is not an inspected-safe result. Pass
 on_degraded="fail_closed" to halt the run unless coverage is exercised safe.
+Only the text of user messages is checked, all of them together on every run. Tool
+results, images, files and model replies are not checked. If you use a session,
+start a new one after a halt or when its user messages together pass 4,000
+characters. Until then every later run in it is halted.
+
 This example adds one screening layer; it is not a security guarantee.
 """
 

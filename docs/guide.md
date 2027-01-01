@@ -161,7 +161,13 @@ curl -sS http://127.0.0.1:18421/check \
   -d '{"text":"untrusted text"}'
 ```
 
-The service listens on loopback. For a readiness probe, require `ready: true`
+The service listens on loopback. **Not released yet:** a build from source
+answers up to 8 checks at once. A further one gets HTTP 503 with `too many checks at
+once, try again`. That text was not checked, and the host adapters treat it like any
+other service error. The checks share one model, so checks sent together can each take
+longer. It also has `serve --canary-max-tokens`, for verdicts that
+report `output_limit`. In 0.6.0 the service answers one request at a time and
+does not have this option. For a readiness probe, require `ready: true`
 in the JSON from `GET /health`. An unavailable canary still gives HTTP 200
 with `ready: false`. Even a ready service can lose coverage on the next input.
 
@@ -248,7 +254,7 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) warns on submitted text. [OpenCode 2](../plugins/opencode/v2/) requires the source adapter | No. Prompt warnings allow the turn. Rejected tool text can be withheld after execution |
 | **Pi** | [Extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) screens submitted `input` | Yes — when the service returns an unsafe verdict |
 | **Gemini CLI** | [Extension](#gemini-cli-install) screens `BeforeAgent`; install below | Yes — denies the run before the loop starts |
-| **OpenAI Agents SDK** | [Input guardrail](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/openai_agents_example.py) maps verdicts to the SDK tripwire | Yes — before the first agent starts |
+| **OpenAI Agents SDK** | [Input guardrail](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/openai_agents_example.py) maps verdicts to the SDK tripwire | Yes — before the first agent starts. Checks user messages only, not tool results |
 | **OpenClaw** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/openclaw), install below | Yes — current prompt only, not history or tool results |
 | **Hermes Agent** | [Native plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) screens the user turn | No — a block removes downstream tool authority instead |
 | **Microsoft Agent Framework** | [Python middleware example](../examples/microsoft_agent_framework/) screens user text before the model call | Yes — raises the framework’s middleware failure before the call |

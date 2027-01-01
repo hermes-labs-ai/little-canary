@@ -162,6 +162,22 @@ with the same prompt. Exercised pass and degraded allow each reached the
 mock model once. Rejected and degraded deny reached it zero times. These
 mock trials measured prompt dispatch and made no external model calls.
 
+### OpenAI Agents SDK
+
+The guardrail checks the text of all user messages in the run input together on
+every run. **It does not check tool results**, tool arguments, images, files, system
+messages or model replies. With history kept by the API (`previous_response_id` or
+`conversation_id`), the run input holds only the new messages, so a message missed
+while the model was down is not checked again.
+
+Once the user messages of a conversation are together over 4,000 characters, a
+pipeline in block or full mode calls every later run in it unsafe and the SDK stops
+it. Start a new session then. Do the same after any halt, because the SDK keeps the
+halted message in the session. In unreleased source the result has
+`coverage_reasons`, which also names a new message without text, such as an image.
+That does not change whether the run continues. Offline tests ran with
+openai-agents 0.30.0 and a stub model.
+
 ### Microsoft Agent Framework
 
 The [Python middleware example](../examples/microsoft_agent_framework/) runs

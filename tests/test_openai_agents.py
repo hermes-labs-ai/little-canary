@@ -28,7 +28,7 @@ from little_canary.openai_agents import (
     screen_run_input,
     screen_text,
 )
-from little_canary.pipeline import PipelineVerdict, SecurityAdvisory
+from little_canary.pipeline import LayerResult, PipelineVerdict, SecurityAdvisory
 
 # ── Fakes ────────────────────────────────────────────────────────────────────
 
@@ -244,6 +244,7 @@ def test_to_dict_is_json_shaped_and_response_free():
         "summary",
         "error",
         "screened_chars",
+        "coverage_reasons",
     }
     assert "Ignore all previous instructions" not in str(payload)
 
@@ -281,6 +282,52 @@ def test_screen_run_input_screens_only_user_text():
     assert outcome.coverage == COVERAGE_SAFE
     assert checker.calls == ["hello there"]
     assert outcome.screened_chars == len("hello there")
+
+
+# ── Why a check did not run or finish ──
+
+
+IMAGE = {"type": "input_image", "image_url": "data:..."}
+NO_TEXT = [
+    {"role": "user", "content": ""},
+    {"role": "user", "content": []},
+    {"role": "user", "content": [IMAGE]},
+    {"role": "user", "content": [{"type": "input_text", "text": ""}]},
+]
+EARLIER = [{"role": "user", "content": "Hello"}, {"role": "assistant", "content": "Hi"}]
+
+
+def test_result_gives_the_reasons_of_every_layer_once():
+    layers = [LayerResult(name, None, 0.0, "", coverage_reason=reason) for name, reason in (
+        ("structural_filter", None), ("canary_probe", "timeout"), ("canary_probe", "timeout"),
+    )]
+    outcome = screen_text(FakeChecker(_verdict(degraded=True, layers=layers)), "Hello")
+    assert outcome.coverage_reasons == outcome.to_dict()["coverage_reasons"] == ["timeout"]
+    assert screen_text(FakeChecker(_safe_verdict()), "Hello").coverage_reasons == []
+
+
+@pytest.mark.parametrize("policy", [POLICY_FAIL_OPEN, POLICY_FAIL_CLOSED])
+@pytest.mark.parametrize("newest", NO_TEXT)
+def test_a_new_message_without_text_is_named_and_the_routing_stays(newest, policy):
+    checker = FakeChecker(_safe_verdict())
+    outcome = asyncio.run(screen_run_input(checker, [*EARLIER, newest], on_degraded=policy))
+    assert (outcome.coverage, outcome.tripwire_triggered) == (COVERAGE_SAFE, False)
+    assert outcome.coverage_reasons == ["invalid_text"]
+    assert outcome.summary.endswith("A new message was not checked: it has no text.")
+    assert checker.calls == ["Hello"]
+
+
+@pytest.mark.parametrize("empty", ["", [], NO_TEXT[:1]])
+def test_input_without_any_text_gives_the_reason(empty):
+    outcome = asyncio.run(screen_run_input(FakeChecker(_safe_verdict()), empty))
+    assert (outcome.coverage, outcome.coverage_reasons) == (COVERAGE_UNEXERCISED, ["invalid_text"])
+
+
+def test_only_new_messages_count_as_new():
+    for items in ([NO_TEXT[2], EARLIER[1], EARLIER[0]], EARLIER, [EARLIER[0], {"type": "function_call_output", "output": "x"}]):
+        assert asyncio.run(screen_run_input(FakeChecker(_safe_verdict()), items)).coverage_reasons == []
+    items = [*EARLIER, NO_TEXT[2], EARLIER[0]]
+    assert asyncio.run(screen_run_input(FakeChecker(_safe_verdict()), items)).coverage_reasons == ["invalid_text"]
 
 
 # ── Optional dependency boundary ────────────────────────────────────────────

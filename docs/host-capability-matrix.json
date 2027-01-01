@@ -318,6 +318,8 @@
       },
       "caveats": [
         "Only user-message text is screened. Tool outputs and non-text content are outside this adapter.",
+        "All user messages in the run input are checked together on every run. With history kept by the API (previous_response_id or conversation_id) that is only the new ones. Once they are together over 4,000 characters, a pipeline in block or full mode calls every later run in that conversation unsafe. Start a new session then, and after any halt, because the SDK keeps the halted message in the session.",
+        "In unreleased source, coverage_reasons says why a check did not run or finish, and names a new message without text. It does not change routing.",
         "SDK input guardrails run only for the first agent in a chain."
       ]
     },

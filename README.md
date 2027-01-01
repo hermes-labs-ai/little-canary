@@ -118,7 +118,7 @@ The HTTP service defaults to `advisory`. Both `--mode block` and `--mode full` c
 | **Gemini CLI** | [Extension](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/guide.md#gemini-cli-install) | Can deny a run before the agent loop |
 | **Pi** | [Extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) | An explicit unsafe verdict requests a stop. Service failures allow the input |
 | **OpenClaw** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/openclaw) | Current prompt only on the tested local path in 2026.12.8 |
-| **OpenAI Agents SDK** | [Input guardrail](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/openai_agents_example.py) | Yes, before the first agent starts |
+| **OpenAI Agents SDK** | [Input guardrail](https://github.com/hermes-labs-ai/little-canary/blob/main/examples/openai_agents_example.py) | Yes, before the first agent starts. Checks user messages only, not tool results |
 | **Microsoft Agent Framework** | [Middleware example](https://github.com/hermes-labs-ai/little-canary/tree/main/examples/microsoft_agent_framework) | Yes, before the model call |
 | **Hermes Agent** | [Plugin](https://github.com/hermes-labs-ai/little-canary/blob/main/integrations/hermes-agent/README.md) | No. A block removes tool access instead |
 | **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) | No. It warns on prompts. It can withhold rejected tool text after execution |

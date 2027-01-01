@@ -18,24 +18,38 @@ Usage:
 
 import json
 import logging
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from typing import Any, Optional
 
-from .cli import DEFAULT_CANARY_TIMEOUT
+from .cli import DEFAULT_CANARY_MAX_TOKENS, DEFAULT_CANARY_TIMEOUT
 from .pipeline import SecurityPipeline
 
 logger = logging.getLogger("little_canary.server")
 
-# Module-level reference so the handler class can access it.
+# The most recently created pipeline. A server made by create_server uses its own;
+# the handler falls back to this one.
 _pipeline: Optional[SecurityPipeline] = None
 
 # Bound request bodies before allocating or parsing them. This limit covers the
 # JSON envelope; the structural filter retains its separate text-length policy.
 MAX_REQUEST_BYTES = 64 * 1024
 
+# Checks that may run at once. More get a 503 right away, so a burst cannot pile up
+# model calls on a shared machine.
+MAX_CONCURRENT_CHECKS = 8
+
 
 class _CanaryHandler(BaseHTTPRequestHandler):
     """HTTP request handler for the canary detection server."""
+
+    #: Seconds a connection may stay silent while the handler reads or writes it.
+    #: It does not limit the model call.
+    timeout = 30
+
+    @property
+    def _active_pipeline(self) -> Optional[SecurityPipeline]:
+        return getattr(self.server, "pipeline", None) or _pipeline
 
     def log_message(self, fmt, *args):
         # Suppress default stderr logging; we use the stdlib logger instead.
@@ -45,9 +59,10 @@ class _CanaryHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
+            pipeline = self._active_pipeline
             health = (
-                _pipeline.health_check()
-                if _pipeline
+                pipeline.health_check()
+                if pipeline
                 else {
                     "status": "degraded",
                     "ready": False,
@@ -115,16 +130,24 @@ class _CanaryHandler(BaseHTTPRequestHandler):
         if text == "":
             self._json_response(400, {"error": "text must not be empty"})
             return
-        if _pipeline is None:
+        pipeline = self._active_pipeline
+        if pipeline is None:
             self._json_response(503, {"error": "pipeline unavailable"})
             return
 
+        slots = getattr(self.server, "slots", None)
+        if slots is not None and not slots.acquire(blocking=False):
+            self._json_response(503, {"error": "too many checks at once, try again"})
+            return
         try:
-            verdict = _pipeline.check(text)
+            verdict = pipeline.check(text)
         except Exception as exc:
             logger.error("Pipeline check failed (%s)", type(exc).__name__)
             self._json_response(503, {"error": "pipeline check failed"})
             return
+        finally:
+            if slots is not None:
+                slots.release()
 
         self._json_response(200, verdict.to_dict())
 
@@ -132,11 +155,28 @@ class _CanaryHandler(BaseHTTPRequestHandler):
 
     def _json_response(self, code: int, payload: dict[str, Any]) -> None:
         encoded = json.dumps(payload).encode("utf-8")
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(encoded)))
-        self.end_headers()
-        self.wfile.write(encoded)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+        except (BrokenPipeError, ConnectionResetError):
+            # A host adapter stops waiting before a slow check ends.
+            logger.info("Client closed the connection before the answer was ready")
+
+
+class _CanaryServer(ThreadingHTTPServer):
+    """One thread per request around one pipeline.
+
+    A check keeps its working values in local variables, and the pipeline's
+    settings are not changed after start, so requests do not affect each other.
+    """
+
+    pipeline: Optional[SecurityPipeline] = None
+    slots: Optional[threading.BoundedSemaphore] = None
+    #: The standard library default of 5 refuses connections in a small burst.
+    request_queue_size = 128
 
 
 def create_server(
@@ -145,6 +185,7 @@ def create_server(
     canary_model: str = "qwen2.5:1.5b",
     ollama_url: str = "http://127.0.0.1:11434",
     canary_timeout: float = DEFAULT_CANARY_TIMEOUT,
+    canary_max_tokens: int = DEFAULT_CANARY_MAX_TOKENS,
 ) -> HTTPServer:
     """Create and return an HTTPServer (without starting it).
 
@@ -152,13 +193,17 @@ def create_server(
     """
     global _pipeline
 
-    _pipeline = SecurityPipeline(
+    pipeline = _pipeline = SecurityPipeline(
         canary_model=canary_model,
         ollama_url=ollama_url,
         mode=mode,
         canary_timeout=canary_timeout,
+        canary_max_tokens=canary_max_tokens,
     )
-    return HTTPServer(("127.0.0.1", port), _CanaryHandler)
+    server = _CanaryServer(("127.0.0.1", port), _CanaryHandler)
+    server.pipeline = pipeline
+    server.slots = threading.BoundedSemaphore(MAX_CONCURRENT_CHECKS)
+    return server
 
 
 def run_server(
@@ -167,6 +212,7 @@ def run_server(
     canary_model: str = "qwen2.5:1.5b",
     ollama_url: str = "http://127.0.0.1:11434",
     canary_timeout: float = DEFAULT_CANARY_TIMEOUT,
+    canary_max_tokens: int = DEFAULT_CANARY_MAX_TOKENS,
 ) -> None:
     """Start the Little Canary HTTP detection server (blocking).
 
@@ -182,6 +228,9 @@ def run_server(
         Explicit Ollama origin (loopback by default).
     canary_timeout : float
         Seconds to wait for one canary model call (default DEFAULT_CANARY_TIMEOUT).
+    canary_max_tokens : int
+        Longest canary reply in tokens. A reply cut off at this length counts as
+        an unfinished check (default 256).
     """
     logging.basicConfig(
         level=logging.INFO,
@@ -194,6 +243,7 @@ def run_server(
         canary_model=canary_model,
         ollama_url=ollama_url,
         canary_timeout=canary_timeout,
+        canary_max_tokens=canary_max_tokens,
     )
 
     try:
