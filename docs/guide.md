@@ -335,10 +335,8 @@ without contacting the screening service. The plugin showed
    `http://127.0.0.1:18421/check` by default.
    Check where your service sends model requests. History, files, tool
    calls and tool results are outside this check.
-4. Use synthetic text to check that the service received the prompt. For an
-   allowed prompt, verify `degraded: false` and check that `canary_status`
-   and `analysis_status` both say `exercised`. For a rejection, verify that
-   Codex actually stopped the turn. A direct `curl` check tests only the service.
+4. [Observe one synthetic turn](#observe-one-synthetic-turn) before relying
+   on the hook. A direct `curl` check tests only the service.
 
 After each plugin update, repeat steps 3 and 4. Codex
 [skips changed hooks until you review and trust them](https://developers.openai.com/codex/hooks/#review-and-trust-hooks),
@@ -349,6 +347,53 @@ If the service is down, times out (3 seconds by default) or allows a prompt
 with incomplete screening, the script returns a warning and allows the
 prompt by default. Set `LITTLE_CANARY_FAILURE_MODE=deny` in
 the environment that starts Codex to request a block on those failures.
-This setting cannot help if the hook never runs. We tested these responses
-directly with a simulated rejection and a stopped service. We did not test
-trusted execution or enforcement in Codex.
+This setting cannot help if the hook never runs. We tested a simulated
+rejection and a stopped service directly. We did not test trusted execution
+or enforcement in Codex.
+
+#### Observe one synthetic turn
+
+`little-canary serve` doesn't print successful checks. A clean allow can
+also leave Codex silent. For a test with Little Canary 0.6.0 and the local
+Ollama setup above, save this as `observe.py` and run `python3 observe.py`.
+It starts a separate loopback service on a free port. This example uses
+the 0.6.0 response handler to show only status and coverage fields.
+
+```python
+from little_canary.server import create_server
+
+server = create_server(port=0, mode="block")
+
+class Observer(server.RequestHandlerClass):
+    def _json_response(self, code, payload):
+        if self.path == "/check":
+            keys = ("safe", "degraded", "canary_status", "analysis_status")
+            print(code, {k: payload.get(k) for k in keys}, flush=True)
+        super()._json_response(code, payload)
+
+server.RequestHandlerClass = Observer
+print(f"http://127.0.0.1:{server.server_port}/check", flush=True)
+server.serve_forever()
+```
+
+Use this port for one test session only. In a second terminal on macOS or
+Linux, replace `PORT` with the printed number and start Codex.
+
+```bash
+LITTLE_CANARY_ENDPOINT=http://127.0.0.1:PORT/check codex
+```
+
+Check `/hooks` again. Submit just `What is two plus four?` once. Compare
+the single line for that check in the first terminal with the same turn
+in the second.
+
+- For HTTP 200 with `'safe': True`, look for `'degraded': False` and both
+  status fields set to `exercised`. Otherwise coverage is incomplete.
+  A model reply shows the turn continued.
+- For HTTP 200 with `'safe': False`, look for an explicit hook rejection in
+  Codex before any model reply. A reply means the turn continued despite
+  the rejection. An allowed example leaves blocking untested.
+- No check line, multiple checks, a timeout or an unrelated error leave the
+  result unconfirmed. A service verdict alone cannot prove host action.
+
+Exit the test Codex session and press Ctrl+C in the observer terminal.
