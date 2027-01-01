@@ -330,7 +330,7 @@ def read_connection(result: Record, connection: str, *, deadline: float | None =
         seen.add(cursor)
 
 
-def inline_comments(repo, number, *, deadline=None):
+def inline_comments(repo: str, number: int, *, deadline: float | None = None) -> list[Record]:
     pages = gh_json("api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/comments?per_page=100",
                     deadline=deadline)
     return [{key: comment[key] for key in ("id", "created_at", "updated_at", "body")}
@@ -497,13 +497,13 @@ class ReviewSessions:
     maker: str | None = None
     source_commit: str | None = None
 
-    def valid(self) -> bool:
+    def valid(self, head: str) -> bool:
         ids = [self.controller, self.reviewer]
-        if self.maker is not None and self.source_commit is not None:
-            return False
         if self.maker is not None:
+            if self.source_commit is not None:
+                return False
             ids.append(self.maker)
-        elif not re.fullmatch("[0-9a-f]{40}", self.source_commit or ""):
+        elif self.source_commit != head or not re.fullmatch("[0-9a-f]{40}", head):
             return False
         return (all(isinstance(i, str) and i.strip() for i in ids) and len({i.strip().casefold() for i in ids}) == len(ids)
                 and bool(re.fullmatch("[0-9a-f]{64}", self.completion_sha256)))
@@ -524,7 +524,7 @@ def _local_review(state: Record, path: Path) -> tuple[Record, Record | None]:
             raise ValueError("PR author cannot self-approve")
         proof = private_receipt(path.with_name(f"review-{digest}.json"), digest=digest)
         if (not validate_acceptance(state, proof) or any(proof.get(k) != record[k] for k in ("controller", "maker", "reviewer"))
-                or not ReviewSessions(**proof["sessions"]).valid()):
+                or not ReviewSessions(**proof["sessions"]).valid(state["head"])):
             raise ValueError("Expected independently verified review evidence for the same comparison")
     return record, accepted
 

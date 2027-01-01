@@ -52,10 +52,9 @@ on the live PR. Every required check and independent review still applies.
 
 ### Verify private decisions
 
-Outside Actions use POSIX directory-relative no-follow opens with GitHub
-write access. Verify the default branch, tip and review. Keep JSON outside
-Git in one private directory (`0700`, files `0600`). Use absolute paths
-without links.
+Use POSIX directory-relative no-follow opens. Verify GitHub write access,
+default branch, tip and review. Keep JSON outside Git in one private
+directory (`0700`, files `0600`). Use absolute paths without links.
 
 ```json
 {
@@ -76,9 +75,8 @@ Use distinct `claude`, `codex` or `human` roles. Makers may also be
 `external` or `dependabot`. Never use a PR-supplied file or path.
 
 No self-approval. For shared Claude/Codex logins verify native review,
-successful exit, verdict and attribution for each maker's diff. Keep a separate
-PASS with matching comparison, roles, controller, verified `evidence`
-and `sessions`.
+successful exit and verdict per maker. Keep a separate PASS with matching
+comparison, roles, controller, verified `evidence` and `sessions`.
 
 ```json
 {
@@ -89,11 +87,12 @@ and `sessions`.
 }
 ```
 
-Use distinct sessions. For an unknown historical maker session substitute
-`sessions.source_commit` with provenance. Save `review-<sha256>.json` beside
-the decision and set its `native_review_sha256` to that lowercase digest.
-The guard binds file and account. The controller authenticates handoff,
-keeps authors out of private files and holds on uncertain separation.
+Use distinct sessions. If a historical maker session is unknown, replace
+`sessions.maker` with `sessions.source_commit`, the full reviewed PR head.
+This identifies the handoff. Verify each maker's original commits,
+authorship and separation in `evidence`. Hold if uncertain. Keep files
+inaccessible to authors. Save `review-<sha256>.json` beside the decision.
+Set the decision's `native_review_sha256` to that lowercase file digest.
 
 Omit `directory_id` for read-only checks. After success, reconcile activity.
 Issue a separate merge decision citing that result in `evidence`. Reuse
@@ -104,12 +103,11 @@ from the canonical private directory.
 python3 -c 'import os,sys; s=os.stat(sys.argv[1]); print(f"{s.st_dev}:{s.st_ino}")' "$PRIVATE_DIRECTORY"
 ```
 
-Only `--merge --review-file` consumes the merge decision. Before contacting
-GitHub, the guard exclusively creates `.little-canary-used-<digest>` and
-syncs file and directory. Keep decisions and markers for audit. Never copy
-a decision for reuse. On failure (including unsupported I/O),
-inspect the PR, target and attempt, resolve objections and repeat the
-read-only check before issuing a fresh decision.
+`--merge --review-file` exclusively creates `.little-canary-used-<digest>`
+and syncs file and directory before GitHub reads. Keep decisions and
+markers. Never copy for reuse. On any failure, including unsupported I/O,
+inspect PR, target and attempt. Resolve objections and repeat the read-only
+check before reissuing.
 
 ### Unattended Dependabot review
 
@@ -121,13 +119,13 @@ Start a PR comment with this marker, then JSON with `"maker": "dependabot"` on t
 <!-- little-canary-independent-review/v1 -->
 ```
 
-Follow [the dispatch steps](#automation-retries-and-limits). Copy
-`"run_id": "<GITHUB_RUN_ID>"`, `"run_attempt": "<GITHUB_RUN_ATTEMPT>"` and
-`"announcement": "<LOGGED_ID>"` as strings from the live controller log. Each guard issues
-its own public reference. Hold if unreadable. The guard verifies repository,
-workflow, job and default-branch revision. Require a fresh decision newer
-than all observed comments. Restarts cannot recover vanished objections.
-Waiting and the 120-second quiet window share 15 minutes.
+Follow [dispatch steps](#automation-retries-and-limits). Copy
+`"run_id": "<GITHUB_RUN_ID>"`, `"run_attempt": "<GITHUB_RUN_ATTEMPT>"`
+and `"announcement": "<LOGGED_ID>"` from the live controller log. Hold if
+unreadable. Each guard issues a public ID and verifies repository,
+workflow, job and default-branch revision. Decide after all observed
+comments. Restarts cannot recover vanished objections. Waiting and the 120-second
+quiet window share 15 minutes.
 
 - **Evidence.** Omit private paths, `controller`, `native_review_sha256`,
   `sessions`, `directory_id`, `activity_digest` and `recovery_comment`, even

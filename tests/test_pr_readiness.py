@@ -1141,15 +1141,17 @@ def test_live_private_principals_are_stable(monkeypatch, tmp_path, drift):
         snapshot(write_receipt(tmp_path, controller="controller" if drift else "other"))
 
 
-@pytest.mark.parametrize("change", ["current", "legacy", "both", "missing", "reused", "source", "verdict", "target", "edited"])
+@pytest.mark.parametrize("change", [
+    "current", "legacy", "wrong", "both", "missing", "reused", "source", "verdict", "target", "edited",
+])
 def test_shared_account_requires_verified_handoff(tmp_path, change):
     import hashlib
 
     state = dict(ready_state(), pr_author="controller")
     sessions = {"controller": "c", "reviewer": "r", "completion_sha256": "a" * 64}
-    if change in {"legacy", "both"}:
-        sessions["source_commit"] = HEAD
-    if change not in {"missing", "legacy"}:
+    if change in {"legacy", "both", "wrong"}:
+        sessions["source_commit"] = BASE if change == "wrong" else HEAD
+    if change not in {"missing", "legacy", "wrong"}:
         sessions["maker"] = " R " if change == "reused" else "m"
     if change == "source":
         sessions["completion_sha256"] = "invalid"
