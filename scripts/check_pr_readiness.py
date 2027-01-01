@@ -635,6 +635,8 @@ def independent_review(state: Record, *, deadline: float | None = None, review_f
             return None
         if not record or inspected is not None or (deletion and deletion["createdAt"] >= cutoff):
             return None
+        if any(not r.get(k) or r[k] >= cutoff for r in state["reviews"] for k in ("submittedAt", "updatedAt")):
+            return None
         if any(not c[k] or c[k] >= cutoff for c in inline for k in ("created_at", "updated_at")):
             return None
         if any(c["lastEditedAt"] and c["lastEditedAt"] >= cutoff for c in comments):

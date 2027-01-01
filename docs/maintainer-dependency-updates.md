@@ -43,12 +43,10 @@ and maintainer holds. Invitations alone do not block. Stop for missing
 required approvals, visible pending reviews, change requests or unresolved threads
 (even outdated). Other users' private drafts are hidden.
 
-The classic policy on `main` requires zero approvals and permits owner or
-admin bypass. The active **Protect main** ruleset separately enforces pull
-requests and required checks with no bypass actors. Recheck both policies
-before integration. Never exercise a bypass. Even for an elevated token,
-the guard holds unless GitHub reports `CLEAN`, `UNSTABLE` or `HAS_HOOKS`
-on the live PR. Every required check and independent review still applies.
+Recheck both policies on `main`. Classic protection allows owner/admin
+bypass and requires zero approvals. **Protect main** enforces PRs and
+checks with no bypass actors. Never bypass. Even with elevated access
+require `CLEAN`, `UNSTABLE` or `HAS_HOOKS` plus required checks and reviews.
 
 ### Verify private decisions
 
@@ -87,17 +85,16 @@ comparison, roles, controller, verified `evidence` and `sessions`.
 }
 ```
 
-Use distinct sessions. If a historical maker session is unknown, replace
-`sessions.maker` with `sessions.source_commit`, the full reviewed PR head.
-This identifies the handoff. Verify each maker's original commits,
-authorship and separation in `evidence`. Hold if uncertain. Keep files
-inaccessible to authors. Save `review-<sha256>.json` beside the decision.
-Set the decision's `native_review_sha256` to that lowercase file digest.
+Use distinct sessions. For unknown historical sessions replace
+`sessions.maker` with `sessions.source_commit` (full reviewed PR head).
+Verify each maker's commits, authorship and separation in `evidence`.
+Hold if uncertain. Deny authors access. Save `review-<sha256>.json` beside
+the decision and set `native_review_sha256` to its lowercase file digest.
 
-After read-only success reconcile activity. Reuse review only for unchanged
-comparison and authorization. In a separate merge decision cite the result
-in `evidence`. Add its `review_digest`, even on recovery or empty history,
-and `directory_id` from the canonical private directory.
+Reconcile activity after read-only success. Reuse review only on unchanged
+commits and authority. Issue a separate merge decision citing the result in
+`evidence`. Include its `review_digest` even for empty history or recovery,
+and the canonical directory's `directory_id`.
 
 ```bash
 python3 -c 'import os,sys; s=os.stat(sys.argv[1]); print(f"{s.st_dev}:{s.st_ino}")' "$PRIVATE_DIRECTORY"
@@ -130,16 +127,15 @@ and the quiet window share 15 minutes.
   `native_review_sha256`, `sessions`, `directory_id`, `review_digest`,
   `activity_digest` and `recovery_comment`.
 - Verify a non-author owner, member or collaborator with write access.
-  The guard sees current access only. Check history for revocation.
-  It stops the attempt and requires fresh
-  acceptance even after reinstatement.
-- Finish dispositions first. The latest marker must match this comparison.
-  Post after all observed comments. Inspect ties and post a later decision.
+  Check history too. Stop on revocation and require fresh acceptance
+  even after reinstatement.
+- Finish dispositions first. Post a matching marker after all comments,
+  review submissions and edits. Missing review times or ties hold both
+  PASS and LOCAL_ONLY. Verify history and post a later decision.
   Withdraw with a new `"decision": "HOLD"`. Never edit or delete records.
 - Read discussion immediately before and after posting. Post HOLD for
-  missed activity. Inspect new issue or inline comments, edits and
-  deletions even on resolved threads or bot summaries. Decide afresh.
-  Deletion events omit the text.
+  missed activity. Reassess new issue and inline comments, edits and deletions, even
+  on resolved threads or bot summaries. Deleted text is unavailable.
 
 ### Recover a private decision
 
@@ -179,24 +175,22 @@ by the Hermes session instructions, and the controller remains responsible for
 the evidence it records. A disposition never overrides an unresolved thread,
 change request, missing independent decision, or failed check.
 
-The independent controller invokes the trusted guard with `--merge`, which
-observes a 120-second quiet window, confirms complete review/check state again,
-then rechecks immediately before a synchronous GitHub PR merge with the
-reviewed `sha` and `merge_method=squash`. Require an explicit merge response
-matching independent readback. No queue, asynchronous or admin fallback.
+Use the trusted base guard at checkout root. After 120 quiet seconds,
+confirm reviews and checks again immediately before synchronous squash
+with the reviewed `sha` and `merge_method=squash`. Require a matching
+response and independent readback. No asynchronous or admin fallback.
 
 ```bash
 python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
   --pr <PR_NUMBER> --head <REVIEWED_HEAD_SHA> --review-file <ABSOLUTE_PRIVATE_RECEIPT_PATH> --merge
 ```
 
-Run the trusted base guard at checkout root. Keep the comparison, review
-and decision before squash changes the base.
+Retain comparison, review and decision before squash.
 
 - **Private.** Omit `--merge` on the open PR and keep the read-only result.
-- **Unattended.** Keep `pre_merge` from final checks before dispatch.
-  It binds comparison, attempt and decision to review and required-check
-  digests. Confirm `verified_merge` separately before handback.
+- **Unattended.** Retain `pre_merge` before dispatch. It binds comparison,
+  attempt and decision to review and check digests. Confirm `verified_merge`
+  separately before handback.
 
 Before release verify merged PR, destination, squash parent against base,
 tested tree and attribution. Require fresh main CI on that commit even
@@ -215,8 +209,7 @@ requires inspection and a fresh decision.
 
 Keep one writer. Changes can race final reads. Reject queues and pending
 auto-merge. Require strict checks and compare commits for target ancestry.
-The guard verifies merged PR, destination, squash parent and tree. On lag
-or mismatch reconcile PR and destination without writing before retry.
+On lag or mismatch reconcile the PR and target without writing before retry.
 
 Required checks come from the classic branch policy and the exact commit's
 status rollup, using GitHub's required-check app binding. Only the latest attempt
