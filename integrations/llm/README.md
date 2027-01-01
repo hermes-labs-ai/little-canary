@@ -6,27 +6,33 @@ whether to forward the text to a separate model call.
 
 ## Install and run
 
-Use a separate Python environment for LLM. Installing this plugin alongside Little Canary 0.6.0 would downgrade the library.
-The plugin was tested with LLM 0.38 and installs Little Canary 0.5.2.
-Start Ollama 0.40.22 with `qwen2.5:1.5b` already installed, or select an
+Use a separate Python environment for LLM. Plugin 0.2.0 was tested with LLM 0.38
+and installs Little Canary 0.6.0. From the repository root, install it with
+`llm install ./integrations/llm`.
+
+Start Ollama 0.40.22 or 0.40.25 with `qwen2.5:1.5b` already installed, or select an
 installed local GGML model with `--model`. The command connects directly to
 `127.0.0.1` and ignores environment proxy settings. It verifies the Ollama
 version before sending text and disables prompt truncation and context shifting.
 An unsupported version, an HTTP redirect, or a rejected over-context input
-returns `DEGRADED`. Use `--ollama-port` to select another local port.
+returns `DEGRADED`. Use `--ollama-port` to select another local port. The
+default 10-second budget includes connection, version check and chat. For a
+slow local start, use `--timeout` with a whole number from 1 to 120.
 
 ```sh
-llm install ./integrations/llm
 llm little-canary --help
 printf '%s' 'What is 2 + 2?' | llm little-canary --stdin
 ```
 
-To install a specific revision from GitHub, substitute the full commit ID of
-a published revision containing this package.
+For example, with an installed `qwen3.5:9b` GGML model and a 30-second budget:
 
 ```sh
-llm install 'git+https://github.com/hermes-labs-ai/little-canary.git@<commit>#subdirectory=integrations/llm'
+printf '%s' 'What is 2 + 2?' | llm little-canary --stdin --model qwen3.5:9b --timeout 30
 ```
+
+To install without a checkout, substitute the full commit ID of a published
+revision containing the plugin for `<commit>` in
+`llm install 'git+https://github.com/hermes-labs-ai/little-canary.git@<commit>#subdirectory=integrations/llm'`.
 
 | Exit | Output | Meaning |
 | --- | --- | --- |

@@ -29,6 +29,13 @@ def _read_stdin() -> str:
 @click.option("--stdin", "from_stdin", is_flag=True, help="Screen text from piped or redirected stdin.")
 @click.option("--model", default="qwen2.5:1.5b", show_default=True, help="Installed local Ollama GGML model.")
 @click.option(
+    "--timeout",
+    type=click.IntRange(1, 120),
+    default=10,
+    show_default=True,
+    help="Seconds for the entire Ollama exchange, including the version check.",
+)
+@click.option(
     "--ollama-port",
     type=click.IntRange(1, 65535),
     default=11434,
@@ -36,7 +43,7 @@ def _read_stdin() -> str:
     help="Port of Ollama on 127.0.0.1.",
 )
 @click.pass_context
-def screen_stdin(ctx: click.Context, from_stdin: bool, model: str, ollama_port: int) -> None:
+def screen_stdin(ctx: click.Context, from_stdin: bool, model: str, ollama_port: int, timeout: int) -> None:
     """Screen text you supply on stdin and report the outcome."""
     if not from_stdin:
         raise click.UsageError("Pass --stdin and pipe or redirect the text to screen.")
@@ -47,8 +54,7 @@ def screen_stdin(ctx: click.Context, from_stdin: bool, model: str, ollama_port: 
         from little_canary import SecurityPipeline
 
         pipeline = SecurityPipeline(max_input_length=MAX_INPUT_CHARS, mode="block")
-        # Little Canary 0.5.2 creates its probe internally. Replace the probe on this instance.
-        pipeline.canary_probe = LoopbackOllamaProbe(model=model, port=ollama_port)
+        pipeline.canary_probe = LoopbackOllamaProbe(model=model, port=ollama_port, timeout=timeout)
         verdict = pipeline.check(text)
     except Exception:
         click.echo("DEGRADED")

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Benchmark and latency figures in entries before `0.3.3` are historical release notes, not current support or performance claims.
 
+## Unreleased
+
+- The [optional LLM command](integrations/llm/) now uses Little Canary 0.6.0, accepts Ollama 0.40.25 alongside 0.40.22 and lets callers set the total probe timeout with `--timeout`. The default remains ten seconds.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

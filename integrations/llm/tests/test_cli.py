@@ -91,7 +91,9 @@ def test_installed_command_help():
     assert "--stdin" in help_result.stdout
 
 
-def test_clean_forwards_input_to_canary_without_echoing_it(backend, caplog):
+@pytest.mark.parametrize("version", ["0.40.22", "0.40.25"])
+def test_clean_forwards_input_to_canary_without_echoing_it(backend, caplog, version):
+    backend.version = version
     result = CliRunner().invoke(cli, ["little-canary", "--stdin", "--ollama-port", "11842"], input=INPUT.encode())
 
     assert (result.exit_code, result.stdout, result.stderr) == (0, "PASS\n", "")
@@ -125,8 +127,9 @@ def test_backend_failure_is_degraded(backend):
     assert len(backend.calls) == 2
 
 
-def test_unverified_ollama_version_does_not_receive_input(backend):
-    backend.version = "0.40.21"
+@pytest.mark.parametrize("version", ["0.40.21", "0.40.23", "0.40.26", None, ["0.40.25"]])
+def test_unverified_ollama_version_does_not_receive_input(backend, version):
+    backend.version = version
     result = CliRunner().invoke(cli, ["little-canary", "--stdin"], input=INPUT.encode())
 
     assert (result.exit_code, result.stdout, result.stderr) == (3, "DEGRADED\n", "")
@@ -216,6 +219,8 @@ def test_advisory_and_missing_coverage_do_not_pass(monkeypatch, canary_status, a
         (["--stdin"], b" \n", "non-empty text"),
         (["--stdin"], b"\xff", "readable UTF-8"),
         (["--stdin"], b"z" * 16_001, "exceeds 16000 bytes"),
+        (["--stdin", "--timeout", "0"], INPUT.encode(), "--timeout"),
+        (["--stdin", "--timeout", "121"], INPUT.encode(), "--timeout"),
     ],
 )
 def test_invalid_input_never_calls_the_backend(backend, options, input_bytes, error):
@@ -240,6 +245,17 @@ def test_oversized_chat_response_is_degraded(backend):
     backend.reply = json.dumps(COMPLETE_REPLY).encode() + b" " * (1024 * 1024)
     result = CliRunner().invoke(cli, ["little-canary", "--stdin"], input=INPUT)
     assert (result.exit_code, result.stdout) == (3, "DEGRADED\n")
+
+
+def test_custom_budget_applies_to_the_whole_exchange(backend, monkeypatch):
+    import llm_little_canary_ollama as transport
+
+    times = iter([0.0, 0.0, 4.0, 21.0, 21.0])
+    monkeypatch.setattr(transport, "time", SimpleNamespace(monotonic=lambda: next(times)))
+    result = CliRunner().invoke(cli, ["little-canary", "--stdin", "--timeout", "20"], input=INPUT)
+    assert (result.exit_code, result.stdout) == (3, "DEGRADED\n")
+    assert [call[3] for call in backend.calls] == ["/api/version", "/api/chat"]
+    assert all(call[-1] == 20 for call in backend.calls)
 
 
 def test_deadline_cannot_turn_partial_delivery_into_pass(backend, monkeypatch):

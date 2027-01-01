@@ -206,7 +206,7 @@ jobs:
 
           installed = distribution("little-canary")
           origin = Path(little_canary.__file__).resolve()
-          assert installed.version == "0.5.2"
+          assert installed.version == "0.6.0"
           assert installed.read_text("direct_url.json") is None
           assert origin == Path(installed.locate_file("little_canary/__init__.py")).resolve()
           assert origin.is_relative_to(Path(sys.prefix).resolve())

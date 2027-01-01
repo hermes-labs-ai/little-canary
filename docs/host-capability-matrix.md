@@ -119,14 +119,17 @@ inspection is unavailable.
 ### LLM CLI
 
 The [standalone package](../integrations/llm/) uses `register_commands` to add
-`llm little-canary --stdin`. An isolated LLM 0.38 installation used released
-Little Canary 0.5.2. In loopback fixture tests, the caller forwarded text after
-`PASS` only. A short benign probe passed on Ollama 0.40.22.
-A longer benign probe returned `DEGRADED` after HTTP 400. An ordinary
-`llm prompt` call went directly to its configured model. The command checks
-for Ollama 0.40.22 before sending text to a local GGML model. It disables
-prompt truncation and context shifting. A context rejection or an HTTP
-redirect returns `DEGRADED`.
+`llm little-canary --stdin`. Plugin 0.2.0 with LLM 0.38 and released
+Little Canary 0.6.0 returned `PASS` on one short benign input with Ollama
+0.40.25 and `qwen3.5:9b`. The command checks for Ollama 0.40.22 or 0.40.25
+before sending text to a local GGML model. It disables prompt truncation
+and context shifting. A context rejection, timeout or HTTP redirect returns
+`DEGRADED`. The default ten-second budget covers the entire exchange.
+
+Earlier tests of plugin 0.1.0 used Little Canary 0.5.2 and Ollama 0.40.22.
+A short benign probe passed. A longer benign probe returned `DEGRADED`
+after HTTP 400. In loopback fixture tests, the caller forwarded text after
+`PASS` only. An ordinary `llm prompt` call went directly to its configured model.
 
 ### Strands Agents
 
