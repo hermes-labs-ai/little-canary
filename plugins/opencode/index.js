@@ -36,11 +36,15 @@ export const LittleCanaryPlugin = async ({ client }) => ({
     const text = [resultText, ...contentText.map((part) => part.text)].filter(Boolean).join("\n");
     if (!text) return;
     const result = await checkText(text);
-    if (result === "block") {
-      const notice = "[Little Canary withheld this tool result after the tool ran; the screening service rejected its text.]";
+    if (result === "block" || result === "unchecked") {
+      const notice = result === "unchecked"
+        ? "[Little Canary withheld this tool result after the tool ran; its text was not checked in full.]"
+        : "[Little Canary withheld this tool result after the tool ran; the screening service rejected its text.]";
       if (resultText) output.output = notice;
       for (const part of contentText) part.text = notice;
-      await warn(client, "Tool result withheld before OpenCode sent it to the model.");
+      await warn(client, result === "unchecked"
+        ? "Tool result withheld because it was not checked in full. This is not a finding."
+        : "Tool result withheld before OpenCode sent it to the model.");
     } else if (result === "flag-degraded") {
       await warn(client, "Tool result flagged; screening coverage is incomplete; OpenCode continued.");
     } else if (result === "flag") {

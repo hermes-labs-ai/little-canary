@@ -528,6 +528,7 @@ def test_a_chosen_service_timeout_still_applies_to_short_text():
 
 @pytest.mark.parametrize("chosen, wait, expected", [
     (60.0, None, 2.5), (60.0, "3000", 2.5), (60.0, "10500", 10.0), (None, "2000", 1.5), (None, "10500", 2.5), (1.5, None, 1.5),
+    (None, "10000", 2.5), (None, "12000", 2.5),  # OpenClaw and Qwen Code declare one wait for every text.
 ])
 def test_a_pending_structural_stop_arrives_within_the_wait_of_the_client(chosen, wait, expected):
     assert _seconds_allowed(AMBIGUOUS, wait, canary_timeout=chosen) == pytest.approx(expected, abs=0.1)

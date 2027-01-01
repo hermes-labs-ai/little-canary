@@ -128,7 +128,8 @@ def check_local(text: str, port: int) -> object:
 
     connection = HTTPConnection("127.0.0.1", port, timeout=REQUEST_TIMEOUT_SECONDS)
     try:
-        connection.request("POST", "/check", body=body, headers={"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json", "X-Little-Canary-Wait-Ms": str(REQUEST_TIMEOUT_SECONDS * 1000)}
+        connection.request("POST", "/check", body=body, headers=headers)
         response = connection.getresponse()
         if response.status != 200:
             raise ValueError("screening request failed")
@@ -158,6 +159,13 @@ def route_verdict(verdict: object) -> ScreeningResult:
     decision = "allow" if verdict["safe"] else "block"
     canary = verdict["canary_status"]
     analysis = verdict["analysis_status"]
+    if decision == "block" and verdict.get("blocked_by") == "input_capacity":
+        detail = (
+            "the text is too long and its check did not start"
+            if canary == "skipped_after_block"
+            else "the check of this text did not finish"
+        )
+        return ScreeningResult("unavailable", f"{detail}; not a finding", decision)
     if not verdict["degraded"] and canary == "exercised" and analysis == "exercised":
         advisory = verdict.get("advisory")
         detail = "advisory flag" if isinstance(advisory, dict) and advisory.get("flagged") is True else "verdict"

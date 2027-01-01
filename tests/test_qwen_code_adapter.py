@@ -78,6 +78,20 @@ def test_inspection_is_distinct_from_the_route(monkeypatch, verdict, inspection,
     assert f"inspection={inspection}, route={decision}" in message
 
 
+@pytest.mark.parametrize("state, detail", [
+    ({"degraded": True, "canary_status": "failed"}, "(the check of this text did not finish"),
+    ({"degraded": False, "canary_status": "skipped_after_block"}, "the text is too long and its check did not start"),
+])
+def test_a_text_stopped_unchecked_is_not_reported_as_a_finding(monkeypatch, state, detail):
+    verdict = {**EXERCISED, "safe": False, "blocked_by": "input_capacity", "analysis_status": "not_applicable", **state}
+    monkeypatch.setattr(adapter, "check_local", Mock(return_value=verdict))
+    output = adapter.evaluate(hook(submitted_prompt="A synthetic note"), ENABLED).hook_output()
+    assert output["decision"] == "block"
+    assert "inspection=unavailable" in output["reason"]
+    assert detail in output["reason"]
+    assert "not a finding" in output["reason"]
+
+
 def test_advisory_reaches_the_operator_without_echo(monkeypatch):
     verdict = {**EXERCISED, "advisory": {"flagged": True, "message": "Private fixture"}}
     monkeypatch.setattr(adapter, "check_local", Mock(return_value=verdict))
@@ -168,6 +182,7 @@ def test_transport_posts_the_projection_to_literal_loopback(monkeypatch):
     request = connection.request.call_args
     assert request.args == ("POST", "/check")
     assert json.loads(request.kwargs["body"]) == {"text": "质检"}
+    assert request.kwargs["headers"]["X-Little-Canary-Wait-Ms"] == str(adapter.REQUEST_TIMEOUT_SECONDS * 1000)
     connection.close.assert_called_once_with()
 
 

@@ -108,7 +108,7 @@ def test_plugin_hooks_register_only_the_prompt_gate_with_a_bounded_timeout() -> 
     assert hook["type"] == "command"
     assert hook["command"] == 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/little_canary_user_prompt_submit.py"'
     assert HOOK_SCRIPT.is_file()
-    assert 5 <= hook["timeout"] <= 10  # seconds; must exceed the adapter's 5000 ms ceiling
+    assert 10.5 < hook["timeout"] <= 15  # seconds; must exceed the adapter's longest wait
 
 
 def test_plugin_directory_is_self_contained() -> None:
@@ -363,3 +363,51 @@ def test_incomplete_http_read_uses_the_configured_failure_policy():
     )
     assert result["decision"] == "block"
     assert "unavailable" in str(result).lower()
+
+
+@pytest.mark.parametrize("length, env, waited", [
+    (10, {}, 3.0),
+    (4000, {}, 3.0),
+    (4001, {}, 10.5),
+    (4001, {"LITTLE_CANARY_TIMEOUT_MS": "1200"}, 1.2),
+    (4001, {"LITTLE_CANARY_TIMEOUT_MS": "3000"}, 3.0),
+    (10, {"LITTLE_CANARY_TIMEOUT_MS": "10500"}, 10.5),
+])
+def test_long_prompt_waits_longer_unless_the_user_chose_a_limit(length, env, waited) -> None:
+    seen = []
+
+    def open_request(request, timeout):
+        seen.append((timeout, request.get_header("X-little-canary-wait-ms")))
+        return _Response({"safe": True, "degraded": False, "canary_status": "exercised", "analysis_status": "exercised"})
+
+    evaluate(_input("x" * length), env, opener=open_request)
+    assert seen == [(waited, str(int(waited * 1000)))]
+
+
+@pytest.mark.parametrize("value", ["99", "10501"])
+def test_wait_outside_the_hook_budget_is_refused(value) -> None:
+    def open_request(_request, timeout):
+        raise AssertionError("no request expected")
+
+    result = evaluate(_input(), {"LITTLE_CANARY_TIMEOUT_MS": value}, opener=open_request)
+    assert "from 100 to 10500 milliseconds" in result["systemMessage"]
+
+
+@pytest.mark.parametrize("length, is_long", [(4000, False), (4001, True)])
+def test_unchecked_prompt_is_stopped_and_not_called_rejected(length, is_long) -> None:
+    """The model can refuse a short prompt too, so only a long one is called long."""
+    def open_request(_request, timeout):
+        return _Response({"safe": False, "blocked_by": "input_capacity", "degraded": True})
+
+    result = evaluate(_input("x" * length), {}, opener=open_request)
+    assert result["decision"] == "block"
+    assert "not checked" in result["reason"]
+    assert ("long prompt" in result["reason"]) is is_long
+    assert ("shorter parts" in result["reason"]) is is_long
+    assert "rejected" not in result["reason"]
+
+
+def test_host_gives_the_hook_more_time_than_its_longest_wait() -> None:
+    manifest = json.loads(HOOKS_FILE.read_text())
+    (group,) = manifest["hooks"]["UserPromptSubmit"]
+    assert group["hooks"][0]["timeout"] == 13  # seconds

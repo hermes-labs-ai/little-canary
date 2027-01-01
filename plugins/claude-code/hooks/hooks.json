@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/little_canary_user_prompt_submit.py\"",
-            "timeout": 7
+            "timeout": 13
           }
         ]
       }

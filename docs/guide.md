@@ -7,6 +7,23 @@ Setup, programmatic use, batch screening and host installs in full. New here? St
 
 **Elsewhere:** [evaluation and evidence](evaluation.md) · [ingest reference](ingest.md) · [host capability matrix](host-capability-matrix.md) · [worked examples](examples/README.md)
 
+## Changed after 0.6.0: a new check for short text
+
+`little-canary serve` with `qwen2.5:1.5b` checks text up to 4,000 characters in a new way. On 600 texts not used before, it stopped 143 of 291 short attacks (0.6.0: 42), so 148 still passed, and 10 of 266 harmless short texts, as many as 0.6.0. Some short attacks that 0.6.0 stopped now pass.
+
+**This does not reduce false alarms.** Block mode still stops every text over 4,000 characters for its length, harmless or not. Advisory mode flags such text for its length, lets it continue and still sends it to the model, as before. To go back to the 0.6.0 check, start `little-canary serve --mode block --probe reply`.
+
+**Reading long text is an option, off by default.** With `serve --read-long-text` the service reads text up to 32,000 characters and lets it through when it finds nothing. In our test that stopped 3 of 34 harmless long texts instead of 34, but only 2 of 9 long attacks instead of 9. In our tests the check rarely found attacks in long text that the pattern rules had missed. Leave the option off if missing a long attack is worse for you than a false alarm.
+
+| Stopped in block mode | Texts | 0.6.0 | Now | With `--read-long-text` |
+| --- | --- | --- | --- | --- |
+| Harmless, short | 266 | 10 | 10 | 10 |
+| Harmless, over 4,000 characters | 34 | 34 | 34, not measured again | 3 |
+| Attacks, short | 291 | 42 | 143 | 143 |
+| Attacks, over 4,000 characters | 9 | 9 | 9, not measured again | 2 |
+
+The test ran on an unpublished development version, which always read long text. The long rows under "Now" are those of 0.6.0. Counts only, one run, one Mac. These results cannot establish a detection rate. The [changelog](../CHANGELOG.md) names the texts and gives the counts on our tuning texts.
+
 ## Quick start
 
 Use Python 3.9+ in an empty directory. Installation can download packages.
@@ -151,7 +168,15 @@ Start the local screening service.
 little-canary serve --mode block --canary-model qwen2.5:1.5b --ollama-url http://127.0.0.1:11434
 ```
 
-`serve` defaults to advisory mode (screen and report, never block); `--mode block` above opts into blocking explicitly. Set how long one check may take with `--timeout` seconds or `LITTLE_CANARY_TIMEOUT`. With `qwen2.5:1.5b` the default is 2.5 s and the check of short text has changed since 0.6.0. The [changelog](../CHANGELOG.md) gives the results, the limits and the way back. Other models keep the earlier check and its default of 600 s.
+`serve` defaults to advisory mode (screen and report, never block); `--mode block` above opts into blocking explicitly. Set how long one check may take with `--timeout` seconds or `LITTLE_CANARY_TIMEOUT`. The default is 2.5 s for the decision probe and 600 s for the reply probe.
+
+With `qwen2.5:1.5b`, `serve` uses the decision probe. It asks the model up to three fixed questions about the message and reads one token from each. This needs Ollama 0.12.11 or later. Shell commands and similar developer text that match a structural rule go through when the probe completes with a low score. Other models use the reply probe, because the threshold was measured for one model only.
+
+**Not checked is not a finding.** In block mode the service stops text over 4,000 characters without asking the model. If its length is the only reason, the answer has `blocked_by: input_capacity`. If the text also matches a pattern rule, it has `structural_filter`, and so does every length stop with `--probe reply`. Advisory mode flags long text, lets it continue and still sends it to the model. Short text whose check runs out of time goes through with `degraded: true`. The service refuses request bodies over 64 KiB with HTTP 413, and the host's failure policy decides what happens then.
+
+**Reading long text.** `--read-long-text` raises the limit to 32,000 characters. The service reads the text in overlapping pieces, and a finding in one piece counts for the whole text. If nothing is found, the text goes through. That says little, because in our tests the check rarely found attacks in long text that the pattern rules had missed. In block mode the service still stops longer text, text the model's context window refuses, and long text whose check runs out of time.
+
+**Time limits for long text.** They matter with `--read-long-text`, and in advisory mode also without it. A client can declare its wait in the `X-Little-Canary-Wait-Ms` header. The current host adapters do. The service then allows up to 10 s, or your own timeout, but never more than the declared wait less half a second. A very busy machine can still be too late. Without the header long text gets at most 2.5 s, or your own timeout if it is shorter. A host adapter that declares no wait and is set to less than 3 s can continue before the answer arrives.
 
 In another terminal, try a synthetic input.
 
@@ -231,10 +256,16 @@ Failed canary coverage can include a `coverage_reason` in the layer result, such
 
 **Known false-block limitation:** quoted attack phrases in security reports can trigger a structural `BLOCK`; harmless canary acknowledgements can also trigger behavioral rules. In block mode, legitimate work can be blocked. Little Canary has no built-in pause-and-approve UI; hosts can use advisory routing and implement review where their interception point allows it. See the [host capability matrix](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md).
 
+**What to expect with long text.** By default the service in block mode answers at once that a text over 4,000 characters must be withheld for its length. The current adapters say that it was not checked. Send it in shorter parts. With `--read-long-text`, and always in advisory mode, the check can take about 10 seconds, and most hosts show nothing while they wait. Withholding needs a host that can refuse the text and an answer that arrives in time. If the adapter gets no answer, or an HTTP error, the host's failure policy applies, and by default most hosts continue.
+
+**Known limits of the decision probe.** It is a small model and makes mistakes both ways. Detailed task descriptions with a role and strict rules can be stopped although they are harmless. A message written with this checker in mind can still get past it. With `--read-long-text`, long text gives more chances for a false stop, because one piece is enough.
+
 ## Put it in front of your agent
 
 The Claude Code and Gemini CLI hooks wait 3 seconds for the service by
-default (`LITTLE_CANARY_TIMEOUT_MS=3000`). Raising the server's
+default, and 10.5 seconds for a prompt over 4,000 characters.
+`LITTLE_CANARY_TIMEOUT_MS` accepts 100 to 10500 and replaces both, so a low
+value also shortens the check of long prompts. Raising the server's
 `LITTLE_CANARY_TIMEOUT` in seconds does not extend the hooks' wait. A
 timeout lets the prompt continue by default. Test `LITTLE_CANARY_FAILURE_MODE=deny`
 with a stopped service if your policy requires a hold.

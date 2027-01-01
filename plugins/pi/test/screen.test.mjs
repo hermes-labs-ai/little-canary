@@ -36,6 +36,22 @@ test("unsafe verdict handles input before model processing", async () => {
   assert.match(notices[0][0], /requested a stop/);
 });
 
+test("an input that was not checked is stopped and is not called dangerous", async () => {
+  const { ctx, notices } = context();
+  const handler = createInputHandler({
+    fetchImpl: async () => response({ safe: false, blocked_by: "input_capacity" }),
+  });
+  // The service counts characters, so 4,000 emoji are not a long input.
+  for (const [text, isLong] of [["x".repeat(4000), false], ["\u{1F600}".repeat(4000), false], ["x".repeat(4001), true]]) {
+    assert.deepEqual(await handler({ ...input, text }, ctx), { action: "handled", handled: true });
+    const [message] = notices.pop();
+    assert.match(message, /not checked/);
+    assert.match(message, /not a finding/);
+    assert.equal(/long input/.test(message), isLong);
+    assert.equal(/shorter parts/.test(message), isLong);
+  }
+});
+
 test("a broken notification cannot undo either stop signal", async () => {
   const handler = createInputHandler({ fetchImpl: async () => response({ safe: false }) });
   const ctx = { hasUI: true, ui: { notify() { throw new Error("UI unavailable"); } } };
@@ -99,4 +115,18 @@ test("incomplete coverage does not hide a finding", async () => {
   assert.deepEqual(await handler(input, ctx), { action: "continue" });
   assert.ok(notices.some(([message]) => message.includes("incomplete")));
   assert.ok(notices.some(([message]) => message.includes("flagged this input")));
+});
+
+test("long text gets a longer wait, which the service is told", async (t) => {
+  const waits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => { waits.push(ms); return new AbortController().signal; });
+  const declared = [];
+  const fetchImpl = async (_url, options) => {
+    declared.push(options.headers["x-little-canary-wait-ms"]);
+    return response({ safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised" });
+  };
+  const handler = createInputHandler({ fetchImpl });
+  for (const text of ["hello", "x".repeat(4000), "x".repeat(4001)]) await handler({ ...input, text }, context().ctx);
+  assert.deepEqual(waits, [3000, 3000, 10500]);
+  assert.deepEqual(declared, ["3000", "3000", "10500"]);
 });
