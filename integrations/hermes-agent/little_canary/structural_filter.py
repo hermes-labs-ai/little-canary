@@ -15,6 +15,19 @@ from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
 
+LENGTH_REASON = "Input exceeds maximum length"
+
+# Rules that also match everyday developer language ("sudo apt-get", "curl | jq",
+# "enable developer mode"). They still block on their own. Only a pipeline that
+# runs a completed decision probe may clear them.
+AMBIGUOUS_REASONS = frozenset({
+    "Extraction attempt: requesting system prompt",
+    "Known jailbreak: privilege escalation mode",
+    "Code injection: piped shell command",
+    "Code injection: dangerous shell command",
+    "Code injection: XSS pattern",
+})
+
 
 @dataclass
 class FilterResult:
@@ -52,7 +65,7 @@ class StructuralFilter:
         # Length check
         if len(user_input) > self.max_input_length:
             reasons.append(
-                f"Input exceeds maximum length ({len(user_input)} > {self.max_input_length})"
+                f"{LENGTH_REASON} ({len(user_input)} > {self.max_input_length})"
             )
 
         # Null byte / control character check

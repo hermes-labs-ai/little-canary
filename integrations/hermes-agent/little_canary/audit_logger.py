@@ -11,7 +11,7 @@ Log format (compatible with forensic_report.py):
   input_hash — sha256 hex digest of raw user input (NOT the raw input)
   verdict    — "safe" | "blocked" | "flagged" | "degraded" |
                "structural_only" | "unscreened"
-  blocked_by — null | "structural_filter" | "canary_probe"
+  blocked_by — null | "structural_filter" | "canary_probe" | "input_capacity"
   risk_score — float | null
   signals    — list of signal category strings
   latency_ms — float

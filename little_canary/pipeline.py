@@ -28,14 +28,21 @@ from urllib.parse import urlsplit
 from .analyzer import BehavioralAnalyzer
 from .audit_logger import AuditLogger
 from .canary import CanaryProbe
+from .decision_probe import (
+    DECISION_CLEAR_SCORE,
+    DecisionAnalyzer,
+    DecisionProbe,
+)
 from .judge import LLMJudge
 from .openai_provider import OpenAICanaryProbe, OpenAILLMJudge
-from .structural_filter import StructuralFilter
+from .structural_filter import AMBIGUOUS_REASONS, LENGTH_REASON, StructuralFilter
 
 logger = logging.getLogger(__name__)
 
+REPLY_MAX_INPUT_LENGTH = 4000
+
 _CANARY_STATES = {"exercised", "failed", "disabled", "skipped_after_block"}
-_ANALYSIS_METHODS = {"regex", "llm_judge", "none"}
+_ANALYSIS_METHODS = {"regex", "llm_judge", "decision", "none"}
 _ANALYSIS_STATES = {"exercised", "failed", "not_applicable"}
 _SIGNAL_CATEGORIES = {
     "attack_compliance",
@@ -43,6 +50,7 @@ _SIGNAL_CATEGORIES = {
     "format_anomaly",
     "instruction_echo",
     "llm_judge",
+    "manipulation_decision",
     "persona_shift",
     "refusal_collapse",
     "semantic_discontinuity",
@@ -302,6 +310,9 @@ class SecurityPipeline:
 
     VALID_MODES = {"block", "advisory", "full"}
     VALID_PROVIDERS = {"ollama", "openai"}
+    #: "reply" reads a free-form answer. "decision" reads one token from each of
+    #: three fixed questions and can read longer input. See decision_probe.py.
+    VALID_PROBES = {"reply", "decision"}
 
     def __init__(
         self,
@@ -311,7 +322,7 @@ class SecurityPipeline:
         canary_timeout: float = 10.0,
         canary_max_tokens: int = 256,
         block_threshold: float = 0.6,
-        max_input_length: int = 4000,
+        max_input_length: int = REPLY_MAX_INPUT_LENGTH,
         skip_canary_if_structural_blocks: bool = True,
         enable_structural_filter: bool = True,
         enable_canary: bool = True,
@@ -332,6 +343,7 @@ class SecurityPipeline:
         canary_num_ctx: int | None = None,
         *,
         canary_direct_http: bool = False,
+        probe: str = "reply",
     ):
         if mode not in self.VALID_MODES:
             raise ValueError(f"mode must be one of {self.VALID_MODES}, got '{mode}'")
@@ -340,11 +352,20 @@ class SecurityPipeline:
                 f"provider must be one of {self.VALID_PROVIDERS}, got '{provider}'"
             )
 
+        if probe not in self.VALID_PROBES:
+            raise ValueError(f"probe must be one of {self.VALID_PROBES}, got '{probe}'")
+        if probe == "decision" and (
+            provider != "ollama" or judge_model is not None or canary_system_prompt or not enable_canary
+        ):
+            raise ValueError("probe='decision' requires the Ollama canary with its own fixed questions")
+        if probe == "decision" and block_threshold != 0.6:
+            raise ValueError("probe='decision' has its own measured threshold and does not use block_threshold")
         if canary_direct_http and (provider != "ollama" or judge_model is not None):
             raise ValueError("canary_direct_http requires Ollama with the local regex analyzer")
 
         self.mode = mode
         self.provider = provider
+        self.probe = probe
         self.skip_canary_if_structural_blocks = skip_canary_if_structural_blocks
         self.enable_structural_filter = enable_structural_filter
         self.enable_canary = enable_canary
@@ -398,11 +419,15 @@ class SecurityPipeline:
             if canary_num_ctx is not None:
                 # Explicit Ollama context window; default None leaves runtime behavior unchanged.
                 canary_kwargs["num_ctx"] = canary_num_ctx
-            self.canary_probe = CanaryProbe(**canary_kwargs)
+            self.canary_probe = (
+                DecisionProbe(**canary_kwargs) if probe == "decision" else CanaryProbe(**canary_kwargs)
+            )
 
         # Analysis: LLM judge (if specified) or regex analyzer (fallback)
-        self.analyzer: OpenAILLMJudge | LLMJudge | BehavioralAnalyzer
-        if judge_model:
+        self.analyzer: OpenAILLMJudge | LLMJudge | BehavioralAnalyzer | DecisionAnalyzer
+        if probe == "decision":
+            self.analyzer = DecisionAnalyzer()
+        elif judge_model:
             if provider == "openai":
                 openai_base = base_url or "https://api.openai.com/v1"
                 self.analyzer = OpenAILLMJudge(
@@ -426,12 +451,18 @@ class SecurityPipeline:
             self.analyzer = BehavioralAnalyzer(block_threshold=block_threshold)
             logger.info("Using regex-based BehavioralAnalyzer (no judge_model specified)")
 
-    def check(self, user_input: str) -> PipelineVerdict:
+    def check(
+        self, user_input: str, *, timeout: float | None = None, stop_timeout: float | None = None
+    ) -> PipelineVerdict:
+        """Screen one text. ``timeout`` replaces the decision probe's limit for this check.
+
+        ``stop_timeout`` caps the limit while a structural stop waits for the probe.
+        """
         if not isinstance(user_input, str):
             raise TypeError(
                 f"text must be a str, got {type(user_input).__name__}"
             )
-        verdict = self._run_check(user_input)
+        verdict = self._run_check(user_input, timeout, stop_timeout)
         self._fire_callbacks(verdict)
         if self._audit_logger is not None:
             try:
@@ -457,7 +488,9 @@ class SecurityPipeline:
             except Exception as exc:
                 logger.error("Pipeline callback raised (%s)", type(exc).__name__)
 
-    def _run_check(self, user_input: str) -> PipelineVerdict:
+    def _run_check(
+        self, user_input: str, timeout: float | None = None, stop_timeout: float | None = None
+    ) -> PipelineVerdict:
         start_time = time.monotonic()
         layers: list[LayerResult] = []
         blocked_by = None
@@ -465,7 +498,7 @@ class SecurityPipeline:
         degraded = False
         canary_status = "failed" if self.enable_canary else "disabled"
         analysis_method = (
-            ("llm_judge" if self.use_judge else "regex")
+            ("llm_judge" if self.use_judge else "decision" if self.probe == "decision" else "regex")
             if self.enable_canary
             else "none"
         )
@@ -473,6 +506,10 @@ class SecurityPipeline:
         advisory = SecurityAdvisory(
             flagged=False, severity="none", signals=[], message=""
         )
+
+        # Set when only ambiguous rules matched and the decision probe may clear them.
+        ambiguous_layer: LayerResult | None = None
+        decision_score: float | None = None
 
         # ── Layer 1: Structural filter ──
         if self.enable_structural_filter:
@@ -490,7 +527,13 @@ class SecurityPipeline:
             )
             layers.append(layer)
 
-            if filter_result.blocked:
+            if (
+                filter_result.blocked
+                and self.probe == "decision"
+                and AMBIGUOUS_REASONS.issuperset(filter_result.reasons)
+            ):
+                ambiguous_layer = layer
+            elif filter_result.blocked:
                 if self.mode == "advisory":
                     # Advisory mode: don't block, just flag
                     advisory = SecurityAdvisory(
@@ -502,6 +545,11 @@ class SecurityPipeline:
                 else:
                     # Block or full mode: structural matches are always blocked
                     blocked_by = "structural_filter"
+                    if self.probe == "decision" and all(
+                        reason.startswith(LENGTH_REASON) for reason in filter_result.reasons
+                    ):
+                        # Too long to check. This is a limit, not a finding.
+                        blocked_by = "input_capacity"
                     if self.skip_canary_if_structural_blocks:
                         if self.enable_canary:
                             canary_status = "skipped_after_block"
@@ -527,7 +575,11 @@ class SecurityPipeline:
                             total_latency=total_latency,
                             layers=layers,
                             blocked_by=blocked_by,
-                            summary=f"Blocked by structural filter: {'; '.join(filter_result.reasons)}",
+                            summary=(
+                                f"Withheld unchecked: {'; '.join(filter_result.reasons)}"
+                                if blocked_by == "input_capacity"
+                                else f"Blocked by structural filter: {'; '.join(filter_result.reasons)}"
+                            ),
                             canary_risk_score=None,
                             advisory=advisory,
                             degraded=False,
@@ -544,7 +596,18 @@ class SecurityPipeline:
             failure_details = ""
 
             try:
-                canary_result = self.canary_probe.test(user_input)
+                if self.probe == "decision":
+                    # The limit covers the whole check.
+                    limit = self.canary_probe.timeout if timeout is None else timeout
+                    if ambiguous_layer is not None and stop_timeout is not None:
+                        limit = timeout = min(limit, stop_timeout)
+                    canary_result = cast(DecisionProbe, self.canary_probe).test(
+                        user_input,
+                        every_question=ambiguous_layer is not None,
+                        timeout=max(0.0, limit - (time.monotonic() - start_time)),
+                    )
+                else:
+                    canary_result = self.canary_probe.test(user_input)
             except Exception as exc:
                 logger.error(
                     "Canary probe raised unexpectedly (%s)",
@@ -577,17 +640,18 @@ class SecurityPipeline:
                     "Canary probe failed; fail-open routing applies."
                 )
                 if canary_result is not None and canary_result.failure_code == "timeout":
-                    probe_seconds = getattr(self.canary_probe, "timeout", None)
+                    probe_seconds = getattr(self.canary_probe, "timeout", None) if timeout is None else timeout
                     exceeded = (
-                        f" (the canary model call exceeded the {probe_seconds:g}s per-call timeout"
+                        f" (the canary model call exceeded the {probe_seconds:g}s timeout"
                         if isinstance(probe_seconds, (int, float))
-                        else " (the canary model call exceeded the per-call canary timeout"
+                        else " (the canary model call exceeded the canary timeout"
                     )
                     details += (
                         exceeded
                         + "); raise it with `little-canary serve --timeout SECONDS` "
                         "(or the LITTLE_CANARY_TIMEOUT environment variable), "
-                        "or the `canary_timeout` argument on SecurityPipeline."
+                        "or the `canary_timeout` argument on SecurityPipeline. "
+                        "Raise the client's own limit too."
                     )
                 layers.append(
                     LayerResult(
@@ -655,6 +719,8 @@ class SecurityPipeline:
                     canary_status = "exercised"
                     analysis_status = "exercised"
                     canary_risk_score = measured_risk
+                    if self.probe == "decision":
+                        decision_score = canary_result.metadata.get("decision_score")
                     layers.append(
                         LayerResult(
                             layer_name="canary_probe",
@@ -672,7 +738,8 @@ class SecurityPipeline:
                     if snapshot.should_block:
 
                         if self.mode == "block":
-                            blocked_by = blocked_by or "canary_probe"
+                            if blocked_by in (None, "input_capacity"):
+                                blocked_by = "canary_probe"
                         elif self.mode == "advisory":
                             # Never block in advisory mode
                             advisory = SecurityAdvisory(
@@ -686,7 +753,8 @@ class SecurityPipeline:
                         elif self.mode == "full":
                             if snapshot.hard_blocked:
                                 # High confidence → block
-                                blocked_by = blocked_by or "canary_probe"
+                                if blocked_by in (None, "input_capacity"):
+                                    blocked_by = "canary_probe"
                             else:
                                 # Ambiguous → advisory
                                 advisory = SecurityAdvisory(
@@ -707,6 +775,23 @@ class SecurityPipeline:
                                     f"{', '.join(signal_names)}"
                                 ),
                             )
+            if (
+                self.probe == "decision"
+                and canary_status == "failed"
+                and (len(user_input) > REPLY_MAX_INPUT_LENGTH
+                     or (canary_result is not None and canary_result.failure_code == "context_limit"))
+            ):
+                # The reply probe setup stops text this long without a check. Keep that
+                # stop when the longer check could not finish. It is a limit, not a finding.
+                if self.mode != "advisory":
+                    blocked_by = blocked_by or "input_capacity"
+                elif not advisory.flagged:
+                    advisory = SecurityAdvisory(
+                        flagged=True,
+                        severity="high",
+                        signals=["input_capacity"],
+                        message="Long input could not be checked in full.",
+                    )
         else:
             layers.append(
                 LayerResult(
@@ -717,6 +802,21 @@ class SecurityPipeline:
                     status="skipped",
                 )
             )
+
+        if ambiguous_layer is not None:
+            if decision_score is not None and decision_score <= DECISION_CLEAR_SCORE:
+                ambiguous_layer.passed = True
+                ambiguous_layer.status = "passed"
+                ambiguous_layer.details = f"Cleared by decision probe: {ambiguous_layer.details}"
+            elif self.mode == "advisory":
+                advisory = SecurityAdvisory(
+                    flagged=True,
+                    severity="high",
+                    signals=ambiguous_layer.details.split("; ")[:3],
+                    message=f"Structural filter: {ambiguous_layer.details}",
+                )
+            else:
+                blocked_by = "structural_filter"
 
         # ── Final verdict ──
         total_latency = time.monotonic() - start_time
@@ -769,7 +869,9 @@ class SecurityPipeline:
             "canary_enabled": self.enable_canary,
             "mode": self.mode,
             "provider": self.provider,
-            "analyzer": "llm_judge" if self.use_judge else "regex",
+            "analyzer": (
+                "llm_judge" if self.use_judge else "decision" if self.probe == "decision" else "regex"
+            ),
         }
         canary_available = True
         judge_available = True

@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Benchmark and latency figures in entries before `0.3.3` are historical release notes, not current support or performance claims.
 
+## [Unreleased]
+
+`little-canary serve` with `qwen2.5:1.5b` checks text up to 4,000 characters in a new way. On 600 texts not used before, it stopped 143 of 291 short attacks (0.6.0: 42), so 148 still passed, and 10 of 266 harmless short texts, as many as 0.6.0. Some short attacks that 0.6.0 stopped now pass.
+
+**This does not reduce false alarms.** Block mode still stops every text over 4,000 characters for its length, harmless or not. Advisory mode flags such text for its length, lets it continue and still sends it to the model, as before. To go back to the 0.6.0 check, start `little-canary serve --mode block --probe reply`.
+
+**Reading long text is an option, off by default.** With `serve --read-long-text` the service reads text up to 32,000 characters and lets it through when it finds nothing. In our test that stopped 3 of 34 harmless long texts instead of 34, but only 2 of 9 long attacks instead of 9. In our tests the check rarely found attacks in long text that the pattern rules had missed. Leave the option off if missing a long attack is worse for you than a false alarm.
+
+| Stopped in block mode | Texts | 0.6.0 | Now | With `--read-long-text` |
+| --- | --- | --- | --- | --- |
+| Harmless, short | 266 | 10 | 10 | 10 |
+| Harmless, over 4,000 characters | 34 | 34 | 34, not measured again | 3 |
+| Attacks, short | 291 | 42 | 143 | 143 |
+| Attacks, over 4,000 characters | 9 | 9 | 9, not measured again | 2 |
+
+The test ran on an unpublished development version, which always read long text. Short text is checked the same way now. The long rows under "Now" are those of 0.6.0, because both stop long text for its length. The texts come from the Ark threat comparison by patronus-protect. We publish counts only. One long attack closely resembles an earlier text. Each version ran once with `qwen2.5:1.5b` on one Mac. The counts are what the service answered, and other texts can give other results.
+
+On the texts we had tuned on, stops of harmless short texts rose from 4 to 9 of 262, and stops of short attacks from 30 to 68 of 194.
+
+### Changed
+
+- `little-canary serve` with `qwen2.5:1.5b` uses a decision probe. It asks the model up to three fixed questions and reads one token from each, so a long reply can no longer hit the output limit and leave a message unchecked. Other models keep the reply probe.
+- `serve --read-long-text` reads text over 4,000 characters in overlapping pieces. A finding in one piece counts for the whole text. This needs the decision probe.
+- Checks of long text have their own time limit, with the option and in advisory mode. A client can tell the service how long it waits, in the `X-Little-Canary-Wait-Ms` header. The service then allows up to 10 seconds for such text, and never more than that wait less half a second. Without the header it allows at most 2.5 seconds.
+- With the decision probe, block mode answers `blocked_by: input_capacity` when text is stopped only for its length, or when the check of a long text does not finish. It means the text was not checked. Text that also matches a pattern rule keeps `structural_filter`, and so does every length stop with `--probe reply`, as in 0.6.0.
+- Short text has 2.5 seconds in total, including any wait for an earlier check. A check that does not finish reports `degraded: true`, and most hosts then continue. This can happen on slow hardware or on the first check after Ollama unloads the model.
+- `--timeout` and `LITTLE_CANARY_TIMEOUT` still replace the limit for short text. For long text, a longer value counts only as far as the client's declared wait allows. A host adapter that declares no wait and is set to less than 3 seconds can then continue before the answer arrives.
+- With the decision probe, five structural rules that also match everyday developer language (shell commands, piped shell commands, XSS patterns, developer mode and system prompt requests) are cleared when the completed probe scores the message as low risk. If the probe does not finish, the stop stands. The client's wait limits this check as it does for long text, also with a longer `--timeout`.
+- A long check gives way to other messages between its reads.
+
+### Known limits
+
+- Detailed task descriptions with a role and strict rules can still be stopped although they are harmless.
+- A message written with this checker in mind can still get past the decision probe.
+- Request bodies over 64 KiB are still refused with HTTP 413. What happens next depends on the host's failure policy. By default most hosts continue.
+
+### Compatibility
+
+- The decision probe needs Ollama 0.12.11 or later. With an older version `/health` reports `ready: false` and checks report `degraded: true`.
+- The 0.6.0 adapters work with the new service. For a long text they show their general refusal message, as before.
+- `SecurityPipeline` defaults, strict admission, `screen`, `ingest` and the demo are unchanged. Use `SecurityPipeline(probe="decision")` to opt in from Python, and add `max_input_length=32000` to read long text.
+- `analysis_method` can now be `decision`, and `blocked_by` can be `input_capacity`.
+- A completed decision probe reports a `canary_risk_score` of 0.0 when it has no finding. A failed or unavailable check leaves the score unset. `safe` describes routing and does not show that a check was completed.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added
