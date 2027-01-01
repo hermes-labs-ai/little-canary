@@ -397,11 +397,16 @@ Check `/hooks` again. Submit just `What is two plus four?` once. Compare
 the single line for that check in the first terminal with the same turn
 in the second.
 
+**A check line proves only that the service handled the request.** It
+prints before the service sends its response. Even if the line appears
+first, the hook may have timed out and allowed the turn while the model
+was still preparing its reply. With a silent allow, neither ordering
+proves that the hook received the verdict or that Codex acted on it.
+
 - `Little Canary screening unavailable` means screening failed or was
   incomplete. With `LITTLE_CANARY_FAILURE_MODE=deny` this can stop the
   turn even without a verdict. The service can print HTTP 200 after the
-  hook's three-second default timeout. If the reply starts before the
-  check line appears, treat the result as unconfirmed.
+  hook's three-second default timeout.
 - For HTTP 200 with `'safe': True`, look for `'degraded': False` and both
   status fields set to `exercised`. Otherwise coverage is incomplete. With
   full coverage and `'flagged': True`, the adapter reports
