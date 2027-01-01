@@ -58,7 +58,7 @@ export async function checkText(text, {
 export async function screenMessage(text, options) {
   const result = await checkText(text, options);
   if (result === "block") return "Prompt rejected by the screening service; this OpenCode hook cannot block the turn.";
-  if (result === "unchecked") return "Long prompt was not checked in full; this is not a finding; OpenCode continued.";
+  if (result === "unchecked") return "Prompt was not checked in full; this is not a finding; OpenCode continued.";
   if (result === "flag-degraded") return "Prompt flagged; screening coverage is incomplete; OpenCode continued.";
   if (result === "degraded") return "Screening coverage is incomplete; OpenCode continued.";
   if (result === "flag") return "Prompt flagged; OpenCode continued.";

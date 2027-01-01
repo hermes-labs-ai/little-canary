@@ -22,7 +22,7 @@ Setup, programmatic use, batch screening and host installs in full. New here? St
 | Attacks, short | 291 | 42 | 143 | 143 |
 | Attacks, over 4,000 characters | 9 | 9 | 9, not measured again | 2 |
 
-The test ran on an unpublished development version, which always read long text. The long rows under "Now" are those of 0.6.0. Counts only, one run, one Mac. The [changelog](../CHANGELOG.md) names the texts and gives the counts on our tuning texts.
+The test ran on an unpublished development version, which always read long text. The long rows under "Now" are those of 0.6.0. Counts only, one run, one Mac. These results cannot establish a detection rate. The [changelog](../CHANGELOG.md) names the texts and gives the counts on our tuning texts.
 
 ## Quick start
 

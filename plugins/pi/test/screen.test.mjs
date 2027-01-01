@@ -36,14 +36,20 @@ test("unsafe verdict handles input before model processing", async () => {
   assert.match(notices[0][0], /requested a stop/);
 });
 
-test("a long input that was not checked is stopped and is not called dangerous", async () => {
+test("an input that was not checked is stopped and is not called dangerous", async () => {
   const { ctx, notices } = context();
   const handler = createInputHandler({
     fetchImpl: async () => response({ safe: false, blocked_by: "input_capacity" }),
   });
-  assert.deepEqual(await handler(input, ctx), { action: "handled", handled: true });
-  assert.match(notices[0][0], /not checked/);
-  assert.match(notices[0][0], /not a finding/);
+  // The service counts characters, so 4,000 emoji are not a long input.
+  for (const [text, isLong] of [["x".repeat(4000), false], ["\u{1F600}".repeat(4000), false], ["x".repeat(4001), true]]) {
+    assert.deepEqual(await handler({ ...input, text }, ctx), { action: "handled", handled: true });
+    const [message] = notices.pop();
+    assert.match(message, /not checked/);
+    assert.match(message, /not a finding/);
+    assert.equal(/long input/.test(message), isLong);
+    assert.equal(/shorter parts/.test(message), isLong);
+  }
 });
 
 test("a broken notification cannot undo either stop signal", async () => {

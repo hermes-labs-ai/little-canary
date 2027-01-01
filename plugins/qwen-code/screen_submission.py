@@ -163,7 +163,7 @@ def route_verdict(verdict: object) -> ScreeningResult:
         detail = (
             "the text is too long and its check did not start"
             if canary == "skipped_after_block"
-            else "the check of this long text did not finish"
+            else "the check of this text did not finish"
         )
         return ScreeningResult("unavailable", f"{detail}; not a finding", decision)
     if not verdict["degraded"] and canary == "exercised" and analysis == "exercised":

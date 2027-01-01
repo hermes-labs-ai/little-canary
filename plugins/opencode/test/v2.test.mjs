@@ -150,7 +150,7 @@ test("both adapters withhold an unchecked tool result and say it was not checked
   await first["tool.execute.after"]({}, output);
   for (const text of [event.result.output, output.output, ...warnings]) {
     assert.match(text, /not checked/);
-    assert.doesNotMatch(text, /rejected|long text/);
+    assert.doesNotMatch(text, /rejected|long/);
   }
   assert.equal(warnings.length, 2);
 });

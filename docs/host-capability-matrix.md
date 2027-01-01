@@ -224,6 +224,8 @@ prior conversation are outside its coverage.
 #### How both OpenCode adapters treat coverage
 
 An explicit `safe: false` warns on prompts and withholds covered tool text.
+If the service could not check the text in full, the warning or notice says that
+and does not call the text rejected.
 Incomplete allows keep the original text and warn, including any known advisory flag.
 Service failures and request bodies over the server's 64 KiB limit also
 warn and continue. Neither adapter can undo a tool call.

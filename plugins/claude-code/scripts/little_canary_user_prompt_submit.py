@@ -107,7 +107,8 @@ def evaluate(
     if not isinstance(prompt, str):
         return _failure("prompt was not a string", failure_mode)
 
-    if len(prompt) > LONG_TEXT and "LITTLE_CANARY_TIMEOUT_MS" not in env:
+    is_long = len(prompt) > LONG_TEXT
+    if is_long and "LITTLE_CANARY_TIMEOUT_MS" not in env:
         timeout_ms = LONG_TIMEOUT_MS
     request = Request(
         endpoint,
@@ -134,8 +135,8 @@ def evaluate(
     safe = verdict.get("safe")
     if safe is False and verdict.get("blocked_by") == "input_capacity":
         return _block(
-            "Little Canary stopped this long prompt because it was not checked in full. "
-            "This is not a finding. Send it in shorter parts."
+            f"Little Canary stopped this {'long ' if is_long else ''}prompt because it was not checked in full. "
+            f"This is not a finding.{' Send it in shorter parts.' if is_long else ''}"
         )
     if safe is False:
         return _block("Little Canary rejected this prompt before Claude Code started the turn.")

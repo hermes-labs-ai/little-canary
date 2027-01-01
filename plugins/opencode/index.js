@@ -38,7 +38,7 @@ export const LittleCanaryPlugin = async ({ client }) => ({
     const result = await checkText(text);
     if (result === "block" || result === "unchecked") {
       const notice = result === "unchecked"
-        ? "[Little Canary withheld this tool result after the tool ran; its text was too long and was not checked in full.]"
+        ? "[Little Canary withheld this tool result after the tool ran; its text was not checked in full.]"
         : "[Little Canary withheld this tool result after the tool ran; the screening service rejected its text.]";
       if (resultText) output.output = notice;
       for (const part of contentText) part.text = notice;

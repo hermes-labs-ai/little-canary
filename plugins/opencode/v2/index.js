@@ -1,7 +1,7 @@
 import { checkText, screenMessage } from "../screen.js";
 
 const withheld = "[Little Canary withheld this tool result after the tool ran because the screening service rejected its text.]";
-const uncheckedNotice = "[Little Canary withheld this tool result after the tool ran because its text was too long and was not checked in full.]";
+const uncheckedNotice = "[Little Canary withheld this tool result after the tool ran because its text was not checked in full.]";
 const toolWarnings = {
   unchecked: "Tool result withheld because it was not checked in full. This is not a finding.",
   block: "Tool result withheld before OpenCode sent it to the model.",

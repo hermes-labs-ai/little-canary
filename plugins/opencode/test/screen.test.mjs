@@ -71,10 +71,10 @@ test("long text gets a longer wait, which the service is told", async (t) => {
   assert.deepEqual(declared, ["3000", "3000", "10500"]);
 });
 
-test("a long message that was not checked is not called rejected", async () => {
+test("a message that was not checked is not called rejected or long", async () => {
   const warning = await screenMessage("inspect this", { fetchImpl: async () => reply({
     safe: false, blocked_by: "input_capacity",
   }) });
   assert.match(warning, /not checked/);
-  assert.doesNotMatch(warning, /rejected/);
+  assert.doesNotMatch(warning, /rejected|long/i);
 });

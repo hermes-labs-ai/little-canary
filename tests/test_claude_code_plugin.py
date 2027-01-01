@@ -393,13 +393,17 @@ def test_wait_outside_the_hook_budget_is_refused(value) -> None:
     assert "from 100 to 10500 milliseconds" in result["systemMessage"]
 
 
-def test_unchecked_long_prompt_is_stopped_and_not_called_rejected() -> None:
+@pytest.mark.parametrize("length, is_long", [(4000, False), (4001, True)])
+def test_unchecked_prompt_is_stopped_and_not_called_rejected(length, is_long) -> None:
+    """The model can refuse a short prompt too, so only a long one is called long."""
     def open_request(_request, timeout):
         return _Response({"safe": False, "blocked_by": "input_capacity", "degraded": True})
 
-    result = evaluate(_input(), {}, opener=open_request)
+    result = evaluate(_input("x" * length), {}, opener=open_request)
     assert result["decision"] == "block"
     assert "not checked" in result["reason"]
+    assert ("long prompt" in result["reason"]) is is_long
+    assert ("shorter parts" in result["reason"]) is is_long
     assert "rejected" not in result["reason"]
 
 

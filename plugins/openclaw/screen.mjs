@@ -1,5 +1,6 @@
 export const DEFAULT_SERVICE_URL = "http://127.0.0.1:18421";
 export const REQUEST_TIMEOUT_MS = 10_000;
+const LONG_TEXT = 4000;
 
 const BLOCK_MESSAGE =
   "Little Canary blocked this run. Review the prompt and screening details before retrying.";
@@ -71,8 +72,9 @@ export function createBeforeAgentRunHandler({
       if (verdict.safe === false && verdict.blocked_by === "input_capacity") {
         return {
           outcome: "block",
-          reason: "Little Canary did not check this long prompt in full.",
-          message: "Little Canary stopped this run because the prompt was not checked in full. This is not a finding. Send it in shorter parts.",
+          reason: "Little Canary did not check this prompt in full.",
+          message: "Little Canary stopped this run because the prompt was not checked in full. This is not a finding."
+            + ([...prompt].length > LONG_TEXT ? " Send it in shorter parts." : ""),
         };
       }
       if (verdict.safe === false) {

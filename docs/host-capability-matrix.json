@@ -187,7 +187,8 @@
       "caveats": [
         "Missing prompt text or a malformed completed result triggers an unavailable warning and the host continues. Install the V2 adapter from the source checkout. It writes fixed diagnostics to OpenCode server stderr. Use --print-logs in standalone CLI runs.",
         "Prompt screening is advisory. The adapter can replace supported text in a completed direct tool result after execution, including text returned by wait. Code Mode calls and the execute result are skipped. The adapter preserves structured output and non-text parts. It does not inspect tool arguments or prior conversation.",
-        "An allow needs degraded=false and both canary_status and analysis_status set to exercised to indicate completed inspection. An incomplete allow warns and continues. An explicit unsafe result still withholds covered tool text."
+        "An allow needs degraded=false and both canary_status and analysis_status set to exercised to indicate completed inspection. An incomplete allow warns and continues. An explicit unsafe result still withholds covered tool text.",
+        "The adapter waits 3 s, or 10.5 s for text over 4,000 characters, and tells the service. When the service could not check a text in full, a prompt continues with a warning that says so, and a tool result is withheld with a notice that says so. Neither is called rejected. Offline tests cover this. The runtime evidence above predates it."
       ]
     },
     {

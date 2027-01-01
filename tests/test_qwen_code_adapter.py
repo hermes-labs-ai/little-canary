@@ -79,7 +79,7 @@ def test_inspection_is_distinct_from_the_route(monkeypatch, verdict, inspection,
 
 
 @pytest.mark.parametrize("state, detail", [
-    ({"degraded": True, "canary_status": "failed"}, "the check of this long text did not finish"),
+    ({"degraded": True, "canary_status": "failed"}, "(the check of this text did not finish"),
     ({"degraded": False, "canary_status": "skipped_after_block"}, "the text is too long and its check did not start"),
 ])
 def test_a_text_stopped_unchecked_is_not_reported_as_a_finding(monkeypatch, state, detail):

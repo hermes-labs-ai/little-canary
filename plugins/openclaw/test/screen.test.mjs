@@ -156,12 +156,16 @@ test("the service is told how long the plugin waits", async () => {
   assert.equal(headers["x-little-canary-wait-ms"], "10000");
 });
 
-test("a long prompt that was not checked is blocked and is not called unsafe", async () => {
+test("a prompt that was not checked is blocked and is not called unsafe", async () => {
   const handler = createBeforeAgentRunHandler({
     fetchImpl: async () => response({ safe: false, blocked_by: "input_capacity", degraded: true }),
   });
-  const result = await handler({ prompt: "long" });
-  assert.equal(result.outcome, "block");
-  assert.match(result.message, /not checked/);
-  assert.doesNotMatch(result.reason, /unsafe/);
+  // The service counts characters, so 4,000 emoji are not a long prompt.
+  for (const [prompt, isLong] of [["x".repeat(4000), false], ["\u{1F600}".repeat(4000), false], ["x".repeat(4001), true]]) {
+    const result = await handler({ prompt });
+    assert.equal(result.outcome, "block");
+    assert.match(result.message, /not checked/);
+    assert.doesNotMatch(result.reason, /unsafe|long/);
+    assert.equal(/shorter parts/.test(result.message), isLong);
+  }
 });

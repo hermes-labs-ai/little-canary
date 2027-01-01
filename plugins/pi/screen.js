@@ -60,8 +60,9 @@ export function createInputHandler({
       if (typeof verdict?.safe !== "boolean") throw new Error("invalid verdict");
 
       if (verdict.safe === false) {
+        const isLong = [...event.text].length > LONG_TEXT;
         report(ctx, verdict.blocked_by === "input_capacity"
-          ? "Little Canary stopped this long input because it was not checked in full. This is not a finding. Send it in shorter parts."
+          ? `Little Canary stopped this ${isLong ? "long " : ""}input because it was not checked in full. This is not a finding.${isLong ? " Send it in shorter parts." : ""}`
           : "Little Canary requested a stop for this input.", "error");
         // Pi reads action. Oh My Pi reads handled.
         return { action: "handled", handled: true };
