@@ -103,8 +103,9 @@ upstream fixes it, and run `tests/test_hermes_gate_runner.py`.
   `hermes-gate review` uses Gate's bundled `hermes-gate-claude-review` adapter
   with an existing Claude Code subscription login. An unavailable reviewer
   holds review acceptance. In CI, LintLang runs from
-  `.github/workflows/lintlang.yml` and CodeRabbit reviews pull requests
-  directly. Hosted reviews are independent of the local material-review receipt.
+  `.github/workflows/lintlang.yml`. Maintainers verify the local reviewer in
+  the Mac receipt and follow [AGENTS.md](AGENTS.md#merge-and-release-ownership).
+  Contributors need no hosted review subscription.
 
 For this maintainer review route, install the CLI from the public source commit
 below in an isolated tool environment. The PyPI 0.1.7 artifact does not include
