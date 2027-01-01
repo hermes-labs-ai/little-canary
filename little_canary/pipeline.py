@@ -29,7 +29,12 @@ from .analyzer import BehavioralAnalyzer
 from .audit_logger import AuditLogger
 from .canary import CanaryProbe
 from .judge import LLMJudge
-from .openai_provider import OpenAICanaryProbe, OpenAILLMJudge
+from .openai_provider import (
+    OPENAI_API_BASE,
+    OpenAICanaryProbe,
+    OpenAILLMJudge,
+    _regional_openai_model,
+)
 from .structural_filter import StructuralFilter
 
 logger = logging.getLogger(__name__)
@@ -261,7 +266,9 @@ class SecurityPipeline:
 
     Providers:
         "ollama"  — (default) Local Ollama instance.
-        "openai"  — Endpoint implementing the expected OpenAI chat subset.
+        "openai"  — OpenAI API or a compatible endpoint. GPT-6 Luna is the default
+                    on the global and supported regional OpenAI API endpoints.
+                    Set an explicit canary_model for a compatible endpoint.
 
     Usage:
         # Block mode (default — Ollama)
@@ -305,7 +312,7 @@ class SecurityPipeline:
 
     def __init__(
         self,
-        canary_model: str = "qwen2.5:1.5b",
+        canary_model: str | None = None,
         ollama_url: str = "http://localhost:11434",
         canary_system_prompt: str | None = None,
         canary_timeout: float = 10.0,
@@ -369,8 +376,11 @@ class SecurityPipeline:
         # Layer 2: Canary probe
         self.canary_probe: OpenAICanaryProbe | CanaryProbe
         canary_kwargs: dict[str, Any]
+        openai_base = base_url or OPENAI_API_BASE
+        if canary_model is None:
+            regional_model = _regional_openai_model(openai_base) if provider == "openai" else None
+            canary_model = regional_model or "qwen2.5:1.5b"
         if provider == "openai":
-            openai_base = base_url or "https://api.openai.com/v1"
             canary_kwargs = {
                 "model": canary_model,
                 "api_key": api_key,
@@ -404,7 +414,6 @@ class SecurityPipeline:
         self.analyzer: OpenAILLMJudge | LLMJudge | BehavioralAnalyzer
         if judge_model:
             if provider == "openai":
-                openai_base = base_url or "https://api.openai.com/v1"
                 self.analyzer = OpenAILLMJudge(
                     model=judge_model,
                     api_key=api_key,
