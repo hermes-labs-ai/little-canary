@@ -10,7 +10,10 @@ Follow [the shared merge policy](AGENTS.md#merge-and-release-ownership).
 When Claude writes the change, hand the exact diff to Codex. When Codex
 writes it, review independently. Reuse verified evidence for the same head
 and target. Route missing evidence to the maintainer. The author cannot
-accept or merge their own work. Optional hosted reviews do not block delivery.
+accept or merge their own work. Missing optional hosted reviews do not
+block delivery. Resolve findings from every reviewer. Before merging, the
+independent controller records a verified disposition for each nonempty
+review body.
 
 ## Project Overview
 

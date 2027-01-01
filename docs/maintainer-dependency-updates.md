@@ -217,6 +217,8 @@ and required-check digests. It proves readiness only. Verify a separate
 Before release handback, verify the merged PR and destination ref on GitHub,
 confirm that the squash commit has the reviewed base as its parent and the
 tested tree, check attribution and verify fresh main CI on that commit.
+Merges by `GITHUB_TOKEN` normally do not trigger push workflows. The independent
+controller must verify main separately and hold release until CI is confirmed.
 Preserve the original decision with its original comparison.
 
 Every API call is bounded by 30 seconds or the remaining overall
@@ -305,13 +307,15 @@ gh run rerun <NOTIFICATION_RUN_ID> --repo hermes-labs-ai/little-canary
 The source run's head must still match the live PR. This two-workflow path becomes
 active only after the controller and its scripts exist on the default branch;
 offline tests do not certify a deployed privileged run. On first activation
-confirm the workflow token can read the target queue, repository permissions
-and publisher in the closing comment query. An unreadable field holds the run.
-Initial adoption requires the independent controller's main verification
-before release handback. Missing independent acceptance holds the job until
-a controller verifies the review. There is no
-timeout waiver. A rerun retains the source actor and is not a token-permission
-upgrade. A deployed 403 remains a hold for the independent controller to inspect.
+confirm the workflow token can read branch protection, the target queue,
+repository permissions and the publisher in the closing comment query.
+An unreadable field holds the run. If branch policy cannot be read before
+the guard logs its attempt, do not post acceptance or claim unattended
+readiness. Confirm the job stopped and no other writer is active. The
+independent controller may use the private route above with an authorized
+account that can verify the complete policy. Preserve all checks and holds.
+Missing independent acceptance holds the job. A rerun does not increase
+token permissions or waive the deadline.
 
 This is an executable guard in Dependabot and an instruction for Hermes sessions.
 Check live branch rules independently before integration. PR #155's timing remains a regression

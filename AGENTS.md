@@ -86,6 +86,8 @@ whether to merge. Claude reviews Codex changes and Codex reviews Claude
 changes. Use the existing independent review when it covers the exact PR head
 and live target. Do not request a second hosted review for the same work.
 The author must never provide their own acceptance or run the merge.
+Do not release from an authoring lane or bypass a hold to sustain forward
+momentum.
 
 Use the [maintainer procedure](docs/maintainer-dependency-updates.md#merge-and-release-ownership)
 to pass the verified decision to the trusted guard. Run from the repository root:
@@ -96,8 +98,9 @@ python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
 ```
 
 Hosted reviews are advisory unless required by an effective GitHub rule.
-Inspect all review bodies, comments and threads. Dispose every nonempty review
-body with verified evidence. A quota notice cannot supply independent review.
+Inspect all review bodies, comments and threads. Only the independent
+controller may post dispositions and must provide verified evidence for
+every nonempty review body. A quota notice cannot supply independent review.
 Preserve required checks and reviews, all explicit holds, unresolved findings,
 the 120-second quiet window and the final head-matched merge. Recheck after
 any change to the source or target. Before release handback retain the
