@@ -1,7 +1,9 @@
 import { checkText, screenMessage } from "../screen.js";
 
 const withheld = "[Little Canary withheld this tool result after the tool ran because the screening service rejected its text.]";
+const uncheckedNotice = "[Little Canary withheld this tool result after the tool ran because its text was too long and was not checked in full.]";
 const toolWarnings = {
+  unchecked: "Tool result withheld because it was not checked in full. This is not a finding.",
   block: "Tool result withheld before OpenCode sent it to the model.",
   flag: "Tool result flagged. OpenCode continued.",
   "flag-degraded": "Tool result flagged with incomplete screening coverage. OpenCode continued.",
@@ -39,13 +41,14 @@ async function screenToolResult(event) {
   if (!text) return;
 
   const verdict = await checkText(text, directScreening);
-  if (verdict === "block") {
+  if (verdict === "block" || verdict === "unchecked") {
+    const notice = verdict === "unchecked" ? uncheckedNotice : withheld;
     const next = { ...result };
-    if (output) next.output = withheld;
+    if (output) next.output = notice;
     if (Array.isArray(content)) {
-      next.content = content.map((part) => partHasText(part) ? { ...part, text: withheld } : part);
+      next.content = content.map((part) => partHasText(part) ? { ...part, text: notice } : part);
     } else if (typeof content === "string" && content) {
-      next.content = withheld;
+      next.content = notice;
     }
     event.result = next;
   }

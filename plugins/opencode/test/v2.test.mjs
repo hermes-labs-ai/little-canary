@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { LittleCanaryPlugin } from "../index.js";
 import plugin from "../v2/index.js";
 
 async function install(t, verdict) {
@@ -136,4 +137,20 @@ test("V2 warns and preserves completed events missing a result object", async (t
   assert.deepEqual(seen, []);
   assert.equal(warnings.length, 3);
   for (const line of warnings) assert.match(line, /Tool-result screening unavailable/);
+});
+
+test("both adapters withhold an unchecked tool result and say it was not checked", async (t) => {
+  const { after, warnings } = await install(t, { safe: false, blocked_by: "input_capacity", degraded: true });
+  const event = { status: "completed", tool: "read", result: { output: "long text" } };
+  await after(event);
+  // The first adapter leaves the proxy choice to the host, so it gets its own answer.
+  t.mock.method(globalThis, "fetch", async () => Response.json({ safe: false, blocked_by: "input_capacity" }));
+  const first = await LittleCanaryPlugin({});
+  const output = { output: "long text" };
+  await first["tool.execute.after"]({}, output);
+  for (const text of [event.result.output, output.output, ...warnings]) {
+    assert.match(text, /not checked/);
+    assert.doesNotMatch(text, /rejected|long text/);
+  }
+  assert.equal(warnings.length, 2);
 });

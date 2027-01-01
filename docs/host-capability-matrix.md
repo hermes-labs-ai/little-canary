@@ -52,6 +52,12 @@ prompt by default. Claude Code and Gemini CLI can instead deny it with
 `LITTLE_CANARY_FAILURE_MODE=deny`. The same command hook requires trust
 before it can run in Codex.
 
+For text over 4,000 characters the updated adapters wait up to 10 to 12 seconds
+and tell the service. In block mode the service stops such text at once, unless it
+runs with `--read-long-text`. In Codex this wait is untested, because the hook has not
+been seen to run there. OpenClaw's host outcome `pass` only means that the run
+continues. It does not show that a check was completed.
+
 These rules describe the current source. The installed-host observations
 below apply to the tested versions and controls. They do not establish that
 each host ran the updated coverage checks.
@@ -243,7 +249,8 @@ unsafe verdict. It does not separately screen prior conversation, files, tool
 results, or images. Pi runs registered extension commands before the `input`
 event; those commands bypass this check. Skill and prompt-template expansion
 happens after the event, so added content is not screened. Service failures
-pass through with a warning.
+pass through with a warning. A stop with `blocked_by: input_capacity` shows a
+notice that the message was not checked in full.
 
 #### Oh My Pi
 

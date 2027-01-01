@@ -145,3 +145,23 @@ test("does not request screening when the current prompt is unavailable", async 
   assert.deepEqual(await handler({ prompt: undefined }), { outcome: "pass" });
   assert.equal(called, false);
 });
+
+test("the service is told how long the plugin waits", async () => {
+  let headers;
+  const handler = createBeforeAgentRunHandler({ fetchImpl: async (_url, options) => {
+    headers = options.headers;
+    return response({ safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised" });
+  } });
+  await handler({ prompt: "hello" });
+  assert.equal(headers["x-little-canary-wait-ms"], "10000");
+});
+
+test("a long prompt that was not checked is blocked and is not called unsafe", async () => {
+  const handler = createBeforeAgentRunHandler({
+    fetchImpl: async () => response({ safe: false, blocked_by: "input_capacity", degraded: true }),
+  });
+  const result = await handler({ prompt: "long" });
+  assert.equal(result.outcome, "block");
+  assert.match(result.message, /not checked/);
+  assert.doesNotMatch(result.reason, /unsafe/);
+});

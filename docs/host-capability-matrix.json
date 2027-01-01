@@ -89,7 +89,8 @@
       "caveats": [
         "Screens the submitted prompt only. Tool results, tool arguments, and file contents read during the turn are never screened.",
         "A request body over 64 KiB is rejected by the loopback server with HTTP 413 and is therefore not screened at all.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny.",
+        "The hook waits 3 s, or 10.5 s for a prompt over 4,000 characters, and tells the service. LITTLE_CANARY_TIMEOUT_MS (100 to 10500) replaces both. A long prompt the service could not check in full is stopped with a notice that says so."
       ]
     },
     {
@@ -115,7 +116,8 @@
       "caveats": [
         "Screening requires explicit enablement in the installed extension's private configuration and a local Little Canary service.",
         "An exercised check covers the captured projection. Missing submitted text and expanded paste content represented only by a placeholder are uninspected. Files, previous turns and tool results are outside the captured projection.",
-        "An explicit safe=false blocks even when the inspection status is missing. A failed check, short HTTP response or allowed verdict with incomplete coverage reports unavailable inspection. The optional local status file reports inspection and routing separately."
+        "An explicit safe=false blocks even when the inspection status is missing. A failed check, short HTTP response or allowed verdict with incomplete coverage reports unavailable inspection. The optional local status file reports inspection and routing separately.",
+        "The hook waits up to 12 s and tells the service, which allows up to 10 s of it when it reads text over 4,000 characters. It does so with --read-long-text and in advisory mode. A long text the service could not check is blocked with a reason that says the check did not finish or did not start."
       ]
     },
     {
@@ -150,7 +152,8 @@
         "The stable chat.message hook has no typed input-rejection result. An unsafe service verdict warns but cannot stop the OpenCode turn.",
         "Current user-message text parts, string tool results, and text items or embedded resource.text in raw MCP results are screened. Returned HTML (including comments and hidden text), Markdown, and plain text are sent without stripping. Known advisory flags remain visible when screening coverage is degraded. These text and MCP boundary controls have offline adapter regressions; the runtime evidence above remains limited to string results on OpenCode 1.18.32. Earlier conversation, attachments, tool arguments, non-text results, and URI-only resources are outside this adapter. Resource URIs are never fetched. A file read is screened only after the tool returns its text.",
         "The tool-result hook cannot undo tool execution. Rejected string results are replaced before the next model request; service failures and bodies over the server's 64 KiB limit warn and continue with the original text. This row covers the OpenCode 1 adapter.",
-        "An allow needs degraded=false and both canary_status and analysis_status set to exercised to indicate completed inspection. An incomplete allow warns and continues. An explicit unsafe result still withholds covered tool text."
+        "An allow needs degraded=false and both canary_status and analysis_status set to exercised to indicate completed inspection. An incomplete allow warns and continues. An explicit unsafe result still withholds covered tool text.",
+        "The plugin waits 3 s, or 10.5 s for text over 4,000 characters, and tells the service. A long tool result the service could not check in full is withheld with a notice that says so."
       ]
     },
     {
@@ -210,7 +213,8 @@
       "caveats": [
         "Codex does not run a hook until its source is trusted. Until a maintainer approves the hook interactively, the plugin is installed and enabled but screens nothing, and Codex says nothing about it.",
         "The same limits as the Claude Code route apply: submitted prompt only, 64 KiB body ceiling.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny.",
+        "The hook shares the Claude Code waits: 3 s, or 10.5 s for a prompt over 4,000 characters. This describes the shipped source. Interception under Codex has not been observed."
       ]
     },
     {
@@ -235,7 +239,8 @@
       },
       "caveats": [
         "Denies one agent run at its pre-agent boundary. Tool calls made inside an allowed run are not screened.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. Short HTTP responses with bytes outstanding count as unavailable. The hook preserves any reported advisory flag in the incomplete-coverage notice. The command hook warns by default and can deny under LITTLE_CANARY_FAILURE_MODE=deny.",
+        "The hook waits 3 s, or 10.5 s for a prompt over 4,000 characters, and tells the service. LITTLE_CANARY_TIMEOUT_MS (100 to 10500) replaces both. A long prompt the service could not check in full is denied with a notice that says so."
       ]
     },
     {
@@ -264,7 +269,8 @@
         "The plugin needs a loopback service. An explicit safe=false blocks even with incomplete coverage. Service errors warn and allow the run.",
         "The service rejects HTTP request bodies over 64 KiB; this plugin passes those runs through unscreened.",
         "The non-bundled plugin needs hooks.allowConversationAccess enabled for its entry.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run."
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run.",
+        "The plugin waits up to 10 s and tells the service, which may use up to 9.5 s of it when it reads text over 4,000 characters. It does so with --read-long-text and in advisory mode. A long prompt the service could not check in full is blocked with a notice that says so. The host outcome `pass` means that the run continues. It does not show that a check was completed."
       ]
     },
     {
@@ -293,7 +299,9 @@
         "It does not separately inspect prior conversation, tool outputs, file reads, or images.",
         "The recommended advisory service policy flags without refusing input. Only an explicit unsafe verdict from a blocking service policy makes this extension handle the input before the model.",
         "Service errors, malformed verdicts, and over-limit request bodies pass through with a warning.",
-        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run. An advisory flag remains visible even when coverage is incomplete."
+        "An unsafe verdict with blocked_by=input_capacity stops the input with a notice that it was not checked in full. It is a limit, not a finding.",
+        "In 0.6.0 source, safe=true alone is insufficient. Coverage is incomplete unless degraded=false and both canary_status and analysis_status are exercised. The adapter warns and allows the run. An advisory flag remains visible even when coverage is incomplete.",
+        "The extension waits 3 s, or 10.5 s for input over 4,000 characters, and tells the service."
       ]
     },
     {

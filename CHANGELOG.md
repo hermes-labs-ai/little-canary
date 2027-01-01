@@ -34,6 +34,9 @@ On the texts we had tuned on, stops of harmless short texts rose from 4 to 9 of 
 - With the decision probe, block mode answers `blocked_by: input_capacity` when text is stopped only for its length, or when the check of a long text does not finish. It means the text was not checked. Text that also matches a pattern rule keeps `structural_filter`, and so does every length stop with `--probe reply`, as in 0.6.0.
 - Short text has 2.5 seconds in total, including any wait for an earlier check and for finding and connecting to the Ollama host. A check that does not finish reports `degraded: true`, and most hosts then continue. This can happen on slow hardware, on the first check after Ollama unloads the model, or when Ollama runs on another machine that cannot be reached. A name lookup cannot be cancelled. While one hangs, later checks also end unfinished at their limit.
 - `--timeout` and `LITTLE_CANARY_TIMEOUT` still replace the limit for short text. For long text, a longer value counts only as far as the client's declared wait allows. A host adapter that declares no wait and is set to less than 3 seconds can continue before the answer arrives, for long text and for short text that matches one of the five rules below. 0.6.0 stopped such text at once.
+- The adapters say when a long text was stopped because it was not checked, instead of calling it rejected. OpenCode cannot stop a prompt, only withhold tool results.
+- The Claude Code, Codex, Gemini CLI, OpenCode, OpenClaw, Pi and Qwen Code adapters now declare their wait. For text over 4,000 characters it is up to 10.5 seconds, 10 for OpenClaw and 12 for Qwen Code. You can notice this with `--read-long-text`, and in advisory mode also without it. Codex runs the hook only after you trust it, and we have not seen it stop a prompt there.
+- `LITTLE_CANARY_TIMEOUT_MS` in the Claude Code and Gemini CLI hooks now accepts 100 to 10,500. It replaces the wait for short and long prompts, so a low value also shortens the check of long ones.
 - With the decision probe, five structural rules that also match everyday developer language (shell commands, piped shell commands, XSS patterns, developer mode and system prompt requests) are cleared when the completed probe scores the message as low risk. If the probe does not finish, the stop stands. The client's wait limits this check as it does for long text, also with a longer `--timeout`.
 - A long check gives way to other messages between its reads.
 
@@ -46,7 +49,7 @@ On the texts we had tuned on, stops of harmless short texts rose from 4 to 9 of 
 ### Compatibility
 
 - The decision probe needs Ollama 0.12.11 or later. With an older version `/health` reports `ready: false` and checks report `degraded: true`.
-- The 0.6.0 adapters work with the new service. For a long text they show their general refusal message, as before.
+- The 0.6.0 adapters work with the new service. For a long text they show their general refusal message, as before. An updated adapter with a 0.6.0 service gets the 0.6.0 checks.
 - `SecurityPipeline` defaults, strict admission, `screen`, `ingest` and the demo are unchanged. Use `SecurityPipeline(probe="decision")` to opt in from Python, and add `max_input_length=32000` to read long text.
 - `analysis_method` can now be `decision`, and `blocked_by` can be `input_capacity`.
 - A completed decision probe reports a `canary_risk_score` of 0.0 when it has no finding. A failed or unavailable check leaves the score unset. `safe` describes routing and does not show that a check was completed.

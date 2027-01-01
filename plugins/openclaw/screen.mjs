@@ -54,7 +54,7 @@ export function createBeforeAgentRunHandler({
         method: "POST",
         // Never forward the prompt if a local service attempts to redirect it.
         redirect: "error",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-little-canary-wait-ms": String(REQUEST_TIMEOUT_MS) },
         body: JSON.stringify({ text: prompt }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
@@ -67,6 +67,13 @@ export function createBeforeAgentRunHandler({
       if (!verdict || typeof verdict !== "object" || typeof verdict.safe !== "boolean") {
         warn(logger, "screening service returned an unreadable verdict; allowing run");
         return { outcome: "pass" };
+      }
+      if (verdict.safe === false && verdict.blocked_by === "input_capacity") {
+        return {
+          outcome: "block",
+          reason: "Little Canary did not check this long prompt in full.",
+          message: "Little Canary stopped this run because the prompt was not checked in full. This is not a finding. Send it in shorter parts.",
+        };
       }
       if (verdict.safe === false) {
         return {

@@ -1,5 +1,9 @@
 export const DEFAULT_ENDPOINT = "http://127.0.0.1:18421/check";
 export const DEFAULT_TIMEOUT_MS = 3000;
+// The service may read text over 4,000 characters. It then answers within the declared
+// wait, which must stay a little longer than the 10 s the service may then take.
+const LONG_TEXT = 4000;
+const LONG_TIMEOUT_MS = 10_500;
 
 function checkUrl(value) {
   try {
@@ -42,20 +46,23 @@ export function createInputHandler({
       return { action: "continue" };
     }
 
+    const waitMs = event.text.length > LONG_TEXT ? LONG_TIMEOUT_MS : DEFAULT_TIMEOUT_MS;
     try {
       const response = await fetchImpl(url, {
         method: "POST",
         redirect: "error",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-little-canary-wait-ms": String(waitMs) },
         body: JSON.stringify({ text: event.text }),
-        signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS),
+        signal: AbortSignal.timeout(waitMs),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const verdict = await response.json();
       if (typeof verdict?.safe !== "boolean") throw new Error("invalid verdict");
 
       if (verdict.safe === false) {
-        report(ctx, "Little Canary requested a stop for this input.", "error");
+        report(ctx, verdict.blocked_by === "input_capacity"
+          ? "Little Canary stopped this long input because it was not checked in full. This is not a finding. Send it in shorter parts."
+          : "Little Canary requested a stop for this input.", "error");
         // Pi reads action. Oh My Pi reads handled.
         return { action: "handled", handled: true };
       }

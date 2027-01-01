@@ -14,6 +14,9 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 DEFAULT_ENDPOINT = "http://127.0.0.1:18421/check"
 DEFAULT_TIMEOUT_MS = 3000
+# When the service reads text over 4,000 characters, it may take 10 s of the declared wait.
+LONG_TEXT = 4000
+LONG_TIMEOUT_MS = 10500
 MAX_HOOK_INPUT_BYTES = 1024 * 1024
 MAX_RESPONSE_BYTES = 64 * 1024
 DIRECT_OPENER = build_opener(ProxyHandler({}))
@@ -61,9 +64,9 @@ def _settings(env: dict[str, str]) -> tuple[str, int]:
     try:
         timeout_ms = int(env.get("LITTLE_CANARY_TIMEOUT_MS", str(DEFAULT_TIMEOUT_MS)))
     except ValueError as exc:
-        raise ValueError("timeout must be an integer from 100 to 5000 milliseconds") from exc
-    if not 100 <= timeout_ms <= 5000:
-        raise ValueError("timeout must be an integer from 100 to 5000 milliseconds")
+        raise ValueError("timeout must be an integer from 100 to 10500 milliseconds") from exc
+    if not 100 <= timeout_ms <= LONG_TIMEOUT_MS:
+        raise ValueError("timeout must be an integer from 100 to 10500 milliseconds")
 
     return endpoint, timeout_ms
 
@@ -103,10 +106,12 @@ def evaluate(
     if not isinstance(prompt, str):
         return _failure("prompt was not a string", failure_mode)
 
+    if len(prompt) > LONG_TEXT and "LITTLE_CANARY_TIMEOUT_MS" not in env:
+        timeout_ms = LONG_TIMEOUT_MS
     request = Request(
         endpoint,
         data=json.dumps({"text": prompt}).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", "X-Little-Canary-Wait-Ms": str(timeout_ms)},
         method="POST",
     )
     try:
@@ -126,6 +131,12 @@ def evaluate(
         return _failure(type(exc).__name__, failure_mode)
 
     safe = verdict.get("safe")
+    if safe is False and verdict.get("blocked_by") == "input_capacity":
+        return _output(
+            "deny",
+            "Little Canary stopped this long prompt because it was not checked in full. "
+            "This is not a finding. Send it in shorter parts."
+        )
     if safe is False:
         return _output("deny", "Little Canary rejected this prompt before the Gemini agent started.")
     if safe is not True:

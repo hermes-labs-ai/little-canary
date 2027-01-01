@@ -57,3 +57,24 @@ test("degraded coverage preserves known advisory flag", async () => {
   assert.match(warning, /flagged/);
   assert.match(warning, /coverage is incomplete/);
 });
+
+test("long text gets a longer wait, which the service is told", async (t) => {
+  const waits = [];
+  t.mock.method(AbortSignal, "timeout", (ms) => { waits.push(ms); return new AbortController().signal; });
+  const declared = [];
+  const fetchImpl = async (_url, options) => {
+    declared.push(options.headers["x-little-canary-wait-ms"]);
+    return reply({ safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised" });
+  };
+  for (const text of ["hello", "x".repeat(4000), "x".repeat(4001)]) await screenMessage(text, { fetchImpl });
+  assert.deepEqual(waits, [3000, 3000, 10500]);
+  assert.deepEqual(declared, ["3000", "3000", "10500"]);
+});
+
+test("a long message that was not checked is not called rejected", async () => {
+  const warning = await screenMessage("inspect this", { fetchImpl: async () => reply({
+    safe: false, blocked_by: "input_capacity",
+  }) });
+  assert.match(warning, /not checked/);
+  assert.doesNotMatch(warning, /rejected/);
+});

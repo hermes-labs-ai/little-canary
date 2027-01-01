@@ -29,7 +29,8 @@ claude plugin install little-canary@hermes-labs
 The plugin contains the hook adapter, not the Python service or model weights.
 It uses `http://127.0.0.1:18421/check` by default. You can set
 `LITTLE_CANARY_ENDPOINT` to another HTTP loopback `/check` URL and
-`LITTLE_CANARY_TIMEOUT_MS` to 100–5000 milliseconds.
+`LITTLE_CANARY_TIMEOUT_MS` to 100–10500 milliseconds. Without it the hook waits up to
+3 seconds, or 10.5 seconds for a prompt over 4,000 characters.
 
 ## Coverage and data handling
 
