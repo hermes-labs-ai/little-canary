@@ -6,14 +6,10 @@ task state forward only when the user explicitly asks.
 
 ## Pull request review
 
-Follow [the shared merge policy](AGENTS.md#merge-and-release-ownership).
-When Claude writes the change, hand the exact diff to Codex. When Codex
-writes it, review independently. Reuse verified evidence for the same head
-and target. Route missing evidence to the maintainer. The author cannot
-accept or merge their own work. Missing optional hosted reviews do not
-block delivery. Resolve findings from every reviewer. Before merging, the
-independent controller records a verified disposition for each nonempty
-review body.
+Follow [AGENTS.md](AGENTS.md#merge-and-release-ownership). Hand Claude
+changes to Codex and independently review Codex changes on the exact
+comparison. Never accept or merge your own work. Missing optional reviews
+do not block delivery. Resolve actual findings from every reviewer.
 
 ## Project Overview
 

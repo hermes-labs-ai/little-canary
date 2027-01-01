@@ -81,31 +81,31 @@ python -m build
 
 ## Merge and release ownership
 
-The author may push and update the PR. An independent controller decides
-whether to merge. Claude reviews Codex changes and Codex reviews Claude
-changes. Use the existing independent review when it covers the exact PR head
-and live target. Do not request a second hosted review for the same work.
-The author must never provide their own acceptance or run the merge.
-Do not release from an authoring lane or bypass a hold to sustain forward
-momentum.
-
-Use the [maintainer procedure](docs/maintainer-dependency-updates.md#merge-and-release-ownership)
-to pass the verified decision to the trusted guard. Run from the repository root:
-
-```bash
-python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
-  --pr <NUMBER> --head <SHA> --review-file <ABSOLUTE_PRIVATE_RECEIPT_PATH> --merge
-```
-
-Hosted reviews are advisory unless required by an effective GitHub rule.
-Inspect all review bodies, comments and threads. Only the independent
-controller may post dispositions and must provide verified evidence for
-every nonempty review body. A quota notice cannot supply independent review.
-Preserve required checks and reviews, all explicit holds, unresolved findings,
-the 120-second quiet window and the final head-matched merge. Recheck after
-any change to the source or target. Before release handback retain the
-read-only guard result from the open PR, then verify the actual merge commit,
-parent, tree and fresh main CI after integration.
+The authoring session may push, open, and update a PR, but must not decide or
+execute its merge. Hand the final diff and exact head SHA to a separate reviewer
+and merge controller. That controller reads full review bodies and threads, then
+runs `python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary
+--pr <NUMBER> --head <SHA> --review-file <ABSOLUTE_PATH> --merge` from trusted
+main only after independent acceptance on this exact head and live target.
+Claude reviews Codex work and Codex reviews Claude work. Reuse verified
+reviews while both commits match. The author cannot accept their own work.
+Require passing checks, no visible pending reviews or changes requested,
+zero unresolved threads (including outdated ones), explicit controller disposition
+of every nonempty review body, and 120 seconds of observed stable head and review
+activity. GitHub hides other users' private draft reviews; this guard cannot prove
+they do not exist. Hosted submissions are advisory unless required. Do not
+credit a refusal or request a second optional review. Inspect all comments,
+resolve findings and honor applicable holds.
+The controller posts dispositions in native PR comments bound to the exact head,
+review ID and digest, with evidence. The authoring session must not post controller
+dispositions. Read the format and trust limits in the maintainer guide. The guard
+rechecks complete review activity immediately before its head-matched merge; the
+GitHub API does not offer an atomic condition on review state for that merge.
+Its deadline bounds CLI requests and fails closed; a successful bot check is
+insufficient. Retain the read-only result (omit `--merge`) on the open PR.
+Before release handback verify the squash parent, tree and fresh main CI. See
+`docs/maintainer-dependency-updates.md` for the procedure. Do not release from an
+authoring lane or bypass a hold to sustain forward momentum.
 
 ## Definition of done
 
