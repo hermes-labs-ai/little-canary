@@ -94,10 +94,10 @@ authorship and separation in `evidence`. Hold if uncertain. Keep files
 inaccessible to authors. Save `review-<sha256>.json` beside the decision.
 Set the decision's `native_review_sha256` to that lowercase file digest.
 
-Omit `directory_id` for read-only checks. After success, reconcile activity.
-Issue a separate merge decision citing that result in `evidence`. Reuse
-review only for unchanged comparison and authorization. Set `directory_id`
-from the canonical private directory.
+After read-only success reconcile activity. Reuse review only for unchanged
+comparison and authorization. In a separate merge decision cite the result
+in `evidence`. Add its `review_digest`, even on recovery or empty history,
+and `directory_id` from the canonical private directory.
 
 ```bash
 python3 -c 'import os,sys; s=os.stat(sys.argv[1]); print(f"{s.st_dev}:{s.st_ino}")' "$PRIVATE_DIRECTORY"
@@ -112,8 +112,8 @@ check before reissuing.
 ### Unattended Dependabot review
 
 Actions requires `--merge` without `--review-file` and a verified same-repo
-Dependabot PR targeting the default branch. Never post private files.
-Start a PR comment with this marker, then JSON with `"maker": "dependabot"` on the next line.
+Dependabot PR to the default branch. Start a PR comment with this marker
+then JSON with `"maker": "dependabot"` on the next line.
 
 ```text
 <!-- little-canary-independent-review/v1 -->
@@ -122,43 +122,41 @@ Start a PR comment with this marker, then JSON with `"maker": "dependabot"` on t
 Follow [dispatch steps](#automation-retries-and-limits). Copy
 `"run_id": "<GITHUB_RUN_ID>"`, `"run_attempt": "<GITHUB_RUN_ATTEMPT>"`
 and `"announcement": "<LOGGED_ID>"` from the live controller log. Hold if
-unreadable. Each guard issues a public ID and verifies repository,
-workflow, job and default-branch revision. Decide after all observed
-comments. Restarts cannot recover vanished objections. Waiting and the 120-second
-quiet window share 15 minutes.
+unreadable. Each guard issues a public ID and verifies repository, workflow,
+job and default-branch commit. Restarts lose vanished objections. Waiting
+and the quiet window share 15 minutes.
 
-- **Evidence.** Omit private paths, `controller`, `native_review_sha256`,
-  `sessions`, `directory_id`, `activity_digest` and `recovery_comment`, even
-  if null. On tied timestamps inspect and post a later decision.
-- **Publisher.** Verify a non-author owner, member or collaborator with
-  write access at publication. The guard sees current access only. Check across runs.
-  Revocation stops the attempt. Inspect history and issue a fresh
-  record even if access returns.
-- **Decision.** Dispositions come first. Only the latest marker by GitHub
-  creation time counts. Require a valid record for the exact comparison.
+- Never post private files, paths or fields, even null. Omit `controller`,
+  `native_review_sha256`, `sessions`, `directory_id`, `review_digest`,
+  `activity_digest` and `recovery_comment`.
+- Verify a non-author owner, member or collaborator with write access.
+  The guard sees current access only. Check history for revocation.
+  It stops the attempt and requires fresh
+  acceptance even after reinstatement.
+- Finish dispositions first. The latest marker must match this comparison.
+  Post after all observed comments. Inspect ties and post a later decision.
   Withdraw with a new `"decision": "HOLD"`. Never edit or delete records.
-- **Discussion.** Read everything immediately before and after posting.
-  Post HOLD for missed activity. At or after acceptance inspect new issue
-  or inline comments, edits and observed deletions, even on resolved threads
-  or bot summaries, then decide afresh. Deletion events omit the text.
+- Read discussion immediately before and after posting. Post HOLD for
+  missed activity. Inspect new issue or inline comments, edits and
+  deletions even on resolved threads or bot summaries. Decide afresh.
+  Deletion events omit the text.
 
 ### Recover a private decision
 
-Inspect edits and deletions. Resolve objections. Hold on uncertainty.
-Never combine these fields. Omit both without activity.
+Inspect history. Resolve objections. Hold on uncertainty. Never combine
+these fields. Omit both without activity.
 
-- **No marker.** Finish dispositions. Include the read-only guard's
-  `activity_digest` for comments or deletions and inspection `evidence`.
-  Issue comments and inline replies invalidate stale digests.
-- **Visible marker.** The same controller posts a fresh marker with `repo`,
-  `pr`, `head`, `branch`, `base`, public `evidence` explaining the correction
-  and `"decision": "LOCAL_ONLY"`. This grants no approval. Link it in a
-  fresh private decision via `"recovery_comment": "<GRAPHQL_COMMENT_ID>"`.
+- **No marker.** After dispositions cite inspection `evidence` and the
+  guard's `activity_digest` for comments, replies or deletions.
+- **Visible marker.** The same controller posts `repo`, `pr`, `head`,
+  `branch`, `base`, public correction `evidence` and `"decision": "LOCAL_ONLY"`
+  under a new marker. This grants no approval. Link it in a fresh private
+  decision via `"recovery_comment": "<GRAPHQL_COMMENT_ID>"`.
 
 ### Handle findings from any reviewer
 
-Read comments, threads and reviews. Record quota refusals as unavailable.
-Explain no-action decisions for refusals in review bodies.
+Treat quota refusals as unavailable. Explain no-action dispositions for
+refusals in review bodies.
 
 Every nonempty review body also holds readiness until the controller explicitly
 disposes it. The guard does not guess whether free-form English contains a

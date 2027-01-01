@@ -603,7 +603,8 @@ def test_duplicate_decision_fields_hold_both_routes(monkeypatch, tmp_path):
 def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatch, tmp_path, capsys, route, cli_clock):
     if route == "local":
         mock_github(monkeypatch)
-        args = merge_command(monkeypatch, write_receipt(tmp_path, merge=True))
+        receipt = write_receipt(tmp_path, merge=True, review_digest=guard.review_digest(snapshot()))
+        args = merge_command(monkeypatch, receipt)
     else:
         older = dict(native_comment(decision="HOLD"), id="old", createdAt="2026-12-31T11:59:00Z")
         current = native_comment()
@@ -639,7 +640,7 @@ def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatc
         assert proof["quiet_seconds"] == 120 and not proof["merged"]
 
 
-@pytest.mark.parametrize("key", ["directory_id", "activity_digest", "recovery_comment",
+@pytest.mark.parametrize("key", ["directory_id", "review_digest", "activity_digest", "recovery_comment",
                                  "controller", "native_review_sha256", "sessions"])
 @pytest.mark.parametrize("value", [None, "unrelated"])
 def test_public_records_never_mix_private_fields(monkeypatch, key, value):
@@ -752,15 +753,13 @@ def test_preflight_disappearance_before_full_snapshot_stops_attempt(monkeypatch,
     assert "removed" in capsys.readouterr().err
 
 
-def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkeypatch, tmp_path, capsys, cli_clock):
+@pytest.mark.parametrize("field", [*guard.CONNECTIONS, "comment_activity", "deletion", "reviewDecision"])
+def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkeypatch, tmp_path, capsys, cli_clock, field):
     receipt = write_receipt(tmp_path)
-    comments = []
+    state = ready_state()
 
     def observe(*a, **kw):
-        state = ready_state()
-        state["comment_activity"] = list(comments)
-        state["acceptance"] = acceptance(state, receipt)
-        return state
+        return dict(state, acceptance=acceptance(state, receipt))
 
     monkeypatch.setattr(guard, "snapshot", observe)
     monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("stale decision reached dispatch"))
@@ -771,13 +770,15 @@ def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkey
     assert guard.main() == 0
     assert list(tmp_path.iterdir()) == [receipt]
     dry = receipt.rename(tmp_path / "read.json")
-    original = write_receipt(tmp_path, merge=True, evidence="Verified dry run").read_bytes()
+    digest = json.loads(capsys.readouterr().out)["review_digest"]
+    original = write_receipt(tmp_path, merge=True, review_digest=digest).read_bytes()
     assert guard.main() == 1  # unclaimed merge decision cannot poll
     assert cli_clock.time == 120 and set(tmp_path.iterdir()) == {dry, receipt}
     args.append("--merge")
-    comments.append({"id": 1, "body": "Please hold."})
+    state[field] = {"reviews": [], "deletion": {"id": 1}, "reviewDecision": "APPROVED"}.get(field, [{"id": 1, "body": "Hold"}])
     assert guard.main() == 1
-    comments.clear()
+    assert "Review state changed" in capsys.readouterr().err
+    state = ready_state()
     assert guard.main() == 1
     assert "already used" in capsys.readouterr().err
     assert receipt.read_bytes() == original
@@ -1083,7 +1084,7 @@ def test_incomplete_review_data_fails_closed(monkeypatch, connection, failure):
         return {"data": {"repository": repo}}
     monkeypatch.setattr(guard, "gh_json", gh)
     with pytest.raises(ValueError, match="GraphQL returned errors|Incomplete review pagination"):
-        snapshot()
+        guard.snapshot("owner/repo", 155, HEAD)
 
 
 def test_no_hosted_submission_or_optional_invite_is_needed():
@@ -1378,7 +1379,7 @@ def test_fresh_private_review_can_acknowledge_inspected_non_marker_activity(monk
         state["comments"] = [dict(native_comment(), body="Corrected spelling", lastEditedAt="now")]
     else:
         state["deletion"] = {"createdAt": "now", "id": "event"}
-    state["acceptance"] = acceptance(state, write_receipt(tmp_path))
+    state["acceptance"] = guard.independent_review(state, review_file=write_receipt(tmp_path))
     assert state["acceptance"] is None
     digest = state["activity_digest"]
     assert any(digest in reason for reason in guard.holds(state))
@@ -1386,12 +1387,12 @@ def test_fresh_private_review_can_acknowledge_inspected_non_marker_activity(monk
         guard.wait_until_ready(lambda: state, 120, 900, now=lambda: 0,
                                sleep=lambda _: pytest.fail("inspection needed before polling"))
     receipt = write_receipt(tmp_path, activity_digest=digest, evidence="Independently inspected corrected spelling")
-    assert acceptance(state, receipt)["reviewer"] == "codex"
+    assert guard.independent_review(state, review_file=receipt)["reviewer"] == "codex"
     state["comments"].append(dict(native_comment(), id="new", body="Do not merge"))
-    assert acceptance(state, receipt) is None
+    assert guard.independent_review(state, review_file=receipt) is None
     state["comments"].pop()
     state["deletion"] = {"createdAt": "now", "id": "next-event"}
-    assert acceptance(state, receipt) is None
+    assert guard.independent_review(state, review_file=receipt) is None
 
 @pytest.mark.parametrize("conclusion", ["SKIPPED", "NEUTRAL"])
 def test_required_coverage_check_must_exercise_success(conclusion):

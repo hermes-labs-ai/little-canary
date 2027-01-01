@@ -103,10 +103,9 @@ All error paths (Ollama down, timeout, HTTP error, parse failure) return `should
 ## Common Tasks
 
 ### Reviewing a pull request
-Follow [AGENTS.md](AGENTS.md#merge-and-release-ownership). Hand Claude
-changes to Codex and independently review Codex changes on the exact
-comparison. Never accept or merge your own work. Missing optional reviews
-do not block delivery. Resolve actual findings from every reviewer.
+Follow [AGENTS.md](AGENTS.md#merge-and-release-ownership). Hand exact
+Claude changes to Codex. Review Codex independently. Never accept or
+merge your own work. Optional reviews may be absent. Resolve all findings.
 
 ### Adding a new structural filter pattern
 Edit `structural_filter.py` -> `_build_patterns()`. Add a tuple `(regex_string, reason_string)` to the `raw_patterns` list.

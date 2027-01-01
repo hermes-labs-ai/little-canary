@@ -362,7 +362,7 @@ def _snapshot(repo, number, head, *, deadline=None, review_file=None):
     return result
 
 
-def fingerprint(state):
+def fingerprint(state: Any) -> str:
     return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
 
 
@@ -509,9 +509,16 @@ class ReviewSessions:
                 and bool(re.fullmatch("[0-9a-f]{64}", self.completion_sha256)))
 
 
+def review_digest(state: Record) -> str:
+    return fingerprint({k: state[k] for k in ("repo", "pr", "head", "branch", "base", "reviewDecision", "deletion")}
+                       | {k: sorted(map(fingerprint, state[k])) for k in (*CONNECTIONS, "comment_activity")})
+
+
 def _local_review(state: Record, path: Path) -> tuple[Record, Record | None]:
     """Shared accounts require a separate, controller-verified review record."""
     record = private_receipt(path, polling=True)
+    if "directory_id" in record and record.get("review_digest") != review_digest(state):
+        raise ValueError("Review state changed. Repeat read-only inspection")
     accepted = validate_acceptance(state, record)
     if not accepted:
         return record, None
@@ -550,7 +557,7 @@ def marker_record(comment: Record) -> Record | None:
         record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
     except ValueError:
         return None
-    if not isinstance(record, dict) or {"directory_id", "activity_digest", "recovery_comment",
+    if not isinstance(record, dict) or {"directory_id", "review_digest", "activity_digest", "recovery_comment",
                                         "controller", "native_review_sha256", "sessions"}.intersection(record):
         return None
     return record
@@ -647,16 +654,12 @@ def independent_review(state: Record, *, deadline: float | None = None, review_f
         return None
     if recovery:
         return None
-    # Bind private decisions to the controller's inspected history.
+    digest = None
     if comments or deletion or inline:
         digest = fingerprint({"deletion": deletion, "comments": sorted(map(fingerprint, comments)),
                               "inline": sorted(map(fingerprint, inline))})
-        state["activity_digest"] = digest
-        if not local or inspected != digest:
-            return None
-    elif inspected is not None:
-        return None
-    return local
+    state["activity_digest"] = digest
+    return local if inspected == digest else None
 
 
 def matches_comparison(state: Record, record: Record | None) -> bool:
@@ -896,7 +899,7 @@ def main():
         print(json.dumps(public_proof(state, args.quiet_seconds, merged)))
         return 0
     print(json.dumps({"head": args.head, "merged": merged is not None, "integration": merged,
-                      "acceptance": state["acceptance"], "base": state["base"],
+                      "acceptance": state["acceptance"], "base": state["base"], "review_digest": review_digest(state),
                       "unresolved_threads": sum(not thread["isResolved"] for thread in state["reviewThreads"]),
                       "quiet_seconds": args.quiet_seconds,
                       "reviews": [{"id": review["id"], "digest": fingerprint(review),

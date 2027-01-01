@@ -86,16 +86,15 @@ execute its merge. Hand the final diff and exact head SHA to a separate reviewer
 and merge controller. That controller reads full review bodies and threads, then
 runs `python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary
 --pr <NUMBER> --head <SHA> --review-file <ABSOLUTE_PATH> --merge` from trusted
-main only after independent acceptance on this exact head and live target.
-Claude reviews Codex work and Codex reviews Claude work. Reuse verified
-reviews while both commits match. The author cannot accept their own work.
+main after independent acceptance of this head and target. Claude reviews
+Codex and vice versa. Reuse review only on unchanged commits. No self-approval.
 Require passing checks, no visible pending reviews or changes requested,
 zero unresolved threads (including outdated ones), explicit controller disposition
 of every nonempty review body, and 120 seconds of observed stable head and review
 activity. GitHub hides other users' private draft reviews; this guard cannot prove
-they do not exist. Hosted submissions are advisory unless required. Do not
-credit a refusal or request a second optional review. Inspect all comments,
-resolve findings and honor applicable holds.
+they do not exist. Hosted reviews are advisory unless required. Never credit
+refusals or repeat optional requests. Read comments, resolve findings and
+honor holds.
 The controller posts dispositions in native PR comments bound to the exact head,
 review ID and digest, with evidence. The authoring session must not post controller
 dispositions. Read the format and trust limits in the maintainer guide. The guard
