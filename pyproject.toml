@@ -73,6 +73,7 @@ little-canary = "little_canary.cli:main"
 little-canary = "little_canary.hermes_agent_plugin"
 
 [project.urls]
+Demo = "https://github.com/hermes-labs-ai/little-canary#replay-two-saved-replies"
 Homepage = "https://littlecanary.ai"
 "Hermes Labs" = "https://hermes-labs.ai/little-canary"
 Repository = "https://github.com/hermes-labs-ai/little-canary"
