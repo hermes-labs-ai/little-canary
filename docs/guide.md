@@ -244,6 +244,7 @@ Choose your host below. For integrations that use loopback HTTP, run the local s
 | Host | Integration | Can it block the turn? |
 | --- | --- | --- |
 | **Claude Code** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/claude-code) screens `UserPromptSubmit` | Yes |
+| **Codex CLI** | [Prompt hook](#codex-cli-install) requires explicit trust | Untrusted hooks screen nothing. Blocking after trust is unverified. |
 | **OpenCode** | [Plugin](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/opencode) warns on submitted text. [OpenCode 2](../plugins/opencode/v2/) requires the source adapter | No. Prompt warnings allow the turn. Rejected tool text can be withheld after execution |
 | **Pi** | [Extension](https://github.com/hermes-labs-ai/little-canary/tree/main/plugins/pi) screens submitted `input` | Yes — when the service returns an unsafe verdict |
 | **Gemini CLI** | [Extension](#gemini-cli-install) screens `BeforeAgent`; install below | Yes — denies the run before the loop starts |
@@ -303,3 +304,123 @@ is installed separately. See the
 for verification, catalog discovery, model selection, and hook limits.
 
 </details>
+
+### Codex CLI install
+
+**An installed hook can silently skip every prompt.** In a fresh Codex CLI
+0.179.0 profile, `codex exec` sent a synthetic prompt to a local test provider
+without contacting the screening service. The plugin showed
+`installed, enabled` but the hook had no trust approval.
+
+1. Check that Codex can run `python3` (3.9+). Start the [local screening
+   service](#screen-your-own-input) separately with `--mode block` if you
+   want it to reject inputs. The default mode is advisory. Check `/health` for
+   `ready: true`. The plugin includes neither the service nor a model.
+2. Install from the [shared catalog](https://github.com/hermes-labs-ai/plugins).
+   If `hermes-labs` already exists, check its source first. For the same
+   Git catalog (`hermes-labs-ai/plugins`), replace the first command with
+   `codex plugin marketplace upgrade hermes-labs` to refresh the listing.
+   This can also update installed plugins from that catalog.
+   If the source differs, stop and leave that marketplace in place.
+
+   ```bash
+   codex plugin marketplace add hermes-labs-ai/plugins
+   codex plugin add little-canary@hermes-labs
+   codex plugin list
+   ```
+
+3. In interactive Codex, open `/hooks` and inspect Little Canary's
+   `UserPromptSubmit` command. Read the local script it runs in the
+   installed plugin directory before deciding whether to trust it.
+   The 0.6.0 hook sends just the current prompt to
+   `http://127.0.0.1:18421/check` by default.
+   Check where your service sends model requests. History, files, tool
+   calls and tool results are outside this check.
+   If you verified the code and want to opt in, select the Little Canary
+   hook in `/hooks` and choose to trust it. Otherwise leave it untrusted.
+   Codex skips the hook until you grant trust.
+4. [Observe one synthetic turn](#observe-one-synthetic-turn) before relying
+   on the hook. A direct `curl` check tests only the service.
+
+After each plugin update, repeat steps 3 and 4. Codex
+[skips changed hooks until you review and trust them](https://developers.openai.com/codex/hooks/#review-and-trust-hooks),
+even when only the bundled script changed.
+
+With plugin 0.6.0, a `safe: false` verdict makes the script request a block.
+If the service is down, times out (3 seconds by default) or allows a prompt
+with incomplete screening, the script returns a warning and allows the
+prompt by default. Set `LITTLE_CANARY_FAILURE_MODE=deny` in
+the environment that starts Codex to request a block on those failures.
+This setting cannot help if the hook never runs. We tested a simulated
+rejection and a stopped service directly. We did not test trusted execution
+or enforcement in Codex.
+
+#### Observe one synthetic turn
+
+`little-canary serve` doesn't print successful checks. A clean allow can
+also leave Codex silent. For a test with Little Canary 0.6.0 and the local
+Ollama setup above, save this as `observe.py`. Run `python3 observe.py`
+in the environment where you installed Little Canary.
+It starts a separate loopback service on a free port. This example uses
+the 0.6.0 response handler to show only status, coverage and the advisory
+flag. The observer does not print the prompt or advisory text.
+
+```python
+from little_canary.server import create_server
+
+server = create_server(port=0, mode="block")
+
+class Observer(server.RequestHandlerClass):
+    def _json_response(self, code, payload):
+        if self.path == "/check":
+            keys = ("safe", "degraded", "canary_status", "analysis_status")
+            fields = {k: payload.get(k) for k in keys}
+            advisory = payload.get("advisory")
+            if isinstance(advisory, dict) and isinstance(advisory.get("flagged"), bool):
+                fields["flagged"] = advisory["flagged"]
+            print(code, fields, flush=True)
+        super()._json_response(code, payload)
+
+server.RequestHandlerClass = Observer
+print(f"http://127.0.0.1:{server.server_port}/check", flush=True)
+server.serve_forever()
+```
+
+Use this port for one test session only. In a second terminal on macOS or
+Linux, replace `PORT` with the printed number and start Codex.
+
+```bash
+LITTLE_CANARY_ENDPOINT=http://127.0.0.1:PORT/check codex
+```
+
+Check `/hooks` again. Submit just `What is two plus four?` once. Compare
+the single line for that check in the first terminal with the same turn
+in the second.
+
+**A check line proves only that the service handled the request.** It
+prints before the service sends its response. Even if the line appears
+first, the hook may have timed out and allowed the turn while the model
+was still preparing its reply. With a silent allow, neither ordering
+proves that the hook received the verdict or that Codex acted on it.
+
+- `Little Canary screening unavailable` means screening failed or was
+  incomplete. With `LITTLE_CANARY_FAILURE_MODE=deny` this can stop the
+  turn even without a verdict. The service can print HTTP 200 after the
+  hook's three-second default timeout.
+- For HTTP 200 with `'safe': True`, look for `'degraded': False` and both
+  status fields set to `exercised`. Otherwise coverage is incomplete. With
+  full coverage and `'flagged': True`, the adapter reports
+  `Little Canary flagged this prompt but the server's routing policy allowed it.`
+  This advisory means the hook received a flagged allow. Only consider
+  the service result an unflagged allow if coverage is complete and `'flagged': False`.
+  A model reply shows the turn continued. Blocking remains untested.
+- For HTTP 200 with `'safe': False`, confirm that Codex stopped the turn
+  before a model reply and showed this exact reason from the shared 0.6.0
+  script, including its reference to Claude Code.
+  `Little Canary rejected this prompt before Claude Code started the turn.`
+  A generic rejection, another hook's refusal or a screening failure leaves
+  enforcement of this verdict unconfirmed. A reply means the turn continued.
+- No check line, multiple checks, a timeout or an unrelated error leave the
+  result unconfirmed. A service verdict alone cannot prove host action.
+
+Exit the test Codex session and press Ctrl+C in the observer terminal.
