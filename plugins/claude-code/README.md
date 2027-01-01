@@ -22,9 +22,12 @@ little-canary serve --mode advisory
 In Claude Code, install the plugin from the Hermes Labs marketplace:
 
 ```sh
-claude plugin marketplace add hermes-labs-ai/little-canary
+claude plugin marketplace add hermes-labs-ai/plugins
 claude plugin install little-canary@hermes-labs
 ```
+
+If this fails with `Cannot add marketplace "hermes-labs"`, follow [these two steps](https://github.com/hermes-labs-ai/plugins#if-you-added-hermes-labs-from-another-repository).
+Do not remove the old marketplace. That uninstalls its plugins.
 
 The plugin contains the hook adapter, not the Python service or model weights.
 It uses `http://127.0.0.1:18421/check` by default. You can set
