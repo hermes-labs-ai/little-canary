@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 Record = dict[str, Any]
 
@@ -462,7 +463,7 @@ def private_receipt(path: Path, *, claim: Record | None = None, digest: str | No
                 raise ValueError("Expected a private JSON object")
         name = ".little-canary-used-" + fingerprint(record)
         if claim is not None:
-            if any(record.get(k) != v for k, v in claim.items()):
+            if not claim.items() <= record.items():
                 raise ValueError("Expected a matching private PASS before attempting a merge")
             if record.get("directory_id") != f"{parent.st_dev}:{parent.st_ino}":
                 raise ValueError("Private decision must bind its original controller directory")
@@ -573,7 +574,9 @@ def await_publication(repo: str, number: int, head: str, *, deadline: float,
 
     initial, attempt, previous = latest()
     cutoff = previous["createdAt"] if previous else ""
-    print(json.dumps({"pr": number, "head": head, "base": initial["base"], **attempt}), file=sys.stderr, flush=True)
+    announcement = uuid4().hex
+    print(json.dumps({"pr": number, "head": head, "base": initial["base"],
+                      "announcement": announcement, **attempt}), file=sys.stderr, flush=True)
     while True:
         remaining(deadline)
         state, current, comment = latest()
@@ -581,9 +584,10 @@ def await_publication(repo: str, number: int, head: str, *, deadline: float,
             raise ValueError("Dependabot controller attempt changed")
         if comment and comment["createdAt"] > cutoff and comment["authorAssociation"] in TRUSTED_ASSOCIATIONS:
             record = marker_record(comment)
-            if record and validate_acceptance(state, record) and all(record.get(k) == v for k, v in attempt.items()):
-                # The full snapshot verifies the writer and all older pages.
-                return {**attempt, "comment_id": comment["id"]}
+            if record and record.get("announcement") == announcement and attempt.items() <= record.items():
+                accepted = validate_acceptance(state, record)
+                if accepted:
+                    return {**accepted, **attempt, "comment_id": comment["id"]}
         # Never roll back to an older PASS if an observed HOLD disappears.
         if comment:
             cutoff = max(cutoff, comment["createdAt"])
@@ -826,9 +830,8 @@ def merge_ready_pr(repo: str, number: int, head: str, state: Record, *, deadline
         raise ValueError("Readiness changed before merge; restart controller verification")
     if review_file is None:
         attempt = controller_attempt(confirmed)
-        if (not attempt or not publication or not publication.get("comment_id")
-                or any(publication.get(k) != v for k, v in attempt.items())
-                or not publication.items() <= confirmed["acceptance"].items()):
+        if (not attempt or not publication or publication != confirmed["acceptance"]
+                or not publication.get("comment_id") or not attempt.items() <= publication.items()):
             raise ValueError("Missing acceptance for this Dependabot controller attempt")
         print(json.dumps(public_proof(confirmed, quiet_seconds)), file=sys.stderr, flush=True)
         remaining(deadline)
@@ -862,8 +865,8 @@ def main():
         parser.error("quiet window must be at least 120 seconds and less than the timeout")
     deadline = time.monotonic() + args.timeout_seconds
     try:
-        if args.review_file is not None and not args.review_file.is_absolute():
-            parser.error("--review-file must be an absolute path outside the checkout")
+        if args.review_file and os.getenv("GITHUB_ACTIONS") == "true":
+            raise ValueError("Private review files are disabled in GitHub Actions")
 
         publication = None
         preflight: set[tuple[str, str]] = set()

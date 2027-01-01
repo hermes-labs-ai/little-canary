@@ -30,6 +30,9 @@ MERGE_ARGS = ("api", "--method", "PUT", "repos/owner/repo/pulls/155/merge",
 @pytest.fixture(autouse=True)
 def controller_environment(monkeypatch):
     # Never use the real workflow's identity in offline examples.
+    from uuid import UUID
+
+    monkeypatch.setattr(guard, "uuid4", lambda: UUID("a" * 32))
     fields = {"ACTIONS": "true", "EVENT_NAME": "workflow_run", "REPOSITORY": "owner/repo",
               "JOB": "auto-merge", "RUN_ID": "701", "RUN_ATTEMPT": "1", "SHA": BASE,
               "WORKFLOW_REF": "owner/repo/.github/workflows/dependabot-merge-controller.yml@refs/heads/main"}
@@ -192,7 +195,7 @@ DEPENDABOT = {"__typename": "Bot", "login": "dependabot", "databaseId": 49699333
 
 
 def native_comment(**changes):
-    record = decision(**{"maker": "dependabot", "run_id": "701", "run_attempt": "1", **changes})
+    record = decision(**{"maker": "dependabot", "run_id": "701", "run_attempt": "1", "announcement": "a" * 32, **changes})
     return {"author": {"__typename": "User", "login": "controller"}, "authorAssociation": "MEMBER", "lastEditedAt": None,
             "createdAt": ISSUED, "id": "first",
             "body": guard.ACCEPTANCE_MARKER + "\n" + json.dumps(record)}
@@ -332,7 +335,6 @@ def mock_dependabot(monkeypatch, *, comments=None, **options):
 
 
 def accepted_route(monkeypatch, tmp_path, route, **scenario):
-    """Keep the decision editable on its original channel during the test."""
     if route == "dependabot":
         comments = [native_comment()]
         mock_dependabot(monkeypatch, comments=comments, **scenario)
@@ -346,15 +348,12 @@ def forbid_cli(monkeypatch):
     monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected GitHub CLI operation"))
 
 
-def merge_command(receipt=None, pr=155):
+def merge_command(monkeypatch=None, receipt=None, pr=155):
     args = ["guard", "--repo", "owner/repo", "--pr", str(pr), "--head", HEAD, "--merge"]
     if receipt:
+        monkeypatch.delenv("GITHUB_ACTIONS")
         args.extend(["--review-file", str(receipt)])
     return args
-
-
-def pr_change(**fields):
-    return lambda pr: pr.update(**fields)
 
 
 @pytest.mark.parametrize("comparison", [
@@ -362,15 +361,15 @@ def pr_change(**fields):
     {"base_commit": {"sha": "other"}}, {"merge_base_commit": {"sha": "earlier"}},
 ])
 def test_strict_policy_alone_cannot_prove_head_contains_live_target(monkeypatch, comparison):
-    mock_dependabot(monkeypatch, comparison=comparison)
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[native_comment()], comparison=comparison)
     with pytest.raises(ValueError, match="contain the live target"):
-        snapshot()
+        guard.snapshot("owner/repo", 155, HEAD)
 
 
 def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
     inline = [{"id": 1, "created_at": "then", "updated_at": "now", "body": "edit"}]
     seen = mock_github(monkeypatch, late_thread=True, inline=inline)
-    state = snapshot()
+    state = guard.snapshot("owner/repo", 155, HEAD)
     assert state["reviewThreads"][-1]["id"] == "late-thread"
     assert state["comment_activity"][0]["updated_at"] == "now"
     assert any("cursor=next" in args for args in seen)
@@ -378,25 +377,25 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
     assert 'contexts_1: contexts(first:100, after:"checks-next")' in seen[-1][3]
 
     receipt = write_receipt(tmp_path, activity_digest=state["activity_digest"])
-    with_receipt = snapshot(receipt)
+    with_receipt = guard.snapshot("owner/repo", 155, HEAD, review_file=receipt)
     assert with_receipt["acceptance"]["reviewer"] == "codex"
     assert any("unresolved" in hold for hold in guard.holds(with_receipt))
 
 
 @pytest.mark.parametrize(("mutate", "reason"), [
-    (pr_change(isInMergeQueue=True), "merge queue"),
-    (pr_change(mergeQueueEntry={"id": "queued"}), "merge queue"),
-    (pr_change(autoMergeRequest={"enabledAt": "now"}), "auto-merge"),
-    (pr_change(headRefOid="other"), "head changed"),
+    (lambda pr: pr.update(isInMergeQueue=True), "merge queue"),
+    (lambda pr: pr.update(mergeQueueEntry={"id": "queued"}), "merge queue"),
+    (lambda pr: pr.update(autoMergeRequest={"enabledAt": "now"}), "auto-merge"),
+    (lambda pr: pr.update(headRefOid="other"), "head changed"),
     (lambda pr: pr["baseRef"]["target"].update(oid="other"), "target changed"),
     (lambda pr: pr["baseRef"].update(name="other"), "target changed"),
-    (pr_change(reviewDecision="CHANGES_REQUESTED"), "review decision changed"),
-    (pr_change(reviewDecision="REVIEW_REQUIRED"), "review decision changed"),
-    (pr_change(mergeStateStatus="BLOCKED"), "merge status changed"),
-    (pr_change(isDraft=True), "non-draft"),
-    (pr_change(state="CLOSED"), "open"),
-    (pr_change(state="MERGED"), "open"),
-    (pr_change(updatedAt="later"), "activity changed"),
+    (lambda pr: pr.update(reviewDecision="CHANGES_REQUESTED"), "review decision changed"),
+    (lambda pr: pr.update(reviewDecision="REVIEW_REQUIRED"), "review decision changed"),
+    (lambda pr: pr.update(mergeStateStatus="BLOCKED"), "merge status changed"),
+    (lambda pr: pr.update(isDraft=True), "non-draft"),
+    (lambda pr: pr.update(state="CLOSED"), "open"),
+    (lambda pr: pr.update(state="MERGED"), "open"),
+    (lambda pr: pr.update(updatedAt="later"), "activity changed"),
     (lambda pr: pr["timelineItems"]["nodes"].append({"createdAt": "now", "id": "d"}), "comment deleted"),
     (lambda pr: pr["timelineItems"].update(nodes=None), "Incomplete comment deletion"),
     (lambda pr: pr["timelineItems"].update(nodes=[None]), "Incomplete comment deletion"),
@@ -407,7 +406,7 @@ def test_snapshot_reads_every_thread_page(monkeypatch, tmp_path):
 def test_final_graphql_read_after_checks_rejects_drift(monkeypatch, tmp_path, mutate, reason):
     mock_github(monkeypatch, last=mutate)
     with pytest.raises(ValueError, match=reason):
-        snapshot(write_receipt(tmp_path))
+        guard.snapshot("owner/repo", 155, HEAD, review_file=write_receipt(tmp_path))
 
 
 def test_no_dispatch_to_queue_enabled_target_even_when_not_yet_queued(monkeypatch):
@@ -415,7 +414,7 @@ def test_no_dispatch_to_queue_enabled_target_even_when_not_yet_queued(monkeypatc
     repo["mergeQueue"] = {"id": "queue"}
     monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"data": {"repository": repo}})
     with pytest.raises(ValueError, match="merge queue"):
-        snapshot()
+        guard.snapshot("owner/repo", 155, HEAD)
 
 
 @pytest.mark.parametrize("route", ["local", "dependabot"])
@@ -602,15 +601,14 @@ def test_duplicate_decision_fields_hold_both_routes(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("route", ["local", "dependabot"])
 def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatch, tmp_path, capsys, route, cli_clock):
-    # #220: gh pr view returns "" for GraphQL null. Never overwrite the native decision.
     if route == "local":
         mock_github(monkeypatch)
-        args = merge_command(write_receipt(tmp_path, merge=True))
+        args = merge_command(monkeypatch, write_receipt(tmp_path, merge=True))
     else:
         older = dict(native_comment(decision="HOLD"), id="old", createdAt="2026-12-31T11:59:00Z")
         current = native_comment()
         arrivals = iter([[older], [current]])
-        mock_dependabot(monkeypatch, comments=[older, current], latest=lambda: next(arrivals))
+        mock_dependabot(monkeypatch, comments=[older, current], latest=arrivals.__next__)
         args = merge_command()
     monkeypatch.setattr("sys.argv", args)
     merges = []
@@ -638,7 +636,7 @@ def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatc
         result = json.loads(captured.out)
         assert result["phase"] == "verified_merge" and result["merged"] and result["integration"]["commit"] == "squash"
         assert proof["acceptance"] == result["acceptance"] and proof["required_checks"] == result["required_checks"]
-        assert start == {"pr": 155, "head": HEAD, "base": BASE, "run_id": "701", "run_attempt": "1"}
+        assert start == {"pr": 155, "head": HEAD, "base": BASE, "run_id": "701", "run_attempt": "1", "announcement": "a" * 32}
         assert proof["quiet_seconds"] == 120 and not proof["merged"]
 
 
@@ -652,15 +650,15 @@ def test_public_records_never_mix_private_fields(monkeypatch, key, value):
     assert guard.marker_record(marked) is None  # same parser at publication and recovery
 
 
-@pytest.mark.parametrize("failure", ["drift", "attempt", "flush", "deadline", "response"])
+@pytest.mark.parametrize("failure", ["drift", "comment_id", "digest", "flush", "deadline", "response"])
 def test_unattended_proof_precedes_dispatch_and_never_proves_merge(monkeypatch, failure):
     state, events = ready_state(), []
     state.update(dependabot=True, comments=[native_comment(evidence="private detail")])
     mock_github(monkeypatch)
     state["acceptance"] = acceptance(state)
-    publication = {"run_id": "701", "run_attempt": "1", "comment_id": "first"}
-    if failure == "attempt":
-        publication["comment_id"] = "other"
+    publication = state["acceptance"].copy()
+    if failure in {"comment_id", "digest"}:
+        publication[failure] = "other"
     confirmed = dict(state, head="other") if failure == "drift" else state
     monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: confirmed)
 
@@ -692,6 +690,13 @@ def test_no_unattended_merge_without_controller_identity(monkeypatch, capsys):
     assert "active Dependabot controller attempt" in capsys.readouterr().err
 
 
+def test_actions_rejects_private_file_before_claim(monkeypatch, tmp_path):
+    path = write_receipt(tmp_path, merge=True, maker="dependabot")
+    monkeypatch.setattr("sys.argv", [*merge_command(), "--review-file", str(path)])
+    calls = mock_dependabot(monkeypatch, comments=[])
+    assert guard.main() == 1 and not calls and list(tmp_path.iterdir()) == [path]
+
+
 def await_marker(monkeypatch, clock, *, deadline=60, **options):
     mock_dependabot(monkeypatch, **options)
     monkeypatch.setattr(guard.time, "monotonic", clock.now)
@@ -708,8 +713,9 @@ def test_current_attempt_label_cannot_activate_record_published_before_start(mon
 def test_preflight_accepts_only_new_marker_and_refuses_supersession(monkeypatch):
     clock = Clock()
     old = native_comment()
-    newer = dict(old, createdAt=LATER, id="new")
-    arrivals = iter([[old], [old], [newer]])
+    early = dict(native_comment(announcement=None), createdAt=LATER, id="early")
+    newer = dict(old, createdAt=LATEST, id="new")
+    arrivals = iter([[old], [old], [early], [newer]])
     publication = await_marker(monkeypatch, clock, latest=arrivals.__next__)
     assert publication["comment_id"] == "new"
     mock_dependabot(monkeypatch, comments=[old])
@@ -734,7 +740,7 @@ def test_preflight_disappearance_before_full_snapshot_stops_attempt(monkeypatch,
     fresh = native_comment()
     polls = iter([[old], [fresh]])
     comments = [fresh] if change is None else [dict(old, **change), fresh]
-    mock_dependabot(monkeypatch, comments=comments, latest=lambda: next(polls))
+    mock_dependabot(monkeypatch, comments=comments, latest=polls.__next__)
     monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("lost preflight history"))
     monkeypatch.setattr("sys.argv", merge_command())
     assert guard.main() == 1
@@ -753,7 +759,7 @@ def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkey
 
     monkeypatch.setattr(guard, "snapshot", observe)
     monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("stale decision reached dispatch"))
-    args = merge_command(receipt)
+    args = merge_command(monkeypatch, receipt)
     monkeypatch.setattr("sys.argv", args)
     assert guard.main() == 1  # read-only decision can never dispatch
     args.remove("--merge")
@@ -787,7 +793,7 @@ def test_sync_failure_holds_before_network(monkeypatch, tmp_path, failure):
             raise OSError
 
     monkeypatch.setattr(guard.os, "fsync", sync)
-    monkeypatch.setattr("sys.argv", merge_command(write_receipt(tmp_path, merge=True)))
+    monkeypatch.setattr("sys.argv", merge_command(monkeypatch, write_receipt(tmp_path, merge=True)))
     monkeypatch.setattr(guard, "snapshot", lambda *a, **k: pytest.fail("unsafe poll"))
     assert guard.main() == guard.main() == 1
     assert events == [False, True][:failure]
@@ -1546,7 +1552,6 @@ def test_late_thread_immediately_before_merge_prevents_merge(monkeypatch):
 
 
 def simulate_merge(monkeypatch, calls, *, repository=None, response=None):
-    """Simulate the final check, merge response and independent readback."""
     state = ready_state()
     monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: calls.append("recheck") or state)
 
@@ -1585,8 +1590,7 @@ def test_unconfirmed_merge_stops_for_reconciliation(monkeypatch, mutation):
     calls = []
     with pytest.raises(ValueError, match="Merge unconfirmed"):
         simulate_merge(monkeypatch, calls, repository=repo)
-    calls = [call for call in calls if call == MERGE_ARGS]
-    assert len(calls) == 1
+    assert calls.count(MERGE_ARGS) == 1
 
 
 @pytest.mark.parametrize("response", [{"merged": False}, {"merged": True}, {"merged": True, "sha": "different"},
@@ -1595,8 +1599,7 @@ def test_no_deferred_or_repeat_dispatch_on_unconfirmed_response(monkeypatch, res
     calls = []
     with pytest.raises(ValueError, match="Merge unconfirmed"):
         simulate_merge(monkeypatch, calls, response=response)
-    writes = [call for call in calls if call == MERGE_ARGS]
-    assert writes == [MERGE_ARGS]
+    assert calls.count(MERGE_ARGS) == 1
 
 
 @pytest.mark.parametrize("diagnostic", ["GraphQL: Resource not accessible by integration",
@@ -1605,7 +1608,7 @@ def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkey
     state, calls = ready_state(), []
     receipt = write_receipt(tmp_path, merge=True)
     state["acceptance"] = guard.validate_acceptance(state, guard.private_receipt(receipt))
-    monkeypatch.setattr("sys.argv", merge_command(receipt))
+    monkeypatch.setattr("sys.argv", merge_command(monkeypatch, receipt))
     monkeypatch.setattr(guard, "wait_until_ready", lambda *args: state)
     monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: state)
 
@@ -1622,7 +1625,7 @@ def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkey
 
 
 def test_cli_subprocess_timeout_fails_closed_before_merge(monkeypatch, tmp_path):
-    monkeypatch.setattr("sys.argv", merge_command(write_receipt(tmp_path, merge=True, pr=156), pr=156))
+    monkeypatch.setattr("sys.argv", merge_command(monkeypatch, write_receipt(tmp_path, merge=True, pr=156), pr=156))
 
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired(["gh", "api"], 30)
@@ -1646,7 +1649,7 @@ def test_browser_crlf_disposition_is_accepted():
 @pytest.mark.parametrize("diagnostic", [None, "GraphQL: Resource not accessible by integration",
                                         "gh: Resource not accessible by integration"])
 def test_cli_github_failure_reports_diagnostic_and_never_merges(monkeypatch, capsys, diagnostic, tmp_path):
-    monkeypatch.setattr("sys.argv", merge_command(write_receipt(tmp_path, merge=True, pr=156), pr=156))
+    monkeypatch.setattr("sys.argv", merge_command(monkeypatch, write_receipt(tmp_path, merge=True, pr=156), pr=156))
 
     def failure(*args, **kwargs):
         raise subprocess.CalledProcessError(1, ["gh", "api"], stderr=diagnostic)

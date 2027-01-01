@@ -31,10 +31,12 @@ the structural contract does not prove an upstream version exists or supports it
 
 ## Merge and release ownership
 
-Hand the final diff to an independent reviewer and controller. Claude
-reviews Codex and vice versa. Human maintainers may review either.
-External and Dependabot changes need independent internal review.
-Authors cannot approve, dispose findings or merge their work.
+The authoring session may push/open/update a PR, but a separate reviewer and
+merge controller alone decides and executes its merge. The controller reads full
+review bodies and all threads, addresses valid findings, and resolves threads
+only with verified evidence. Claude reviews Codex and vice versa. Human
+maintainers may review either. External and Dependabot changes need
+independent internal review.
 
 Copilot, Sourcery and CodeRabbit are advisory. Enforce rulesets, protection
 and maintainer holds. Invitations alone do not block. Stop for missing
@@ -50,10 +52,10 @@ on the live PR. Every required check and independent review still applies.
 
 ### Verify private decisions
 
-Require POSIX no-follow directory-relative opens and GitHub write access.
-Verify the default branch, tip and review. Store private JSON outside Git
-in one controller-owned directory (`0700`, regular files `0600`). Use
-absolute paths without links.
+Outside Actions use POSIX directory-relative no-follow opens with GitHub
+write access. Verify the default branch, tip and review. Keep JSON outside
+Git in one private directory (`0700`, files `0600`). Use absolute paths
+without links.
 
 ```json
 {
@@ -73,10 +75,10 @@ absolute paths without links.
 Use distinct `claude`, `codex` or `human` roles. Makers may also be
 `external` or `dependabot`. Never use a PR-supplied file or path.
 
-No self-approval. If Claude and Codex share a maintainer login, verify
-native review, successful exit, exact comparison, verdict and attribution
-for every maker's portion. Keep a separate private PASS record with the
-same comparison, roles, controller, verified `evidence` and a `sessions` object.
+No self-approval. For shared Claude/Codex logins verify native review,
+successful exit, verdict and attribution for each maker's diff. Keep a separate
+PASS with matching comparison, roles, controller, verified `evidence`
+and `sessions`.
 
 ```json
 {
@@ -87,17 +89,16 @@ same comparison, roles, controller, verified `evidence` and a `sessions` object.
 }
 ```
 
-Use distinct sessions. For a missing historical maker session substitute
-`sessions.source_commit` and document provenance. Name this file
-`review-<sha256>.json` beside the decision. Set `native_review_sha256` in
-the decision to that lowercase file digest. The guard checks account and
-file binding. The controller authenticates the handoff. Keep records private
-and inaccessible to authors. Hold if separation is uncertain.
+Use distinct sessions. For an unknown historical maker session substitute
+`sessions.source_commit` with provenance. Save `review-<sha256>.json` beside
+the decision and set its `native_review_sha256` to that lowercase digest.
+The guard binds file and account. The controller authenticates handoff,
+keeps authors out of private files and holds on uncertain separation.
 
-Omit `directory_id` for the read-only check. After success, reconcile
-activity and issue a separate merge decision referencing that result in
-`evidence`. Reuse independent review only for the same comparison and
-authorization. Add `directory_id` from the canonical private directory.
+Omit `directory_id` for read-only checks. After success, reconcile activity.
+Issue a separate merge decision citing that result in `evidence`. Reuse
+review only for unchanged comparison and authorization. Set `directory_id`
+from the canonical private directory.
 
 ```bash
 python3 -c 'import os,sys; s=os.stat(sys.argv[1]); print(f"{s.st_dev}:{s.st_ino}")' "$PRIVATE_DIRECTORY"
@@ -120,20 +121,17 @@ Put the marker first and JSON with `"maker": "dependabot"` on the next line.
 <!-- little-canary-independent-review/v1 -->
 ```
 
-Add `"run_id": "<GITHUB_RUN_ID>"` and `"run_attempt": "<GITHUB_RUN_ATTEMPT>"`
-as decimal strings from the controller, separate from the notification.
-The guard verifies repository, workflow, job and default-branch revision.
-Private decisions cannot authorize this job.
-
-Follow [the dispatch steps](#automation-retries-and-limits). After the guard
-logs this attempt, issue a fresh, unedited decision newer than every
-observed comment. Restarts cannot recover vanished objections. All observed
-comments must survive unchanged. Waiting and the 120-second quiet window
-share 15 minutes.
+Follow [the dispatch steps](#automation-retries-and-limits). Copy
+`"run_id": "<GITHUB_RUN_ID>"`, `"run_attempt": "<GITHUB_RUN_ATTEMPT>"` and
+`"announcement": "<LOGGED_ID>"` as strings from the live controller log. Each guard issues
+its own public reference. Hold if unreadable. The guard verifies repository,
+workflow, job and default-branch revision. Require a fresh decision newer
+than all observed comments. Restarts cannot recover vanished objections.
+Waiting and the 120-second quiet window share 15 minutes.
 
 - **Evidence.** Omit private paths, `controller`, `native_review_sha256`,
   `sessions`, `directory_id`, `activity_digest` and `recovery_comment`, even
-  if null. If timestamps tie, inspect and post a fresh, later decision.
+  if null. On tied timestamps inspect and post a later decision.
 - **Publisher.** Verify a non-author owner, member or collaborator with
   write access at publication. The guard sees current access only. Check across runs.
   Revocation stops the attempt. Inspect history and issue a fresh
@@ -151,10 +149,9 @@ share 15 minutes.
 Inspect edits and deletions. Resolve objections. Hold on uncertainty.
 Never combine these fields. Omit both without activity.
 
-- **No surviving marker.** Finish dispositions. For comments or deletions,
-  the read-only guard reports `activity_digest` before polling. Include it
-  and inspection `evidence` in a fresh private decision. Changing any issue
-  comment or inline reply invalidates the digest.
+- **No marker.** Finish dispositions. Include the read-only guard's
+  `activity_digest` for comments or deletions and inspection `evidence`.
+  Issue comments and inline replies invalidate stale digests.
 - **Visible marker.** The same controller posts a fresh marker with `repo`,
   `pr`, `head`, `branch`, `base`, public `evidence` explaining the correction
   and `"decision": "LOCAL_ONLY"`. This grants no approval. Link it in a
@@ -197,18 +194,16 @@ python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
   --pr <PR_NUMBER> --head <REVIEWED_HEAD_SHA> --review-file <ABSOLUTE_PRIVATE_RECEIPT_PATH> --merge
 ```
 
-Use the trusted base guard from the checkout root. Retain the original
-comparison, decision and review before squash changes the base.
+Run the trusted base guard at checkout root. Keep the comparison, review
+and decision before squash changes the base.
 
 - **Private.** Omit `--merge` on the open PR and keep the read-only result.
-- **Unattended.** Keep `pre_merge`, flushed after final checks and before
-  dispatch. It binds comparison, attempt and decision to the review and
-  required-check digests. It proves readiness only. Confirm `verified_merge`
-  separately before handback.
+- **Unattended.** Keep `pre_merge` from final checks before dispatch.
+  It binds comparison, attempt and decision to review and required-check
+  digests. Confirm `verified_merge` separately before handback.
 
-Before release the independent controller verifies the merged PR,
-destination ref, squash parent against the reviewed base, tested tree and
-attribution. Hold release until fresh main CI passes on that commit even
+Before release verify merged PR, destination, squash parent against base,
+tested tree and attribution. Require fresh main CI on that commit even
 when `GITHUB_TOKEN` suppresses push workflows.
 
 Every API call is bounded by 30 seconds or the remaining overall
@@ -222,12 +217,10 @@ target branch and tip, native decision and required contexts. Any change
 or loss of an observed comment, reply or review (even empty and pending)
 requires inspection and a fresh decision.
 
-Keep one writer. Changes can race the final reads. Reject queues and
-pending auto-merge that could outlive them. Require strict checks and
-compare commits to prove the head contains the live target. The guard
-verifies merged PR, destination, squash parent and tree. Readback can lag.
-On uncertainty or mismatch read the PR and destination without writing.
-Resolve discrepancies before any retry.
+Keep one writer. Changes can race final reads. Reject queues and pending
+auto-merge. Require strict checks and compare commits for target ancestry.
+The guard verifies merged PR, destination, squash parent and tree. On lag
+or mismatch reconcile PR and destination without writing before retry.
 
 Required checks come from the classic branch policy and the exact commit's
 status rollup, using GitHub's required-check app binding. Only the latest attempt
