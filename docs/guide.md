@@ -313,7 +313,8 @@ without contacting the screening service. The plugin showed
 `installed, enabled` but the hook had no trust approval.
 
 1. Check that Codex can run `python3` (3.9+). Start the [local screening
-   service](#screen-your-own-input) separately and check `/health` for
+   service](#screen-your-own-input) separately with `--mode block` for
+   the rejection test. The default mode is advisory. Check `/health` for
    `ready: true`. The plugin includes neither the service nor a model.
 2. Install from the [shared catalog](https://github.com/hermes-labs-ai/plugins).
    Skip the first command if you already added this catalog. If another
@@ -330,17 +331,23 @@ without contacting the screening service. The plugin showed
    `UserPromptSubmit` command. Read the local script it runs in the
    installed plugin directory before deciding whether to trust it.
    If you can't verify the installed code, leave it untrusted.
-   The 0.6.0 hook sends
-   just the current prompt to `http://127.0.0.1:18421/check` by default.
+   The 0.6.0 hook sends just the current prompt to
+   `http://127.0.0.1:18421/check` by default.
    Check where your service sends model requests. History, files, tool
    calls and tool results are outside this check.
-4. Before relying on it, use synthetic text to verify three things separately:
-   the service received the prompt, it returned a verdict, and Codex actually
-   stopped a rejected turn. A direct `curl` check tests only the service.
+4. Use synthetic text to check that the service received the prompt. For an
+   allowed prompt, verify `degraded: false` and check that `canary_status`
+   and `analysis_status` both say `exercised`. For a rejection, verify that
+   Codex actually stopped the turn. A direct `curl` check tests only the service.
+
+After each plugin update, repeat steps 3 and 4. Codex
+[skips changed hooks until you review and trust them](https://developers.openai.com/codex/hooks/#review-and-trust-hooks),
+even when only the bundled script changed.
 
 With plugin 0.6.0, a `safe: false` verdict makes the script request a block.
-If the service is down or times out (3 seconds by default), the script returns
-a warning and allows the prompt. Set `LITTLE_CANARY_FAILURE_MODE=deny` in
+If the service is down, times out (3 seconds by default) or allows a prompt
+with incomplete screening, the script returns a warning and allows the
+prompt by default. Set `LITTLE_CANARY_FAILURE_MODE=deny` in
 the environment that starts Codex to request a block on those failures.
 This setting cannot help if the hook never runs. We tested these responses
 directly with a simulated rejection and a stopped service. We did not test
