@@ -552,11 +552,59 @@ def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatc
     monkeypatch.setattr(guard, "gh_run", lambda *a, **kw: pytest.fail("unexpected CLI operation"))
     assert guard.main() == 0
     assert merges == [(120, MERGE_ARGS)]
-    diagnostic = capsys.readouterr().err
+    captured = capsys.readouterr()
+    diagnostic = captured.err
     if route == "local":
         assert diagnostic == ""
+        assert "phase" not in json.loads(captured.out)
     else:
-        assert json.loads(diagnostic) == {"pr": 155, "head": HEAD, "base": BASE, "run_id": "701", "run_attempt": "1"}
+        start, proof = map(json.loads, diagnostic.splitlines())
+        result = json.loads(captured.out)
+        assert result["phase"] == "verified_merge" and result["merged"] and result["integration"]["commit"] == "squash"
+        assert proof["acceptance"] == result["acceptance"] and proof["required_checks"] == result["required_checks"]
+        assert start == {"pr": 155, "head": HEAD, "base": BASE, "run_id": "701", "run_attempt": "1"}
+        assert proof["quiet_seconds"] == 120 and not proof["merged"]
+
+
+@pytest.mark.parametrize("key", ["directory_id", "activity_digest", "recovery_comment"])
+@pytest.mark.parametrize("value", [None, "unrelated"])
+def test_public_records_never_mix_private_fields(monkeypatch, key, value):
+    marked = native_comment(**{key: value})
+    mock_github(monkeypatch, author=DEPENDABOT, comments=[marked])
+    assert guard.snapshot("owner/repo", 155, HEAD)["acceptance"] is None
+    assert guard.marker_record(marked) is None  # same parser at publication and recovery
+
+
+@pytest.mark.parametrize("failure", ["drift", "attempt", "flush", "deadline", "response"])
+def test_unattended_proof_precedes_dispatch_and_never_proves_merge(monkeypatch, failure):
+    state, events = ready_state(), []
+    state.update(dependabot=True, comments=[native_comment(evidence="private detail")])
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: {"permission": "write"})
+    state["acceptance"] = guard.independent_review(state)
+    publication = {"run_id": "701", "run_attempt": "1", "comment_id": "first"}
+    if failure == "attempt":
+        publication["comment_id"] = "other"
+    confirmed = dict(state, head="other") if failure == "drift" else state
+    monkeypatch.setattr(guard, "snapshot", lambda *a, **kw: confirmed)
+
+    def emit(payload, **kwargs):
+        assert kwargs["flush"] and "private detail" not in payload
+        events.append("proof")
+        proof = json.loads(payload)
+        assert proof["phase"] == "pre_merge" and not proof["write_attempted"]
+        assert proof["quiet_seconds"] == 135 and proof["required_checks"] and proof["reviews"]
+        assert proof["acceptance"]["digest"] == state["acceptance"]["digest"]
+        if failure == "flush":
+            raise OSError("unavailable")
+        if failure == "deadline":
+            monkeypatch.setattr(guard.time, "monotonic", lambda: float("inf"))
+
+    monkeypatch.setattr(guard, "print", emit, raising=False)
+    monkeypatch.setattr(guard, "gh_json", lambda *a, **kw: events.append(a) or {"merged": False})
+    with pytest.raises((ValueError, OSError)):
+        guard.merge_ready_pr("owner/repo", 155, HEAD, state, deadline=10**12,
+                             publication=publication, quiet_seconds=135)
+    assert events == {"response": ["proof", MERGE_ARGS], "flush": ["proof"], "deadline": ["proof"]}.get(failure, [])
 
 
 def test_no_unattended_merge_without_controller_identity(monkeypatch, capsys):

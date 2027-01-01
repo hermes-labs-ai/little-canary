@@ -127,8 +127,9 @@ All comments seen while waiting, including the new decision, must survive
 every full observation and the final recheck. This wait and
 the 120-second quiet window share the same 15-minute deadline.
 
-Use public evidence only. Omit private paths, `directory_id`, `activity_digest`
-and `recovery_comment` from unattended records. The latest marked comment by GitHub creation
+Use public evidence only. Never publish private paths. Public records
+containing `directory_id`, `activity_digest` or `recovery_comment` are invalid
+even if the value is null. The latest marked comment by GitHub creation
 time must be unedited and match the current comparison. A stale, malformed
 or incomplete record holds even if an earlier record passed. Conflicting
 records with the same timestamp also hold. Withdraw acceptance by posting
@@ -207,8 +208,12 @@ python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
 ```
 
 Run from the checkout root using the trusted base version of the guard.
-While the PR is open, omit `--merge` for read-only readiness and retain the
-result for handback. After a squash merge the original base has changed.
+For private review, omit `--merge` while the PR is open and retain the
+read-only result. For unattended review, retain the active job's `pre_merge`
+record flushed after final verification and before any merge request. It
+binds the exact comparison, attempt and decision to the observed review
+and required-check digests. It proves readiness only. Verify a separate
+`verified_merge` result before handback. After a squash merge the original base has changed.
 Before release handback, verify the merged PR and destination ref on GitHub,
 confirm that the squash commit has the reviewed base as its parent and the
 tested tree, check attribution and verify fresh main CI on that commit.

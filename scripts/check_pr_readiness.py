@@ -469,9 +469,12 @@ def marker_record(comment):
     if comment["lastEditedAt"] is not None or not body.startswith(ACCEPTANCE_MARKER + "\n"):
         return None
     try:
-        return json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
+        record = json.loads(body.partition("\n")[2], object_pairs_hook=unique_fields)
     except ValueError:
         return None
+    if not isinstance(record, dict) or {"directory_id", "activity_digest", "recovery_comment"}.intersection(record):
+        return None
+    return record
 
 
 def await_publication(repo, number, head, *, deadline, observed=None, sleep=time.sleep):
@@ -764,7 +767,18 @@ def github_diagnostic(error):
     return str(error)
 
 
-def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None, publication=None):
+def public_proof(state, quiet_seconds, integration=None):
+    """Retain the open-PR observation without copying user-controlled text into Actions logs."""
+    merged = integration is not None
+    return {"phase": "verified_merge" if merged else "pre_merge", "write_attempted": merged, "ready": True,
+            "merged": merged, "integration": integration, "pr": state["pr"], "base": state["base"],
+            "head": state["head"], "quiet_seconds": quiet_seconds, "unresolved_threads": 0,
+            "acceptance": {k: state["acceptance"][k] for k in ("digest", "run_id", "run_attempt", "comment_id")},
+            "required_checks": [fingerprint(c) for c in latest_required_checks(state)],
+            "reviews": [fingerprint(r) for r in state["reviews"]]}
+
+
+def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None, publication=None, quiet_seconds=120):
     # Kept inside the controller process so there is no separate CLI handoff
     # between the final complete review recheck and the head-matched merge.
     confirmed = snapshot(repo, number, head, deadline=deadline, review_file=review_file)
@@ -777,6 +791,8 @@ def merge_ready_pr(repo, number, head, state, *, deadline, review_file=None, pub
                 or any(publication.get(k) != v for k, v in attempt.items())
                 or not publication.items() <= confirmed["acceptance"].items()):
             raise ValueError("Missing acceptance for this Dependabot controller attempt")
+        print(json.dumps(public_proof(confirmed, quiet_seconds)), file=sys.stderr, flush=True)
+        remaining(deadline)
     elif not publication or publication.get("digest") != confirmed["acceptance"]["digest"]:
         raise ValueError("Private receipt changed after claim")
     try:
@@ -829,10 +845,13 @@ def main():
         merged = None
         if args.merge:
             merged = merge_ready_pr(args.repo, args.pr, args.head, state, deadline=deadline,
-                                    review_file=args.review_file, publication=publication)
+                                    review_file=args.review_file, publication=publication, quiet_seconds=args.quiet_seconds)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(github_diagnostic(error), file=sys.stderr)
         return 1
+    if args.merge and args.review_file is None:
+        print(json.dumps(public_proof(state, args.quiet_seconds, merged)))
+        return 0
     print(json.dumps({"head": args.head, "merged": merged is not None, "integration": merged,
                       "acceptance": state["acceptance"], "base": state["base"],
                       "unresolved_threads": sum(not thread["isResolved"] for thread in state["reviewThreads"]),
