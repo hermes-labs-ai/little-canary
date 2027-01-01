@@ -317,9 +317,10 @@ without contacting the screening service. The plugin showed
    want it to reject inputs. The default mode is advisory. Check `/health` for
    `ready: true`. The plugin includes neither the service nor a model.
 2. Install from the [shared catalog](https://github.com/hermes-labs-ai/plugins).
-   Skip the first command if you already added this catalog. If another
-   repository uses the name `hermes-labs`, check the marketplace source
-   before proceeding.
+   If `hermes-labs` already exists, check its source first. For the same
+   Git catalog (`hermes-labs-ai/plugins`), replace the first command with
+   `codex plugin marketplace upgrade hermes-labs` to refresh the listing.
+   If the source differs, stop and leave that marketplace in place.
 
    ```bash
    codex plugin marketplace add hermes-labs-ai/plugins
