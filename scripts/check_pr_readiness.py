@@ -865,8 +865,8 @@ def main():
         parser.error("quiet window must be at least 120 seconds and less than the timeout")
     deadline = time.monotonic() + args.timeout_seconds
     try:
-        if args.review_file and os.getenv("GITHUB_ACTIONS") == "true":
-            raise ValueError("Private review files are disabled in GitHub Actions")
+        if os.getenv("GITHUB_ACTIONS") == "true" and (args.review_file or not args.merge):
+            raise ValueError("Actions requires --merge without --review-file. Run diagnostics locally")
 
         publication = None
         preflight: set[tuple[str, str]] = set()

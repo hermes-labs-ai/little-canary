@@ -113,9 +113,9 @@ read-only check before issuing a fresh decision.
 
 ### Unattended Dependabot review
 
-Only verified Dependabot PRs from this repository to its default branch
-qualify. Post a separate PR comment. Never publish the private file.
-Put the marker first and JSON with `"maker": "dependabot"` on the next line.
+Actions requires `--merge` without `--review-file` and a verified same-repo
+Dependabot PR targeting the default branch. Never post private files.
+Start a PR comment with this marker, then JSON with `"maker": "dependabot"` on the next line.
 
 ```text
 <!-- little-canary-independent-review/v1 -->
@@ -263,16 +263,15 @@ still apply. A per-PR concurrency group cancels superseded write jobs.
 Actions has no thread-resolution trigger. The guard polls for resolutions.
 Acceptance comments cannot start jobs.
 
-1. Compare live head and target. Resolve objections and post verified dispositions.
-2. Check Actions. Reuse the matching controller or await its pending notification.
-   If neither is active, verify the eligible notification against the head
-   and rerun once. Recheck Actions before retrying an uncertain dispatch.
-3. Match the active `auto-merge` job's logged PR, head and base to GitHub.
-   Allow 120 seconds plus full reads. Check for an applicable decision
-   since startup. If absent, inspect discussion and post for that attempt.
-4. Reread record and discussion. Confirm that attempt finishes a fresh
-   120-second quiet window and verifies the merge. On timeout or
-   supersession restart at step 1. Never reuse a prior PASS.
+1. Check live commits. Resolve objections and post verified dispositions.
+2. Reuse the matching controller or await its notification. If neither is
+   active, verify the notification against the head and rerun once.
+   Recheck Actions before retrying an uncertain dispatch.
+3. Match the active `auto-merge` log's PR, head and base to GitHub. Allow
+   120 seconds plus reads. Inspect discussion. Post only if this attempt
+   lacks a valid decision.
+4. Reread decision and discussion. Verify the same attempt's 120-second quiet window and
+   merge. Restart at step 1 after timeout or supersession with a new PASS.
 
 ```bash
 gh run list --workflow dependabot-merge-controller.yml --repo hermes-labs-ai/little-canary
@@ -283,14 +282,12 @@ gh run rerun <NOTIFICATION_RUN_ID> --repo hermes-labs-ai/little-canary
 
 The source run's head must still match the live PR. This two-workflow path becomes
 active only after the controller and its scripts exist on the default branch;
-offline tests cannot certify deployment. On activation verify that the token
-can read protection, target queue, repository permissions and the publisher
-in the closing query. Unreadable fields or missing acceptance hold the job.
-If policy is unreadable before the attempt log, withhold acceptance and any
-readiness claim. Confirm the job stopped and no other writer is active.
-The independent controller may then use the private route with an account
-authorized to verify full policy. Keep every check and hold. Reruns grant
-no extra permissions or time.
+verify deployed token access to protection, target queue, permissions and
+publisher in the closing query. Missing fields or acceptance hold the job.
+If policy is unreadable before announcement, withhold acceptance and any
+readiness claim. Once stopped, confirm no other writer. An independent
+controller with full policy visibility may use the private route. Keep all
+checks and holds. Reruns grant no extra permissions or time.
 
 This is an executable guard in Dependabot and an instruction for Hermes sessions.
 Check live branch rules independently before integration. PR #155's timing remains a regression

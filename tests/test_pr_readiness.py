@@ -627,13 +627,12 @@ def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatc
     assert guard.main() == 0
     assert merges == [(120, MERGE_ARGS)]
     captured = capsys.readouterr()
-    diagnostic = captured.err
+    result = json.loads(captured.out)
     if route == "local":
-        assert diagnostic == ""
-        assert "phase" not in json.loads(captured.out)
+        assert captured.err == ""
+        assert "phase" not in result
     else:
-        start, proof = map(json.loads, diagnostic.splitlines())
-        result = json.loads(captured.out)
+        start, proof = map(json.loads, captured.err.splitlines())
         assert result["phase"] == "verified_merge" and result["merged"] and result["integration"]["commit"] == "squash"
         assert proof["acceptance"] == result["acceptance"] and proof["required_checks"] == result["required_checks"]
         assert start == {"pr": 155, "head": HEAD, "base": BASE, "run_id": "701", "run_attempt": "1", "announcement": "a" * 32}
@@ -690,10 +689,16 @@ def test_no_unattended_merge_without_controller_identity(monkeypatch, capsys):
     assert "active Dependabot controller attempt" in capsys.readouterr().err
 
 
-def test_actions_rejects_private_file_before_claim(monkeypatch, tmp_path):
+@pytest.mark.parametrize("private,merge", [(True, True), (True, False), (False, False)])
+def test_actions_requires_unattended_handshake(monkeypatch, tmp_path, cli_clock, private, merge):
     path = write_receipt(tmp_path, merge=True, maker="dependabot")
-    monkeypatch.setattr("sys.argv", [*merge_command(), "--review-file", str(path)])
-    calls = mock_dependabot(monkeypatch, comments=[])
+    args = merge_command()
+    if not merge:
+        args.remove("--merge")
+    if private:
+        args.extend(["--review-file", str(path)])
+    monkeypatch.setattr("sys.argv", args)
+    calls = mock_dependabot(monkeypatch, comments=[native_comment(announcement=None)])
     assert guard.main() == 1 and not calls and list(tmp_path.iterdir()) == [path]
 
 
