@@ -122,6 +122,28 @@ def test_new_review_activity_restarts_final_quiet_window():
     assert clock.time == 105
 
 
+@pytest.mark.parametrize("public", [False, True])
+@pytest.mark.parametrize("revision", ["", " \n", None])
+def test_observed_review_cannot_be_erased(monkeypatch, tmp_path, public, revision):
+    clock = Clock()
+    mock_github(monkeypatch)
+    receipt = None if public else write_receipt(tmp_path)
+
+    def fetch():
+        state = ready_state()
+        if public:
+            state.update(dependabot=True, comments=[native_comment()])
+        if clock.time >= 15 and (clock.time < 30 or revision is not None):
+            state["reviews"].append(dict(review("other", "now"), body="Hold" if clock.time < 30 else revision))
+        state["acceptance"] = guard.independent_review(state, review_file=receipt)
+        assert state["acceptance"]
+        return state
+
+    with pytest.raises(ValueError, match="review revised"):
+        guard.wait_until_ready(fetch, 120, 270, now=clock.now, sleep=clock.sleep)
+    assert clock.time == 30
+
+
 def test_acceptance_arriving_after_green_checks_cannot_finish_early():
     clock = Clock()
 

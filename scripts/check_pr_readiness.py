@@ -699,11 +699,11 @@ def wait_until_ready(fetch, quiet_seconds, timeout_seconds, preflight=(), *, now
 
     def observe():
         state = fetch()
-        # A disappearing reply can erase an observed objection without a
-        # timeline event. Never continue this attempt on the earlier decision.
+        # Erasing a review body or reply can hide an observed objection.
         current = {(name, item["id"]) for name in ("comments", "comment_activity") for item in state[name]}
+        current.update(("review", fingerprint(r)) for r in state["reviews"] if r.get("body", "").strip())
         if not seen <= current:
-            raise ValueError("Observed comment removed. Inspect history and obtain a fresh decision")
+            raise ValueError("Observed comment removed or review revised. Inspect history and obtain a fresh decision")
         seen.update(current)
         return state
 
