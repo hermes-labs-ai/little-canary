@@ -313,8 +313,8 @@ without contacting the screening service. The plugin showed
 `installed, enabled` but the hook had no trust approval.
 
 1. Check that Codex can run `python3` (3.9+). Start the [local screening
-   service](#screen-your-own-input) separately with `--mode block` for
-   the rejection test. The default mode is advisory. Check `/health` for
+   service](#screen-your-own-input) separately with `--mode block` if you
+   want it to reject inputs. The default mode is advisory. Check `/health` for
    `ready: true`. The plugin includes neither the service nor a model.
 2. Install from the [shared catalog](https://github.com/hermes-labs-ai/plugins).
    Skip the first command if you already added this catalog. If another
@@ -355,7 +355,8 @@ or enforcement in Codex.
 
 `little-canary serve` doesn't print successful checks. A clean allow can
 also leave Codex silent. For a test with Little Canary 0.6.0 and the local
-Ollama setup above, save this as `observe.py` and run `python3 observe.py`.
+Ollama setup above, save this as `observe.py`. Run `python3 observe.py`
+in the environment where you installed Little Canary.
 It starts a separate loopback service on a free port. This example uses
 the 0.6.0 response handler to show only status and coverage fields.
 
@@ -387,12 +388,16 @@ Check `/hooks` again. Submit just `What is two plus four?` once. Compare
 the single line for that check in the first terminal with the same turn
 in the second.
 
+- Check for a Little Canary warning first. If you see one, or the reply
+  starts before the check line appears, treat the result as unconfirmed.
+  The observer can print HTTP 200 after the hook's three-second default
+  timeout. A check line never proves the hook received the verdict.
 - For HTTP 200 with `'safe': True`, look for `'degraded': False` and both
   status fields set to `exercised`. Otherwise coverage is incomplete.
   A model reply shows the turn continued.
 - For HTTP 200 with `'safe': False`, look for an explicit hook rejection in
-  Codex before any model reply. A reply means the turn continued despite
-  the rejection. An allowed example leaves blocking untested.
+  Codex before any model reply. A reply means the turn continued. The hook
+  may have missed the verdict. An allowed example leaves blocking untested.
 - No check line, multiple checks, a timeout or an unrelated error leave the
   result unconfirmed. A service verdict alone cannot prove host action.
 
