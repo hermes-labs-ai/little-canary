@@ -93,6 +93,80 @@ jobs:
           name: coverage-report
           path: coverage.xml
 
+  pr-coverage:
+    name: Measure coverage on the PR head
+    if: >-
+      github.repository == 'hermes-labs-ai/little-canary' &&
+      github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    outputs:
+      artifact-id: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Generate line coverage for the exact PR head
+        run: |
+          python -m pip install ".[dev]"
+          python -m pytest --cov=little_canary --cov-report=xml
+
+      - name: Keep the PR head coverage report for the OIDC upload job
+        id: report
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report-pr-head-${{ github.run_attempt }}
+          path: coverage.xml
+          if-no-files-found: error
+
+      - name: Report fork PR coverage to Codecov
+        if: >-
+          github.event.pull_request.head.repo.full_name != github.repository
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage.xml
+          disable_search: true
+          fail_ci_if_error: true
+
+  codecov:
+    name: Report coverage to Codecov
+    needs: [test, pr-coverage]
+    if: >-
+      !cancelled() && needs.test.result == 'success' &&
+      github.repository == 'hermes-labs-ai/little-canary' &&
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'push' ||
+        (github.event.pull_request.head.repo.full_name == github.repository && needs.pr-coverage.outputs.artifact-id != ''))
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ github.event_name == 'push' && 'coverage-report' || '' }}
+          artifact-ids: ${{ needs.pr-coverage.outputs.artifact-id }}
+
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage.xml
+          disable_search: true
+          fail_ci_if_error: true
+          use_oidc: true
+
   microsoft-agent-framework-example:
     runs-on: ubuntu-latest
     steps:
