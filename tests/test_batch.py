@@ -469,7 +469,7 @@ def test_cli_screen_invalid_utf8_stdin_is_rejected_before_checks(capsys, monkeyp
 
 
 def test_cli_screen_keeps_prefetched_utf8_records(capsys, monkeypatch):
-    data = '"consumed"\n"caf\u00e9"\n"tail"\n'.encode("utf-8")
+    data = '"consumed"\n"caf\u00e9"\n"tail"\n'.encode()
     seen = []
 
     class RecordingPipeline(FakePipeline):
