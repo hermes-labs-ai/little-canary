@@ -157,7 +157,34 @@ def test_serve_passes_explicit_ollama_origin():
         canary_model="model:tag",
         ollama_url="http://127.0.0.1:9999",
         canary_timeout=DEFAULT_CANARY_TIMEOUT,
+        probe="auto",
+        read_long_text=False,
     )
+
+
+def test_serve_reads_long_text_only_with_the_option(capsys):
+    with patch("little_canary.server.run_server") as run_server:
+        assert main(["serve", "--read-long-text"]) == 0
+        assert run_server.call_args.kwargs["read_long_text"] is True
+        with pytest.raises(SystemExit) as stopped:
+            main(["serve", "--read-long-text", "--probe", "reply"])
+    assert stopped.value.code == 2 and run_server.call_count == 1
+    assert "decision probe" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("extra, expected", [
+    ([], None),
+    (["--probe", "reply"], DEFAULT_CANARY_TIMEOUT),
+    (["--canary-model", "gemma3:1b"], DEFAULT_CANARY_TIMEOUT),
+    (["--canary-model", "gemma3:1b", "--probe", "decision"], None),
+    (["--timeout", "2.5"], 2.5),
+    (["--timeout", "9"], 9.0),
+])
+def test_serve_default_timeout_follows_the_probe(extra, expected, monkeypatch):
+    monkeypatch.delenv("LITTLE_CANARY_TIMEOUT", raising=False)
+    with patch("little_canary.server.run_server") as run_server:
+        assert main(["serve", *extra]) == 0
+    assert run_server.call_args.kwargs["canary_timeout"] == expected
 
 
 def test_serve_timeout_flag_overrides_default():

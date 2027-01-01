@@ -151,7 +151,7 @@ Start the local screening service.
 little-canary serve --mode block --canary-model qwen2.5:1.5b --ollama-url http://127.0.0.1:11434
 ```
 
-`serve` defaults to advisory mode (screen and report, never block); `--mode block` above opts into blocking explicitly. CPU-only machines can raise the per-call canary timeout with `--timeout` seconds or `LITTLE_CANARY_TIMEOUT` (default 600 s).
+`serve` defaults to advisory mode (screen and report, never block); `--mode block` above opts into blocking explicitly. Set how long one check may take with `--timeout` seconds or `LITTLE_CANARY_TIMEOUT`. With `qwen2.5:1.5b` the default is 2.5 s and the check of short text has changed since 0.6.0. The [changelog](../CHANGELOG.md) gives the results, the limits and the way back. Other models keep the earlier check and its default of 600 s.
 
 In another terminal, try a synthetic input.
 

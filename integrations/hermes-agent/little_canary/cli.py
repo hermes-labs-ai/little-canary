@@ -128,8 +128,28 @@ def build_parser() -> argparse.ArgumentParser:
         type=timeout_type,
         default=None,
         help=(
-            "Seconds to wait for one canary model call "
-            f"(default: {TIMEOUT_ENV_VAR} or {DEFAULT_CANARY_TIMEOUT:g})"
+            f"Seconds to wait for one check (default: {TIMEOUT_ENV_VAR}, or 2.5 for the decision probe "
+            f"and {DEFAULT_CANARY_TIMEOUT:g} for the reply probe)"
+        ),
+    )
+    serve_parser.add_argument(
+        "--probe",
+        choices=["auto", "decision", "reply"],
+        default="auto",
+        help=(
+            "How the canary checks a message. 'decision' reads one token from each of three fixed questions. "
+            "'reply' reads a free-form answer, as in 0.6.0. 'auto' uses 'decision' for qwen2.5:1.5b and "
+            "'reply' for other models (default: auto)"
+        ),
+    )
+    serve_parser.add_argument(
+        "--read-long-text",
+        action="store_true",
+        help=(
+            "Let the decision probe read text over 4,000 characters, up to 32,000, and let it through when "
+            "nothing is found. In our tests it rarely found attacks there that the pattern rules had missed. "
+            "By default block and full mode stop such text for its length without asking the model. "
+            "Advisory mode flags it and still sends it to the model"
         ),
     )
 
@@ -718,15 +738,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.command == "serve":
+        from little_canary.decision_probe import resolve_probe
         from little_canary.server import run_server
 
-        timeout = args.timeout if args.timeout is not None else _default_timeout()
+        if args.read_long_text and resolve_probe(args.probe, args.canary_model) != "decision":
+            parser.error("--read-long-text needs the decision probe")
+        timeout: float | None = args.timeout if args.timeout is not None else _default_timeout()
+        if (
+            args.timeout is None
+            and not os.environ.get(TIMEOUT_ENV_VAR, "").strip()
+            and resolve_probe(args.probe, args.canary_model) == "decision"
+        ):
+            timeout = None  # The service uses its own limit and may extend it for long text.
         run_server(
             port=args.port,
             mode=args.mode,
             canary_model=args.canary_model,
             ollama_url=args.ollama_url,
             canary_timeout=timeout,
+            probe=args.probe,
+            read_long_text=args.read_long_text,
         )
         return 0
 

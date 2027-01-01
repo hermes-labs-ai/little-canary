@@ -310,7 +310,7 @@ def test_create_server_binds_loopback_and_initializes_pipeline(monkeypatch):
         assert server_mod._pipeline is pipeline.return_value
         pipeline.assert_called_once_with(
             canary_model="offline-test", ollama_url="http://127.0.0.1:11434",
-            mode="block", canary_timeout=2.0,
+            mode="block", canary_timeout=2.0, probe="reply", max_input_length=4000,
         )
     finally:
         httpd.server_close()
