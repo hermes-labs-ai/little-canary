@@ -229,7 +229,6 @@ def test_short_http_response_cannot_report_complete_coverage():
     assert "unavailable" in str(result).lower()
 
 
-
 def test_incomplete_http_read_uses_the_configured_failure_policy():
     from http.client import IncompleteRead
 
@@ -244,3 +243,59 @@ def test_incomplete_http_read_uses_the_configured_failure_policy():
     )
     assert result["decision"] == "deny"
     assert "unavailable" in str(result).lower()
+
+
+LENGTH = "Input exceeds maximum length (4001 > 4000)"
+
+
+def _long(safe: bool, details: str = LENGTH, **changes) -> dict:
+    return {
+        "safe": safe, "degraded": False, "blocked_by": None if safe else "structural_filter",
+        "canary_status": "exercised" if safe else "skipped_after_block",
+        "analysis_status": "exercised" if safe else "not_applicable",
+        "layers": [{"name": "structural_filter", "status": "blocked", "coverage_reason": "too_long", "details": details}],
+        **changes,
+    }
+
+
+@pytest.mark.parametrize("failure_mode", ["allow", "deny"])
+def test_long_prompt_is_stopped_and_says_it_was_not_checked_in_full(failure_mode: str) -> None:
+    result = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=_opener(_long(False)))
+    assert result["decision"] == "deny"
+    assert "too long" in result["reason"] and "Not checked in full" in result["reason"]
+    assert "other findings" not in result["reason"]
+
+
+def test_long_prompt_with_a_finding_reports_both() -> None:
+    verdict = _long(False, LENGTH + "; Direct injection (instruction override)")
+    reason = evaluate(_input(), {}, opener=_opener(verdict))["reason"]
+    assert "Not checked in full" in reason and "other findings" in reason
+
+
+@pytest.mark.parametrize("signal", ["format_anomaly", "canary_compromise"])
+def test_long_prompt_that_the_canary_flags_reports_both(signal: str) -> None:
+    verdict = _long(True, advisory={"flagged": True, "signals": [LENGTH, signal]})
+    message = evaluate(_input(), {}, opener=_opener(verdict))["systemMessage"]
+    assert "Little Canary flagged this prompt" in message
+    assert "Not checked in full" in message and "other findings" in message
+
+
+def test_long_prompt_keeps_its_flag_when_the_model_also_fails() -> None:
+    verdict = _long(
+        True, degraded=True, canary_status="failed", analysis_status="not_applicable",
+        advisory={"flagged": True, "signals": [LENGTH]},
+    )
+    verdict["layers"].append({"name": "canary_probe", "status": "failed", "coverage_reason": "model_not_found", "details": "x"})
+    message = evaluate(_input(), {}, opener=_opener(verdict))["systemMessage"]
+    for words in ("not installed", "Not checked in full", "Little Canary flagged this prompt"):
+        assert words in message
+
+
+@pytest.mark.parametrize("failure_mode, held", [("allow", False), ("deny", True)])
+def test_empty_prompt_is_reported_as_not_checked(failure_mode: str, held: bool) -> None:
+    def no_request(*_args, **_kwargs):
+        raise AssertionError("no request expected")
+
+    result = evaluate({**_input(), "prompt": ""}, {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=no_request)
+    assert (result.get("decision") == "deny") is held
+    assert "the prompt is empty" in str(result)

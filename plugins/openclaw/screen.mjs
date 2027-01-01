@@ -12,6 +12,17 @@ function warn(logger, message) {
   }
 }
 
+// Text over the service's length limit keeps its result, but it is not a finding.
+function lengthNote(verdict) {
+  const layers = Array.isArray(verdict.layers) ? verdict.layers : [];
+  if (!layers.some((layer) => layer?.coverage_reason === "too_long")) {
+    return "";
+  }
+  const blocked = layers.filter((layer) => layer?.status === "blocked");
+  const more = blocked.length > 1 || verdict.advisory?.signals?.length > 1 || blocked.some((layer) => String(layer.details).includes("; "));
+  return `Little Canary did not check this prompt in full because it is too long.${more ? " There are other findings too." : ""}`;
+}
+
 export function checkUrlFor(serviceUrl = DEFAULT_SERVICE_URL) {
   try {
     const url = new URL(serviceUrl);
@@ -42,6 +53,7 @@ export function createBeforeAgentRunHandler({
   return async (event) => {
     const prompt = event?.prompt;
     if (typeof prompt !== "string" || prompt.length === 0) {
+      warn(logger, "prompt was not checked: it has no text; allowing run");
       return { outcome: "pass" };
     }
     if (!checkUrl || typeof fetchImpl !== "function") {
@@ -71,7 +83,7 @@ export function createBeforeAgentRunHandler({
       if (verdict.safe === false) {
         return {
           outcome: "block",
-          reason: "Little Canary returned an unsafe verdict.",
+          reason: lengthNote(verdict) || "Little Canary returned an unsafe verdict.",
           message: BLOCK_MESSAGE,
         };
       }
@@ -82,6 +94,8 @@ export function createBeforeAgentRunHandler({
       ) {
         warn(logger, "Screening coverage is incomplete. Allowing run. Check the local screening service.");
       }
+      const note = lengthNote(verdict);
+      if (note) warn(logger, `${note} Allowing run.`);
       return { outcome: "pass" };
     } catch (error) {
       const kind = error instanceof Error ? error.name : "unknown error";

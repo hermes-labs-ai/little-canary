@@ -62,7 +62,7 @@ The example checks a single nonblank UTF-8 text block up to 4,000 bytes. It with
 
 ## Try a live local canary
 
-Install and start Ollama on `127.0.0.1:11434` and download the model with `ollama pull qwen2.5:1.5b`. Run this command from the example directory. The Strands model remains scripted. The enabled hook sends the synthetic stock note to the local canary.
+Install and start Ollama on `127.0.0.1:11434` and download the model with `ollama pull qwen2.5:1.5b`. Without the model, every result is withheld as `analysis_unavailable`. Run this command from the example directory. The Strands model remains scripted. The enabled hook sends the synthetic stock note to the local canary.
 
 ```sh
 NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 STRANDS_OTEL_DISABLED=true python main.py --live

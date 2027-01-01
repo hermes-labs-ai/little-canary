@@ -32,7 +32,7 @@ The demo runs with a temporary home, OpenHands persistence directory, and worksp
 
 ## Enable on a conversation
 
-Keep [`screen_prompt.py`](screen_prompt.py) with your app. Use an Ollama instance you operate, with `qwen2.5:1.5b` installed and `127.0.0.1:11434` as the default address. Change `ollama_port` or `canary_model` in the call below to match your instance. The released CLI uses the loopback address as its initial HTTP destination and uses Requests' default redirect handling. [Little Canary 0.5.2 Ollama transport](https://github.com/hermes-labs-ai/little-canary/blob/0135692ccc3d3939d3e9827ec713fe634ccaba00/little_canary/canary.py#L115-L137) · [Requests redirect behavior](https://requests.readthedocs.io/en/latest/user/quickstart/#redirection-and-history)
+Keep [`screen_prompt.py`](screen_prompt.py) with your app. Use an Ollama instance you operate, with `qwen2.5:1.5b` installed (`ollama pull qwen2.5:1.5b`; without it every check reports `degraded`) and `127.0.0.1:11434` as the default address. Change `ollama_port` or `canary_model` in the call below to match your instance. The released CLI uses the loopback address as its initial HTTP destination and uses Requests' default redirect handling. [Little Canary 0.5.2 Ollama transport](https://github.com/hermes-labs-ai/little-canary/blob/0135692ccc3d3939d3e9827ec713fe634ccaba00/little_canary/canary.py#L115-L137) · [Requests redirect behavior](https://requests.readthedocs.io/en/latest/user/quickstart/#redirection-and-history)
 
 The check is synchronous and adds the latency of launching the CLI and running the canary for eligible prompts.
 

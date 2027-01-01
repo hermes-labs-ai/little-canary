@@ -18,10 +18,16 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class FilterResult:
-    """Result from structural filtering."""
+    """Result from structural filtering.
+
+    ``not_checked`` is ``"too_long"`` for text over the length limit and
+    ``"invalid_text"`` for empty text. It does not change ``blocked``. It means a
+    missing finding says nothing about the text.
+    """
     blocked: bool
     reasons: list[str] = field(default_factory=list)
     input_sanitized: str = ""
+    not_checked: str | None = None
 
 
 class StructuralFilter:
@@ -48,9 +54,11 @@ class StructuralFilter:
                 f"text must be a str, got {type(user_input).__name__}"
             )
         reasons = []
+        not_checked = None if user_input else "invalid_text"
 
         # Length check
         if len(user_input) > self.max_input_length:
+            not_checked = "too_long"
             reasons.append(
                 f"Input exceeds maximum length ({len(user_input)} > {self.max_input_length})"
             )
@@ -76,6 +84,7 @@ class StructuralFilter:
             blocked=len(reasons) > 0,
             reasons=reasons,
             input_sanitized=user_input if not reasons else "",
+            not_checked=not_checked,
         )
 
     def _decode_and_recheck(self, text: str) -> list[str]:

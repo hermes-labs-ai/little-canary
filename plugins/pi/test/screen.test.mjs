@@ -86,9 +86,13 @@ test("invalid endpoint cannot send the input to a remote host", async () => {
   assert.match(notices[0][0], /unavailable/);
 });
 
-test("empty input does not call the screening service", async () => {
-  const handler = createInputHandler({ fetchImpl: async () => { throw new Error("unexpected"); } });
-  assert.deepEqual(await handler({ ...input, text: "" }, context().ctx), { action: "continue" });
+test("empty input is reported as not checked without calling the service", async () => {
+  const { ctx, notices } = context();
+  let called = false;
+  const handler = createInputHandler({ fetchImpl: async () => { called = true; throw new Error("unexpected"); } });
+  assert.deepEqual(await handler({ ...input, text: "" }, ctx), { action: "continue" });
+  assert.equal(called, false);
+  assert.match(notices[0][0], /not checked.*no text/i);
 });
 
 test("incomplete coverage does not hide a finding", async () => {

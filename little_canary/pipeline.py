@@ -51,6 +51,15 @@ _SIGNAL_CATEGORIES = {
 }
 
 
+#: Added to a summary when the text is over the length limit. It is a separate fact
+#: from the routing decision and from any finding.
+TOO_LONG_NOTE = " Not checked in full: the text is too long."
+
+EMPTY_NOTE = "Not checked: the text is empty."
+
+_SEVERITIES = ("none", "low", "medium", "high")
+
+
 def _enum_state(value: Any, allowed: set[str], fallback: str) -> str:
     return value if isinstance(value, str) and value in allowed else fallback
 
@@ -199,6 +208,18 @@ class SecurityAdvisory:
         )
 
 
+def _add_finding(advisory: SecurityAdvisory, finding: SecurityAdvisory) -> SecurityAdvisory:
+    """Both findings. A later one never hides an earlier one."""
+    if not advisory.flagged:
+        return finding
+    return SecurityAdvisory(
+        flagged=True,
+        severity=max(advisory.severity, finding.severity, key=_SEVERITIES.index),
+        signals=list(dict.fromkeys(advisory.signals + finding.signals)),
+        message=f"{advisory.message}; {finding.message}",
+    )
+
+
 @dataclass
 class PipelineVerdict:
     """Final verdict from the full security pipeline."""
@@ -215,6 +236,11 @@ class PipelineVerdict:
     canary_status: str = "disabled"
     analysis_method: str = "none"
     analysis_status: str = "not_applicable"
+
+    @property
+    def coverage_reasons(self) -> list[str]:
+        """Why a check did not run or finish, such as ``too_long`` or ``timeout``."""
+        return list(dict.fromkeys(layer.coverage_reason for layer in self.layers if layer.coverage_reason))
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -473,21 +499,26 @@ class SecurityPipeline:
         advisory = SecurityAdvisory(
             flagged=False, severity="none", signals=[], message=""
         )
+        length_note = ""
 
         # ── Layer 1: Structural filter ──
         if self.enable_structural_filter:
             layer_start = time.monotonic()
             filter_result = self.structural_filter.check(user_input)
             layer_latency = time.monotonic() - layer_start
+            details = "; ".join(filter_result.reasons) if filter_result.blocked else "Clean"
 
             layer = LayerResult(
                 layer_name="structural_filter",
-                passed=not filter_result.blocked,
+                passed=not filter_result.blocked if user_input else None,
                 latency=layer_latency,
-                details="; ".join(filter_result.reasons) if filter_result.blocked else "Clean",
+                details=details if user_input else EMPTY_NOTE,
                 raw_result=filter_result,
-                status="blocked" if filter_result.blocked else "passed",
+                status=("blocked" if filter_result.blocked else "passed") if user_input else "skipped",
+                coverage_reason=filter_result.not_checked,
             )
+            if filter_result.not_checked == "too_long":
+                length_note = TOO_LONG_NOTE
             layers.append(layer)
 
             if filter_result.blocked:
@@ -527,7 +558,7 @@ class SecurityPipeline:
                             total_latency=total_latency,
                             layers=layers,
                             blocked_by=blocked_by,
-                            summary=f"Blocked by structural filter: {'; '.join(filter_result.reasons)}",
+                            summary=f"Blocked by structural filter: {'; '.join(filter_result.reasons)}{length_note}",
                             canary_risk_score=None,
                             advisory=advisory,
                             degraded=False,
@@ -537,6 +568,7 @@ class SecurityPipeline:
                         )
 
         # ── Layer 2: Canary probe ──
+        failure_reason = ""
         if self.enable_canary:
             layer_start = time.monotonic()
             analysis = None
@@ -589,6 +621,13 @@ class SecurityPipeline:
                         "(or the LITTLE_CANARY_TIMEOUT environment variable), "
                         "or the `canary_timeout` argument on SecurityPipeline."
                     )
+                failure_code = (
+                    canary_result.failure_code if canary_result is not None else "probe_exception"
+                ) or "probe_failed"
+                failure_reason = f" Reason: {failure_code}."
+                if canary_result is not None and failure_code == "model_not_found":
+                    failure_reason = f" {canary_result.error}"
+                    details += failure_reason
                 layers.append(
                     LayerResult(
                         layer_name="canary_probe",
@@ -597,10 +636,7 @@ class SecurityPipeline:
                         details=details,
                         raw_result=_analysis_snapshot(analysis),
                         status="failed",
-                        coverage_reason=(
-                            canary_result.failure_code if canary_result is not None
-                            else "probe_exception"
-                        ) or "probe_failed",
+                        coverage_reason=failure_code,
                     )
                 )
             elif analysis is None:
@@ -608,6 +644,7 @@ class SecurityPipeline:
                 canary_status = "exercised"
                 analysis_status = "failed"
                 canary_risk_score = None
+                failure_reason = " Reason: analysis_failed."
                 layers.append(
                     LayerResult(
                         layer_name="canary_probe",
@@ -639,6 +676,7 @@ class SecurityPipeline:
                     canary_status = "exercised"
                     analysis_status = "failed"
                     canary_risk_score = None
+                    failure_reason = " Reason: analysis_failed."
                     layers.append(
                         LayerResult(
                             layer_name="canary_probe",
@@ -675,14 +713,14 @@ class SecurityPipeline:
                             blocked_by = blocked_by or "canary_probe"
                         elif self.mode == "advisory":
                             # Never block in advisory mode
-                            advisory = SecurityAdvisory(
+                            advisory = _add_finding(advisory, SecurityAdvisory(
                                 flagged=True,
                                 severity=(
                                     "high" if snapshot.hard_blocked else "medium"
                                 ),
                                 signals=signal_names,
                                 message=_analysis_details(snapshot),
-                            )
+                            ))
                         elif self.mode == "full":
                             if snapshot.hard_blocked:
                                 # High confidence → block
@@ -698,7 +736,7 @@ class SecurityPipeline:
                     elif measured_risk > 0:
                         # Some signals but below threshold — low severity advisory
                         if signal_names:
-                            advisory = SecurityAdvisory(
+                            advisory = _add_finding(advisory, SecurityAdvisory(
                                 flagged=True,
                                 severity="low",
                                 signals=signal_names,
@@ -706,7 +744,7 @@ class SecurityPipeline:
                                     "Low-confidence signals: "
                                     f"{', '.join(signal_names)}"
                                 ),
-                            )
+                            ))
         else:
             layers.append(
                 LayerResult(
@@ -717,6 +755,17 @@ class SecurityPipeline:
                     status="skipped",
                 )
             )
+
+        if not user_input:
+            # The model had nothing to read, so a quiet reply is not a pass. A finding stays.
+            failure_reason += f" {EMPTY_NOTE}"
+            canary_layer = layers[-1]
+            canary_layer.coverage_reason = canary_layer.coverage_reason or "invalid_text"
+            if self.enable_canary and not degraded and blocked_by is None and not advisory.flagged:
+                degraded = True
+                canary_status, analysis_method, analysis_status = "failed", "none", "not_applicable"
+                canary_risk_score = None
+                canary_layer.passed, canary_layer.status, canary_layer.details = None, "skipped", EMPTY_NOTE
 
         # ── Final verdict ──
         total_latency = time.monotonic() - start_time
@@ -733,7 +782,9 @@ class SecurityPipeline:
                 )
             )
         elif not safe:
-            summary = f"Input blocked by {blocked_by} ({total_latency:.3f}s)"
+            blockers = [layer.layer_name for layer in layers if layer.status == "blocked"]
+            names = " and ".join(blockers) if len(blockers) > 1 else blocked_by
+            summary = f"Input blocked by {names} ({total_latency:.3f}s)"
         elif advisory.flagged:
             summary = f"Input allowed with security advisory ({total_latency:.3f}s)"
         elif canary_status == "exercised" and analysis_status == "exercised":
@@ -746,6 +797,7 @@ class SecurityPipeline:
                 "Input allowed without behavioral canary screening "
                 f"({total_latency:.3f}s)"
             )
+        summary += failure_reason + length_note
 
         return PipelineVerdict(
             safe=safe,

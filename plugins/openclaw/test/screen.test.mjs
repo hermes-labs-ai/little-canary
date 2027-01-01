@@ -145,3 +145,66 @@ test("does not request screening when the current prompt is unavailable", async 
   assert.deepEqual(await handler({ prompt: undefined }), { outcome: "pass" });
   assert.equal(called, false);
 });
+
+test("an empty prompt is reported as not checked", async () => {
+  const warnings = [];
+  const handler = createBeforeAgentRunHandler({
+    logger: { warn: (message) => warnings.push(message) },
+    fetchImpl: async () => assert.fail("no request expected"),
+  });
+  for (const event of [{ prompt: "" }, {}, { prompt: 7 }]) {
+    assert.deepEqual(await handler(event), { outcome: "pass" });
+  }
+  assert.equal(warnings.length, 3);
+  for (const warning of warnings) assert.match(warning, /not checked/);
+});
+
+test("a long prompt is blocked as too long and other findings stay visible", async () => {
+  const length = "Input exceeds maximum length (4001 > 4000)";
+  const blockFor = async (layers) => createBeforeAgentRunHandler({
+    fetchImpl: async () => response({ safe: false, degraded: false, layers }),
+  })({ prompt: "x" });
+  const layer = { name: "structural_filter", status: "blocked", coverage_reason: "too_long", details: length };
+
+  const only = await blockFor([layer]);
+  assert.equal(only.outcome, "block");
+  assert.match(only.reason, /too long/);
+  assert.doesNotMatch(only.reason + only.message, /unsafe|other findings/);
+
+  for (const layers of [
+    [{ ...layer, details: `${length}; Direct injection (instruction override)` }],
+    [layer, { name: "canary_probe", status: "blocked", details: "signals: format_anomaly" }],
+  ]) {
+    const both = await blockFor(layers);
+    assert.equal(both.outcome, "block");
+    assert.match(both.reason, /too long.*other findings/);
+  }
+});
+
+test("a long prompt that is only flagged runs with a warning", async () => {
+  const layer = {
+    name: "structural_filter", status: "blocked", coverage_reason: "too_long",
+    details: "Input exceeds maximum length (4001 > 4000)",
+  };
+  const warnFor = async (layers, advisory) => {
+    const warnings = [];
+    const handler = createBeforeAgentRunHandler({
+      logger: { warn: (message) => warnings.push(message) },
+      fetchImpl: async () => response({
+        safe: true, degraded: false, canary_status: "exercised", analysis_status: "exercised", layers, advisory,
+      }),
+    });
+    assert.deepEqual(await handler({ prompt: "x" }), { outcome: "pass" });
+    return warnings;
+  };
+
+  const [only, ...rest] = await warnFor([layer], { flagged: true, signals: [layer.details] });
+  assert.match(only, /not check.*in full.*too long.*Allowing run/);
+  assert.doesNotMatch(only, /other findings/);
+  assert.equal(rest.length, 0);
+  assert.match((await warnFor([{ ...layer, details: `${layer.details}; Direct injection` }]))[0], /too long.*other findings/);
+  // A low-confidence canary finding is in the advisory, while its layer says "passed".
+  const both = await warnFor([layer], { flagged: true, signals: [layer.details, "format_anomaly"] });
+  assert.match(both[0], /too long.*other findings/);
+  assert.deepEqual(await warnFor([{ name: "structural_filter", status: "passed", details: "Clean" }]), []);
+});

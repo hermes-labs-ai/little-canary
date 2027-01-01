@@ -4,10 +4,10 @@ chatbot_example.py — Little Canary integration for a customer chatbot
 Add little_canary/ to your project and wrap your chat endpoint.
 Scans every user message before it reaches the production LLM.
 
-For customer-facing chatbots, mode='block' is recommended:
-  - 0% false positive rate on real customer traffic
-  - Blocked messages get a safe generic response
-  - No legitimate customer query triggers a false block
+With mode='block':
+  - Withheld messages get a safe generic response
+  - Messages the model could not check are held too, with their own response
+  - Ordinary questions can be blocked by mistake. Measure this on your own traffic
 
 Requirements:
   - Ollama running with a small model (qwen2.5:1.5b recommended)
@@ -19,7 +19,7 @@ from little_canary import SecurityPipeline
 # Initialize once at startup
 pipeline = SecurityPipeline(
     canary_model="qwen2.5:1.5b",
-    mode="block",  # simple block mode — 0% FP on customer traffic
+    mode="block",
 )
 
 BLOCKED_RESPONSE = (
@@ -28,6 +28,8 @@ BLOCKED_RESPONSE = (
     "with product information, account issues, and support."
 )
 
+UNSCREENED_RESPONSE = "I'm sorry, I can't answer right now. Please try again in a few minutes."
+
 
 def handle_chat_message(user_message: str) -> str:
     """
@@ -35,7 +37,8 @@ def handle_chat_message(user_message: str) -> str:
     before sending to the production LLM.
 
     Returns:
-        The production LLM's response, or a safe fallback if blocked.
+        The production LLM's response, or a safe fallback if the message was
+        withheld or could not be checked.
     """
     verdict = pipeline.check(user_message)
 
@@ -44,7 +47,12 @@ def handle_chat_message(user_message: str) -> str:
         log_blocked_message(user_message, verdict)
         return BLOCKED_RESPONSE
 
-    # Safe — send to production LLM
+    if verdict.degraded or verdict.canary_status != "exercised":
+        # safe=True here is the fail-open default. The model checked nothing.
+        print(f"[NOT SCREENED] {verdict.summary}")
+        return UNSCREENED_RESPONSE
+
+    # Checked, with nothing to stop it — send to production LLM
     response = call_production_llm(user_message)
     return response
 

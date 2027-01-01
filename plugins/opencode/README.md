@@ -58,7 +58,8 @@ and text items or embedded `resource.text` in MCP tool results at
 preserved. It does not inspect prior conversation, attachments, tool arguments,
 or non-text content such as images and binary resources. It screens
 file text only when a tool returns it as text; it cannot undo a tool call. The
-TUI and stderr show warnings for flags and incomplete screening. An allow
+TUI and stderr show warnings for flags, incomplete screening and prompts without
+text. An allow
 verdict leaves text in place. Both the canary and analysis must report
 `exercised` with `degraded: false` to clear the coverage warning. A known
 flag stays visible even when inspection is incomplete.

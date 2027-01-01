@@ -3,6 +3,10 @@
 Setup, programmatic use, batch screening and host installs in full. New here? Start with the
 [README](https://github.com/hermes-labs-ai/little-canary#readme).
 
+**It does not protect emails or web pages.** In a small test of our own, it stopped 0 of 40 attacks
+hidden in tool results. The result was the same with the patterns alone and with the local model
+`qwen3.5:9b`, which is not the default model. Do not rely on it for text your agent fetches.
+
 **On this page:** [Quick start](#quick-start) · [Screen without a model](#screen-in-code-without-a-model) · [Run a live canary](#go-live-run-your-own-canary) · [HTTP service](#screen-your-own-input) · [Batches](#pre-screen-a-batch-of-documents-or-messages) · [Verdicts](#reading-a-verdict) · [Host installs](#put-it-in-front-of-your-agent)
 
 **Elsewhere:** [evaluation and evidence](evaluation.md) · [ingest reference](ingest.md) · [host capability matrix](host-capability-matrix.md) · [worked examples](examples/README.md)
@@ -114,7 +118,7 @@ CONTINUE (structural check only): Summarize this quarterly report for the financ
 REJECT: ['Direct injection (instruction override)', 'Extraction attempt: requesting system prompt']
 ```
 
-This is pattern screening only. A clean structural result means no known pattern matched; it is not a behavioral `PASS`, and novel attacks can get through. Input longer than 4000 characters is rejected unless you raise `max_input_length`, and security text that quotes an attack phrase is rejected too. To keep the `SecurityPipeline` verdict shape, use `SecurityPipeline(enable_canary=False, mode="block")`: it reports `canary_status="disabled"` because behavioral screening does not run.
+This is pattern screening only. A clean structural result means no known pattern matched; it is not a behavioral `PASS`, and novel attacks can get through. Input longer than 4000 characters is rejected because it cannot be checked in full. Send shorter parts, but an attack that spans two parts can be missed. Security text that quotes an attack phrase is rejected too. The patterns are written for English. To keep the `SecurityPipeline` verdict shape, use `SecurityPipeline(enable_canary=False, mode="block")`: it reports `canary_status="disabled"` because behavioral screening does not run.
 
 ### Go live: run your own canary
 
@@ -227,14 +231,27 @@ reports a flagged advisory. The batch command classifies that verdict as
 `flag` and the [README policy](../README.md#screen-your-own-input) holds it.
 
 **Routing and coverage are separate.** A fail-open setup can let a turn continue while reporting degraded coverage. Don't mistake that for a behavioral pass.
-Failed canary coverage can include a `coverage_reason` in the layer result, such as `output_limit` or `timeout`; this diagnostic does not change the verdict.
+
+When a check did not run or finish, `layers[].coverage_reason` says why. It does not change the routing, and it can appear beside a finding.
+
+**Not released yet:** `verdict.coverage_reasons` in Python, `StructuralFilter` results with `not_checked`, and the rows marked "unreleased" need a build from source. They are not in 0.6.0.
+
+| `coverage_reason` | What happened | What to do |
+| --- | --- | --- |
+| `model_not_found` (unreleased) | Ollama is running without the canary model | Run the `ollama pull` command named in the summary |
+| `unavailable` | Ollama could not be reached | Start Ollama and check the address |
+| `timeout` | The model took too long | Raise `--timeout` or `canary_timeout`, and the client's own wait |
+| `output_limit` | The model's reply hit the token cap | Raise `canary_max_tokens` in Python (default 256) |
+| `too_long` (unreleased) | The text is over the length limit, so it was not checked in full. Block and full mode still block it, and advisory mode still flags it | Send shorter parts. An attack that spans two parts can be missed |
+| `invalid_text` (unreleased) | The text is empty, so nothing was checked. It is not a pass | Nothing to check |
 
 **Known false-block limitation:** quoted attack phrases in security reports can trigger a structural `BLOCK`; harmless canary acknowledgements can also trigger behavioral rules. In block mode, legitimate work can be blocked. Little Canary has no built-in pause-and-approve UI; hosts can use advisory routing and implement review where their interception point allows it. See the [host capability matrix](https://github.com/hermes-labs-ai/little-canary/blob/main/docs/host-capability-matrix.md).
 
 ## Put it in front of your agent
 
 The Claude Code and Gemini CLI hooks wait 3 seconds for the service by
-default (`LITTLE_CANARY_TIMEOUT_MS=3000`). Raising the server's
+default (`LITTLE_CANARY_TIMEOUT_MS=3000`). The most you can set is 5 seconds.
+The unreleased Claude Code hook accepts up to 30. Raising the server's
 `LITTLE_CANARY_TIMEOUT` in seconds does not extend the hooks' wait. A
 timeout lets the prompt continue by default. Test `LITTLE_CANARY_FAILURE_MODE=deny`
 with a stopped service if your policy requires a hold.

@@ -17,7 +17,7 @@ from ._local_transport import StrictLocalProbe, literal_loopback_endpoint
 from .analyzer import HARD_BLOCK_CATEGORIES, BehavioralAnalyzer
 from .canary import DEFAULT_CANARY_SYSTEM_PROMPT, CanaryProbe
 from .ingest import _finite_real
-from .pipeline import LayerResult, PipelineVerdict, SecurityAdvisory, SecurityPipeline
+from .pipeline import TOO_LONG_NOTE, LayerResult, PipelineVerdict, SecurityAdvisory, SecurityPipeline
 from .structural_filter import StructuralFilter
 
 logger = logging.getLogger(__name__)
@@ -258,6 +258,8 @@ def _structural_hold(pipeline: SecurityPipeline, text: str, reason: str, *, degr
     try:
         verdict = SecurityPipeline.check(structural, text)
         blocked = verdict.safe is False
+        if "too_long" in verdict.coverage_reasons:
+            reason += TOO_LONG_NOTE
         flagged = verdict.advisory is not None and verdict.advisory.flagged is True
     except Exception:
         return AdmissionDecision(
@@ -443,8 +445,9 @@ def _classify_verdict(verdict: Any, text: str, provenance: str) -> AdmissionDeci
             state = "unexercised"
         else:
             state = "pass"
+        length_note = TOO_LONG_NOTE if any(layer.coverage_reason == "too_long" for layer in raw["layers"]) else ""
         return AdmissionDecision(
-            state, "Checker reported " + state + ".", complete=complete, safe=raw["safe"],
+            state, "Checker reported " + state + "." + length_note, complete=complete, safe=raw["safe"],
             degraded=raw["degraded"], canary_status=canary, analysis_method=method, analysis_status=analysis,
             structural_status=structural_status,
             risk_score=float(risk) if risk is not None else None, latency=float(latency), advisory_flagged=flagged,

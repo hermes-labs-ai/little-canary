@@ -30,9 +30,31 @@ If this fails with `Cannot add marketplace "hermes-labs"`, follow [these two ste
 Do not remove the old marketplace. That uninstalls its plugins.
 
 The plugin contains the hook adapter, not the Python service or model weights.
-It uses `http://127.0.0.1:18421/check` by default. You can set
-`LITTLE_CANARY_ENDPOINT` to another HTTP loopback `/check` URL and
-`LITTLE_CANARY_TIMEOUT_MS` to 100–5000 milliseconds.
+It uses `http://127.0.0.1:18421/check` by default.
+
+### Settings
+
+Set these in the environment that starts Claude Code. **Not released yet:** the
+0.6.0 plugin accepts a wait of at most 5000 milliseconds. The rest of this page
+describes the source on the main branch.
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `LITTLE_CANARY_TIMEOUT_MS` | `3000` | How long the hook waits for a check, from 100 to 30000 milliseconds |
+| `LITTLE_CANARY_FAILURE_MODE` | `allow` | `allow` lets a prompt continue with a warning when it was not checked. `deny` blocks it |
+| `LITTLE_CANARY_ENDPOINT` | `http://127.0.0.1:18421/check` | Another HTTP loopback `/check` URL |
+
+**A check slower than the wait is skipped.** By default the prompt then goes
+through with a warning, even when the service runs in block mode. If unchecked
+prompts must not reach Claude, set `LITTLE_CANARY_FAILURE_MODE=deny` and test it
+with the service stopped. If your model needs more than 3 seconds, raise
+`LITTLE_CANARY_TIMEOUT_MS`. Each prompt can then wait that long.
+
+A prompt over the service's length limit is not checked in full. Block mode stops
+it. Advisory mode flags it and lets it continue. Both say that it was too long,
+and whether anything else was found. An empty prompt is reported as not checked.
+The service refuses a request over 64 KiB, so a prompt that large
+follows `LITTLE_CANARY_FAILURE_MODE` like any other missed check.
 
 ## Coverage and data handling
 

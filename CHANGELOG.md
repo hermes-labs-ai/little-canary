@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Benchmark and latency figures in entries before `0.3.3` are historical release notes, not current support or performance claims.
 
+## [Unreleased]
+
+### Added
+
+- Verdicts say when text was not checked in full. `verdict.coverage_reasons` lists `too_long`, `invalid_text` (empty text), `model_not_found`, `timeout` and the other reasons. `StructuralFilter` results have `not_checked`, layers have `coverage_reason`, and audit records have `coverage_reasons`.
+- A missing Ollama model is named, with the `ollama pull` command to install it.
+- The Claude Code hook can wait up to 30 seconds with `LITTLE_CANARY_TIMEOUT_MS`. The default is still 3 seconds.
+
+### Fixed
+
+- One finding no longer hides another. In advisory mode a finding from the filter and one from the canary are both reported.
+- The Claude Code, Gemini CLI and OpenClaw adapters say when a prompt was too long to check in full. When OpenClaw lets such a prompt run (advisory mode), the warning is only in its log, not in the chat. OpenClaw, Pi and OpenCode report an empty prompt as not checked.
+- The examples print the actual reason. They hold text when the model is off or did not finish. The email example always waits for a person and no longer approves known senders.
+
+### Compatibility
+
+- Text over the length limit keeps its 0.6.0 result everywhere. It is still blocked, or flagged in advisory mode, with the same callback, batch state, audit label and exit code.
+- **Changed for `check("")` in Python when the canary is on and its reply is quiet:** the verdict is `degraded` instead of a pass, `on_degraded` runs instead of `on_pass`, and the audit label is `degraded` instead of `safe`. `safe` stays true. A flagged or compromised reply still runs `on_flag` or `on_block` with the same audit label, and the verdict adds `invalid_text`. With the canary off, the routing is the same.
+- For empty text the filter layer has the status `skipped` instead of `passed`, and no longer says "Clean".
+- **Changed for a missing Ollama model:** the reason is `model_not_found` instead of `http_error`. The routing is the same.
+- In advisory mode `advisory.signals` can hold more entries than before, because findings are added instead of replaced. The severity is the highest one.
+
 ## [0.6.0] - 2026-12-18
 
 ### Added

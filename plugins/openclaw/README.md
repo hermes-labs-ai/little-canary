@@ -37,7 +37,7 @@ see the [v0.5.1 adapter instructions](https://github.com/hermes-labs-ai/little-c
 
 Only the current `event.prompt` is screened. This plugin does not inspect
 session history, tool results, or later text the agent reads. An explicit
-`safe: false` service verdict blocks the run before model submission. This also applies when coverage is degraded. A service error, malformed response or incomplete inspection on an otherwise allowed verdict warns and continues. The plugin does not expose a fail-closed setting. OpenClaw's
+`safe: false` service verdict blocks the run before model submission. This also applies when coverage is degraded. A service error, malformed response or incomplete inspection on an otherwise allowed verdict warns and continues. An empty prompt also warns and continues. A blocked prompt over the service's length limit is reported as too long, with a note if there are other findings. If the service only flags a long prompt (advisory mode), the run continues and the same text goes to OpenClaw's log. Warnings appear only in that log, not in the chat. The plugin does not expose a fail-closed setting. OpenClaw's
 isolated `agent exec` path bypassed this hook in the tested 2026.9.5 host and
 is outside the claimed coverage.
 

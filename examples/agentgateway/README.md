@@ -31,7 +31,7 @@ The adapter admits one checker call at a time. When the adapter's wait expires, 
 
 ## Exercise the pinned local canary
 
-With [Ollama 0.40.22](https://github.com/ollama/ollama/releases/tag/v0.40.22) listening on `127.0.0.1:11434`, install `qwen2.5:1.5b` and verify that its full digest reported by `/api/tags` is `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`. The replay checks the digest before and after the call. Use a fresh Python 3.12 environment for the released Little Canary package.
+With [Ollama 0.40.22](https://github.com/ollama/ollama/releases/tag/v0.40.22) listening on `127.0.0.1:11434`, install `qwen2.5:1.5b` with `ollama pull qwen2.5:1.5b` (without it every inspection is `unavailable`) and verify that its full digest reported by `/api/tags` is `65ec06548149b04c096a120e4a6da9d4017ea809c91734ea5631e89f96ddc57b`. The replay checks the digest before and after the call. Use a fresh Python 3.12 environment for the released Little Canary package.
 
 Use a local Ollama service you control. The replay connects to that existing service and relies on its reported version and model digest. Ollama handles the synthetic text and its own network settings.
 

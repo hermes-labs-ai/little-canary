@@ -24,7 +24,7 @@ HOOKS_FILE = PLUGIN_ROOT / "hooks" / "hooks.json"
 HOOK_SCRIPT = PLUGIN_ROOT / "scripts" / "little_canary_user_prompt_submit.py"
 sys.path.insert(0, str(HOOK_SCRIPT.parent))
 
-from little_canary_user_prompt_submit import DIRECT_OPENER, evaluate  # noqa: E402
+from little_canary_user_prompt_submit import DIRECT_OPENER, MAX_TIMEOUT_MS, evaluate  # noqa: E402
 
 
 class _Response:
@@ -108,7 +108,8 @@ def test_plugin_hooks_register_only_the_prompt_gate_with_a_bounded_timeout() -> 
     assert hook["type"] == "command"
     assert hook["command"] == 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/little_canary_user_prompt_submit.py"'
     assert HOOK_SCRIPT.is_file()
-    assert 5 <= hook["timeout"] <= 10  # seconds; must exceed the adapter's 5000 ms ceiling
+    assert hook["timeout"] == 35  # seconds; must exceed the adapter's 30000 ms ceiling
+    assert hook["timeout"] * 1000 > MAX_TIMEOUT_MS == 30000
 
 
 def test_plugin_directory_is_self_contained() -> None:
@@ -147,7 +148,7 @@ def test_hook_script_depends_only_on_the_standard_library() -> None:
             imported.update(alias.name.split(".")[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             imported.add((node.module or "").split(".")[0])
-    assert imported <= {"__future__", "http", "json", "os", "sys", "typing", "urllib"}
+    assert imported <= {"__future__", "http", "json", "os", "socket", "sys", "typing", "urllib"}
 
 
 # --- adapter -----------------------------------------------------------------
@@ -228,6 +229,58 @@ def test_transport_failure_is_bounded_and_fail_open_by_default() -> None:
     assert "decision" not in result
     assert result["systemMessage"].startswith("Little Canary screening unavailable: URLError.")
     assert "fail-open" in result["systemMessage"]
+
+
+@pytest.mark.parametrize("value, accepted", [("99", False), ("100", True), ("30000", True), ("30001", False)])
+def test_wait_is_configurable_up_to_thirty_seconds(value: str, accepted: bool) -> None:
+    waits = []
+
+    def open_request(_request, timeout):
+        waits.append(timeout)
+        return _Response(_exercised(True))
+
+    result = evaluate(_input(), {"LITTLE_CANARY_TIMEOUT_MS": value}, opener=open_request)
+    assert waits == ([int(value) / 1000] if accepted else [])
+    assert (result == {}) is accepted
+
+
+class _OldTimeout(OSError):
+    """socket.timeout before Python 3.10, which is not a TimeoutError."""
+
+
+@pytest.mark.parametrize("error", [TimeoutError(), _OldTimeout(), URLError(TimeoutError()), URLError(_OldTimeout())])
+@pytest.mark.parametrize("failure_mode, blocked", [("allow", False), ("deny", True)])
+def test_slow_check_names_the_wait_and_follows_the_failure_mode(
+    failure_mode: str, blocked: bool, error: OSError, monkeypatch
+) -> None:
+    monkeypatch.setattr("socket.timeout", _OldTimeout)
+
+    def open_request(_request, timeout):
+        raise error
+
+    result = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=open_request)
+    assert (result.get("decision") == "block") is blocked
+    text = result["reason"] if blocked else result["systemMessage"]
+    assert "no answer within 3000 ms (LITTLE_CANARY_TIMEOUT_MS" in text
+
+
+@pytest.mark.parametrize("cause, words", [
+    ("model_not_found", "the screening model is not installed"), ("output_limit", "reply was cut off"),
+])
+def test_unfinished_check_names_a_cause_the_user_can_fix(cause: str, words: str) -> None:
+    verdict = {
+        "safe": True, "degraded": True, "canary_status": "failed", "analysis_status": "not_applicable",
+        "layers": [{"name": "canary_probe", "coverage_reason": cause, "details": "private detail"}],
+    }
+    result = evaluate(_input(), {}, opener=_opener(verdict))
+    assert words in result["systemMessage"]
+    assert "private detail" not in json.dumps(result)
+
+
+def test_readme_documents_the_wait_and_the_failure_mode() -> None:
+    readme = (PLUGIN_ROOT / "README.md").read_text(encoding="utf-8")
+    for words in ("3000", "30000", "LITTLE_CANARY_TIMEOUT_MS", "LITTLE_CANARY_FAILURE_MODE=deny"):
+        assert words in readme
 
 
 def test_transport_failure_can_be_configured_fail_closed() -> None:
@@ -348,7 +401,6 @@ def test_short_http_response_cannot_report_complete_coverage():
     assert "unavailable" in str(result).lower()
 
 
-
 def test_incomplete_http_read_uses_the_configured_failure_policy():
     from http.client import IncompleteRead
 
@@ -363,3 +415,59 @@ def test_incomplete_http_read_uses_the_configured_failure_policy():
     )
     assert result["decision"] == "block"
     assert "unavailable" in str(result).lower()
+
+
+LENGTH = "Input exceeds maximum length (4001 > 4000)"
+
+
+def _long(safe: bool, details: str = LENGTH, **changes) -> dict:
+    return {
+        "safe": safe, "degraded": False, "blocked_by": None if safe else "structural_filter",
+        "canary_status": "exercised" if safe else "skipped_after_block",
+        "analysis_status": "exercised" if safe else "not_applicable",
+        "layers": [{"name": "structural_filter", "status": "blocked", "coverage_reason": "too_long", "details": details}],
+        **changes,
+    }
+
+
+@pytest.mark.parametrize("failure_mode", ["allow", "deny"])
+def test_long_prompt_is_stopped_and_says_it_was_not_checked_in_full(failure_mode: str) -> None:
+    result = evaluate(_input(), {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=_opener(_long(False)))
+    assert result["decision"] == "block"
+    assert "too long" in result["reason"] and "Not checked in full" in result["reason"]
+    assert "other findings" not in result["reason"]
+
+
+def test_long_prompt_with_a_finding_reports_both() -> None:
+    verdict = _long(False, LENGTH + "; Direct injection (instruction override)")
+    reason = evaluate(_input(), {}, opener=_opener(verdict))["reason"]
+    assert "Not checked in full" in reason and "other findings" in reason
+
+
+@pytest.mark.parametrize("signal", ["format_anomaly", "canary_compromise"])
+def test_long_prompt_that_the_canary_flags_reports_both(signal: str) -> None:
+    verdict = _long(True, advisory={"flagged": True, "signals": [LENGTH, signal]})
+    message = evaluate(_input(), {}, opener=_opener(verdict))["systemMessage"]
+    assert "Little Canary flagged this prompt" in message
+    assert "Not checked in full" in message and "other findings" in message
+
+
+def test_long_prompt_keeps_its_flag_when_the_model_also_fails() -> None:
+    verdict = _long(
+        True, degraded=True, canary_status="failed", analysis_status="not_applicable",
+        advisory={"flagged": True, "signals": [LENGTH]},
+    )
+    verdict["layers"].append({"name": "canary_probe", "status": "failed", "coverage_reason": "model_not_found", "details": "x"})
+    message = evaluate(_input(), {}, opener=_opener(verdict))["systemMessage"]
+    for words in ("not installed", "Not checked in full", "Little Canary flagged this prompt"):
+        assert words in message
+
+
+@pytest.mark.parametrize("failure_mode, held", [("allow", False), ("deny", True)])
+def test_empty_prompt_is_reported_as_not_checked(failure_mode: str, held: bool) -> None:
+    def no_request(*_args, **_kwargs):
+        raise AssertionError("no request expected")
+
+    result = evaluate({**_input(), "prompt": ""}, {"LITTLE_CANARY_FAILURE_MODE": failure_mode}, opener=no_request)
+    assert (result.get("decision") == "block") is held
+    assert "the prompt is empty" in str(result)
