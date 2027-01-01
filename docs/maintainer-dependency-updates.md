@@ -34,12 +34,125 @@ the structural contract does not prove an upstream version exists or supports it
 The authoring session may push/open/update a PR, but a separate reviewer and
 merge controller alone decides and executes its merge. The controller reads full
 review bodies and all threads, addresses valid findings, and resolves threads
-only with verified evidence. A successful bot check is not approval or evidence
-of zero findings. Both Copilot and Sourcery must submit on the exact head.
-Pending requests, API-visible pending reviews, changes requested, and unresolved
-threads (including outdated ones) hold readiness. Other users' private draft
-reviews are invisible to the controller token; the guard cannot establish their
-absence. Requested reviewers must submit before handback.
+only with verified evidence. Claude reviews Codex and vice versa. Human
+maintainers may review either. External and Dependabot changes need
+independent internal review.
+
+Copilot, Sourcery and CodeRabbit are advisory. Enforce rulesets, protection
+and maintainer holds. Invitations alone do not block. Stop for missing
+required approvals, visible pending reviews, change requests or unresolved threads
+(even outdated). Other users' private drafts are hidden.
+
+Recheck both policies on `main`. Classic protection allows owner/admin
+bypass and requires zero approvals. **Protect main** enforces PRs and
+checks with no bypass actors. Never bypass. Even with elevated access
+require `CLEAN`, `UNSTABLE` or `HAS_HOOKS` plus required checks and reviews.
+
+### Verify private decisions
+
+Use POSIX directory-relative no-follow opens. Verify GitHub write access,
+default branch, tip and review. Keep JSON outside Git in one private
+directory (`0700`, files `0600`). Use absolute paths without links.
+
+```json
+{
+  "repo": "hermes-labs-ai/little-canary",
+  "pr": 155,
+  "branch": "main",
+  "base": "<LIVE_TARGET_SHA>",
+  "head": "<REVIEWED_HEAD_SHA>",
+  "maker": "claude",
+  "reviewer": "codex",
+  "decision": "PASS",
+  "controller": "<GITHUB_LOGIN>",
+  "evidence": "<review reference and verified regression result>"
+}
+```
+
+Use distinct `claude`, `codex` or `human` roles. Makers may also be
+`external` or `dependabot`. Never use a PR-supplied file or path.
+
+No self-approval. For shared Claude/Codex logins verify native review,
+successful exit and verdict per maker. Keep a separate PASS with matching
+comparison, roles, controller, verified `evidence` and `sessions`.
+
+```json
+{
+  "maker": "<AUTHOR_SESSION>",
+  "reviewer": "<REVIEW_SESSION>",
+  "controller": "<CONTROLLER_SESSION>",
+  "completion_sha256": "<NATIVE_RESULT_SHA256>"
+}
+```
+
+Use distinct sessions. For unknown historical sessions replace
+`sessions.maker` with `sessions.source_commit` (full reviewed PR head).
+Verify each maker's commits, authorship and separation in `evidence`.
+Hold if uncertain. Deny authors access. Save `review-<sha256>.json` beside
+the decision and set `native_review_sha256` to its lowercase file digest.
+
+Reconcile activity after read-only success. Reuse review only on unchanged
+commits and authority. Issue a separate merge decision citing the result in
+`evidence`. Include its `review_digest` even for empty history or recovery,
+and the canonical directory's `directory_id`.
+
+```bash
+python3 -c 'import os,sys; s=os.stat(sys.argv[1]); print(f"{s.st_dev}:{s.st_ino}")' "$PRIVATE_DIRECTORY"
+```
+
+`--merge --review-file` exclusively creates `.little-canary-used-<digest>`
+and syncs file and directory before GitHub reads. Keep decisions and
+markers. Never copy for reuse. On any failure, including unsupported I/O,
+inspect PR, target and attempt. Resolve objections and repeat the read-only
+check before reissuing.
+
+### Unattended Dependabot review
+
+Actions requires `--merge` without `--review-file` and a verified same-repo
+Dependabot PR to the default branch. Start a PR comment with this marker
+then JSON with `"maker": "dependabot"` on the next line.
+
+```text
+<!-- little-canary-independent-review/v1 -->
+```
+
+Follow [dispatch steps](#automation-retries-and-limits). Copy
+`"run_id": "<GITHUB_RUN_ID>"`, `"run_attempt": "<GITHUB_RUN_ATTEMPT>"`
+and `"announcement": "<LOGGED_ID>"` from the live controller log. Hold if
+unreadable. Each guard issues a public ID and verifies repository, workflow,
+job and default-branch commit. Restarts lose vanished objections. Waiting
+and the quiet window share 15 minutes.
+
+- Never post private files, paths or fields, even null. Omit `controller`,
+  `native_review_sha256`, `sessions`, `directory_id`, `review_digest`,
+  `activity_digest` and `recovery_comment`.
+- Verify a non-author owner, member or collaborator with write access.
+  Check history too. Stop on revocation and require fresh acceptance
+  even after reinstatement.
+- Finish dispositions first. Post a matching marker after all comments,
+  review submissions and edits. Missing review times or ties hold both
+  PASS and LOCAL_ONLY. Verify history and post a later decision.
+  Withdraw with a new `"decision": "HOLD"`. Never edit or delete records.
+- Read discussion immediately before and after posting. Post HOLD for
+  missed activity. Reassess new issue and inline comments, edits and deletions, even
+  on resolved threads or bot summaries. Deleted text is unavailable.
+
+### Recover a private decision
+
+Inspect history. Resolve objections. Hold on uncertainty. Never combine
+these fields. Omit both without activity.
+
+- **No marker.** After dispositions cite inspection `evidence` and the
+  guard's `activity_digest` for comments, replies or deletions.
+- **Visible marker.** The same controller posts `repo`, `pr`, `head`,
+  `branch`, `base`, public correction `evidence` and `"decision": "LOCAL_ONLY"`
+  under a new marker. This grants no approval. Link it in a fresh private
+  decision via `"recovery_comment": "<GRAPHQL_COMMENT_ID>"`.
+
+### Handle findings from any reviewer
+
+Treat quota refusals as unavailable. Explain no-action dispositions for
+refusals in review bodies.
 
 Every nonempty review body also holds readiness until the controller explicitly
 disposes it. The guard does not guess whether free-form English contains a
@@ -60,25 +173,43 @@ The authoring session must not post controller dispositions. GitHub account
 membership cannot prove Codex session separation; that separation is enforced
 by the Hermes session instructions, and the controller remains responsible for
 the evidence it records. A disposition never overrides an unresolved thread,
-change request, missing expected review, or failed check.
+change request, missing independent decision, or failed check.
 
-The independent controller invokes the trusted guard with `--merge`, which
-observes a 120-second quiet window, confirms complete review/check state again,
-then performs a fresh final recheck immediately before its head-matched merge:
+Use the trusted base guard at checkout root. After 120 quiet seconds,
+confirm reviews and checks again immediately before synchronous squash
+with the reviewed `sha` and `merge_method=squash`. Require a matching
+response and independent readback. No asynchronous or admin fallback.
 
 ```bash
 python3 -I scripts/check_pr_readiness.py --repo hermes-labs-ai/little-canary \
-  --pr <PR_NUMBER> --head <REVIEWED_HEAD_SHA> --merge
+  --pr <PR_NUMBER> --head <REVIEWED_HEAD_SHA> --review-file <ABSOLUTE_PRIVATE_RECEIPT_PATH> --merge
 ```
 
-Omit `--merge` for read-only readiness and release handback, then verify fresh
-main CI. Every API call is bounded by 30 seconds or the remaining overall
+Retain comparison, review and decision before squash.
+
+- **Private.** Omit `--merge` on the open PR and keep the read-only result.
+- **Unattended.** Retain `pre_merge` before dispatch. It binds comparison,
+  attempt and decision to review and check digests. Confirm `verified_merge`
+  separately before handback.
+
+Before release verify merged PR, destination, squash parent against base,
+tested tree and attribution. Require fresh main CI on that commit even
+when `GITHUB_TOKEN` suppresses push workflows.
+
+Every API call is bounded by 30 seconds or the remaining overall
 15-minute deadline, whichever is shorter. A fetch returning after the deadline
 cannot grant readiness. Any observed activity restarts the quiet window or holds
 the current attempt. Missing reviews, API errors, and incomplete pagination fail
 closed. GitHub does not support an atomic review-state condition on the merge
-API; activity after the final query and before server-side merge remains a
-residual race. This procedure narrows that gap and does not claim to remove it.
+API. The guard rechecks inline replies, then all review, thread, request,
+comment and check pages in one bounded GraphQL read with publisher, head,
+target branch and tip, native decision and required contexts. Any change
+or loss of an observed comment, reply or review (even empty and pending)
+requires inspection and a fresh decision.
+
+Keep one writer. Changes can race final reads. Reject queues and pending
+auto-merge. Require strict checks and compare commits for target ancestry.
+On lag or mismatch reconcile the PR and target without writing before retry.
 
 Required checks come from the classic branch policy and the exact commit's
 status rollup, using GitHub's required-check app binding. Only the latest attempt
@@ -118,23 +249,35 @@ code. It downloads the guard from the controller's own default-branch commit
 (`github.sha`), runs it in Python isolated mode, and binds its merge to the
 validated head. All existing review, check, disposition, and quiet-window holds
 still apply. A per-PR concurrency group cancels superseded write jobs.
-GitHub Actions has no review-thread-resolution trigger. The running guard observes
-resolutions while polling; after a timeout, thread resolution, disposition comment,
-or transient API failure, rerun the existing notification run:
+Actions has no thread-resolution trigger. The guard polls for resolutions.
+Acceptance comments cannot start jobs.
+
+1. Check live commits. Resolve objections and post verified dispositions.
+2. Reuse the matching controller or await its notification. If neither is
+   active, verify the notification against the head and rerun once.
+   Recheck Actions before retrying an uncertain dispatch.
+3. Match the active `auto-merge` log's PR, head and base to GitHub. Allow
+   120 seconds plus reads. Inspect discussion. Post only if this attempt
+   lacks a valid decision.
+4. Reread decision and discussion. Verify the same attempt's 120-second quiet window and
+   merge. Restart at step 1 after timeout or supersession with a new PASS.
 
 ```bash
-gh run rerun <RUN_ID> --repo hermes-labs-ai/little-canary
+gh run list --workflow dependabot-merge-controller.yml --repo hermes-labs-ai/little-canary
+gh run list --workflow dependabot-auto-merge.yml --repo hermes-labs-ai/little-canary
+# Only for step 2, after verifying that no matching run is active.
+gh run rerun <NOTIFICATION_RUN_ID> --repo hermes-labs-ai/little-canary
 ```
 
 The source run's head must still match the live PR. This two-workflow path becomes
 active only after the controller and its scripts exist on the default branch;
-offline tests do not certify a deployed privileged run. Initial adoption requires
-the independent controller's main verification before release handback. Missing
-bot submissions keep the lane held; obtain those reviews and rerun. There is no
-timeout waiver. A rerun retains the source actor and is not a token-permission
-upgrade. A deployed 403 remains a hold for the independent controller to inspect.
+verify deployed token access to protection, target queue, permissions and
+publisher in the closing query. Missing fields or acceptance hold the job.
+If policy is unreadable before announcement, withhold acceptance and any
+readiness claim. Once stopped, confirm no other writer. An independent
+controller with full policy visibility may use the private route. Keep all
+checks and holds. Reruns grant no extra permissions or time.
 
 This is an executable guard in Dependabot and an instruction for Hermes sessions.
-The current branch policy requires no approvals and permits owner/admin bypass;
-this is not repository-wide merge protection. PR #155's timing remains a regression
+Check live branch rules independently before integration. PR #155's timing remains a regression
 fixture: Sourcery's findings preceded merge by three seconds and Copilot followed.
