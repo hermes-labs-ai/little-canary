@@ -4,13 +4,6 @@ Priority order: preserve security and coverage semantics; preserve public API be
 then minimize the diff. Treat each user request as an independent task and carry prior
 task state forward only when the user explicitly asks.
 
-## Pull request review
-
-Follow [AGENTS.md](AGENTS.md#merge-and-release-ownership). Hand Claude
-changes to Codex and independently review Codex changes on the exact
-comparison. Never accept or merge your own work. Missing optional reviews
-do not block delivery. Resolve actual findings from every reviewer.
-
 ## Project Overview
 
 Little Canary is a prompt injection detection library that uses a small, sacrificial LLM as a behavioral probe. Instead of classifying inputs, it feeds user input to a sandboxed canary model and analyzes the canary's response for signs of compromise. Three deployment modes: block, advisory, full. Runs locally via Ollama.
@@ -108,6 +101,12 @@ All error paths (Ollama down, timeout, HTTP error, parse failure) return `should
 - The `PipelineVerdict.to_dict()` method intentionally omits the raw `input` field for security
 
 ## Common Tasks
+
+### Reviewing a pull request
+Follow [AGENTS.md](AGENTS.md#merge-and-release-ownership). Hand Claude
+changes to Codex and independently review Codex changes on the exact
+comparison. Never accept or merge your own work. Missing optional reviews
+do not block delivery. Resolve actual findings from every reviewer.
 
 ### Adding a new structural filter pattern
 Edit `structural_filter.py` -> `_build_patterns()`. Add a tuple `(regex_string, reason_string)` to the `raw_patterns` list.

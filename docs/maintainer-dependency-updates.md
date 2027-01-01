@@ -31,17 +31,15 @@ the structural contract does not prove an upstream version exists or supports it
 
 ## Merge and release ownership
 
-The author hands the final diff to an independent reviewer and controller.
-Claude reviews Codex work and Codex reviews Claude work. A human maintainer
-can review either. Assign an independent internal reviewer for external and
-Dependabot work. The author cannot approve the work, act for the
-controller on findings or merge.
+Hand the final diff to an independent reviewer and controller. Claude
+reviews Codex and vice versa. Human maintainers may review either.
+External and Dependabot changes need independent internal review.
+Authors cannot approve, dispose findings or merge their work.
 
-Copilot, Sourcery and CodeRabbit are optional. Enforce rulesets, protection
-and maintainer holds. A pending invitation alone is informational. Stop for
-missing required approvals, visible pending reviews, changes requested or
-unresolved threads, even outdated ones. Other users' private drafts are
-invisible to the API.
+Copilot, Sourcery and CodeRabbit are advisory. Enforce rulesets, protection
+and maintainer holds. Invitations alone do not block. Stop for missing
+required approvals, visible pending reviews, change requests or unresolved threads
+(even outdated). Other users' private drafts are hidden.
 
 The classic policy on `main` requires zero approvals and permits owner or
 admin bypass. The active **Protect main** ruleset separately enforces pull
@@ -50,7 +48,7 @@ before integration. Never exercise a bypass. Even for an elevated token,
 the guard holds unless GitHub reports `CLEAN`, `UNSTABLE` or `HAS_HOOKS`
 on the live PR. Every required check and independent review still applies.
 
-### Pass one verified decision to the guard
+### Verify private decisions
 
 Require POSIX no-follow directory-relative opens and GitHub write access.
 Verify the default branch, tip and review. Store private JSON outside Git
@@ -68,7 +66,6 @@ absolute paths without links.
   "reviewer": "codex",
   "decision": "PASS",
   "controller": "<GITHUB_LOGIN>",
-  "directory_id": "<DEVICE>:<INODE>",
   "evidence": "<review reference and verified regression result>"
 }
 ```
@@ -97,21 +94,21 @@ the decision to that lowercase file digest. The guard checks account and
 file binding. The controller authenticates the handoff. Keep records private
 and inaccessible to authors. Hold if separation is uncertain.
 
-Set `directory_id` from the controller's canonical private directory.
+Omit `directory_id` for the read-only check. After success, reconcile
+activity and issue a separate merge decision referencing that result in
+`evidence`. Reuse independent review only for the same comparison and
+authorization. Add `directory_id` from the canonical private directory.
 
 ```bash
 python3 -c 'import os,sys; s=os.stat(sys.argv[1]); print(f"{s.st_dev}:{s.st_ino}")' "$PRIVATE_DIRECTORY"
 ```
 
-Only `--merge --review-file` consumes the decision and needs `directory_id`.
-Before contacting GitHub the guard verifies the directory and exclusively
-creates an empty private `.little-canary-used-<digest>` marker beside the
-record. Crashes and comment deletions do not reset it. Retain both for
-audit. Never remove the marker or copy the decision for reuse.
-
-After failure, read back the PR and target first. Inspect the attempt,
-resolve objections and repeat the read-only check. If still needed, issue
-a new decision in the same directory with a fresh attempt ID in `evidence`.
+Only `--merge --review-file` consumes the merge decision. Before contacting
+GitHub, the guard exclusively creates `.little-canary-used-<digest>` and
+syncs file and directory. Keep decisions and markers for audit. Never copy
+a decision for reuse. On failure (including unsupported I/O),
+inspect the PR, target and attempt, resolve objections and repeat the
+read-only check before issuing a fresh decision.
 
 ### Unattended Dependabot review
 
@@ -124,56 +121,49 @@ Put the marker first and JSON with `"maker": "dependabot"` on the next line.
 ```
 
 Add `"run_id": "<GITHUB_RUN_ID>"` and `"run_attempt": "<GITHUB_RUN_ATTEMPT>"`
-as decimal strings from the active controller. The notification ID differs.
-Retries need a new record because restarts cannot recover vanished objections.
+as decimal strings from the controller, separate from the notification.
 The guard verifies repository, workflow, job and default-branch revision.
-Use private review elsewhere. Local reads cannot authorize this job.
+Private decisions cannot authorize this job.
 
-Follow [the dispatch steps](#automation-retries-and-limits). Wait for the
-verified guard log. After reading the latest issue comment, the guard
-requires an unedited decision for this attempt newer than every comment
-observed, even a vanished HOLD. Preposted decisions cannot activate on
-retry. All observed comments must remain unchanged through the final
-recheck. Waiting and the 120-second quiet window share 15 minutes.
+Follow [the dispatch steps](#automation-retries-and-limits). After the guard
+logs this attempt, issue a fresh, unedited decision newer than every
+observed comment. Restarts cannot recover vanished objections. All observed
+comments must survive unchanged. Waiting and the 120-second quiet window
+share 15 minutes.
 
 - **Evidence.** Omit private paths, `controller`, `native_review_sha256`,
   `sessions`, `directory_id`, `activity_digest` and `recovery_comment`, even
   if null. If timestamps tie, inspect and post a fresh, later decision.
-- **Publisher.** Require a GitHub user distinct from the author.
-  Verify owner, member or collaborator status and write
-  access at publication. Check revocations across runs. The guard sees
-  only current access. Revocation stops the attempt. Inspect history and
-  issue a fresh record even if access returns.
-- **Decision.** Dispositions come first. The latest marker by GitHub
-  creation time must match this comparison. Earlier passes cannot cure
-  misplaced, unverified, edited, stale, malformed or incomplete records.
-  Withdraw with a fresh `"decision": "HOLD"`. Never edit or delete records.
-- **Discussion.** Read it all immediately before and after posting.
-  If anything was missed, post HOLD and inspect it. Any new issue or
-  inline comment, edit or observed deletion at or after acceptance needs
-  inspection and a fresh decision, even on bot summaries or resolved
-  threads. Deletion events omit the text.
+- **Publisher.** Verify a non-author owner, member or collaborator with
+  write access at publication. The guard sees current access only. Check across runs.
+  Revocation stops the attempt. Inspect history and issue a fresh
+  record even if access returns.
+- **Decision.** Dispositions come first. Only the latest marker by GitHub
+  creation time counts. Require a valid record for the exact comparison.
+  Withdraw with a new `"decision": "HOLD"`. Never edit or delete records.
+- **Discussion.** Read everything immediately before and after posting.
+  Post HOLD for missed activity. At or after acceptance inspect new issue
+  or inline comments, edits and observed deletions, even on resolved threads
+  or bot summaries, then decide afresh. Deletion events omit the text.
 
 ### Recover a private decision
 
-Inspect history, including edits and deletions. Resolve objections.
-Hold if history is uncertain. Never combine the following fields.
-Omit both if there is no activity.
+Inspect edits and deletions. Resolve objections. Hold on uncertainty.
+Never combine these fields. Omit both without activity.
 
 - **No surviving marker.** Finish dispositions. For comments or deletions,
   the read-only guard reports `activity_digest` before polling. Include it
   and inspection `evidence` in a fresh private decision. Changing any issue
   comment or inline reply invalidates the digest.
-- **Visible marker.** The same controller posts a fresh marker with `repo`, `pr`,
-  `head`, `branch`, `base`, public `evidence` explaining the correction and
-  `"decision": "LOCAL_ONLY"`. This grants no approval. In a fresh matching
-  private decision identify that correction with
-  `"recovery_comment": "<GRAPHQL_COMMENT_ID>"`.
+- **Visible marker.** The same controller posts a fresh marker with `repo`,
+  `pr`, `head`, `branch`, `base`, public `evidence` explaining the correction
+  and `"decision": "LOCAL_ONLY"`. This grants no approval. Link it in a
+  fresh private decision via `"recovery_comment": "<GRAPHQL_COMMENT_ID>"`.
 
 ### Handle findings from any reviewer
 
-Read issue comments, threads and formal reviews. Quota refusals indicate
-unavailability. Give a no-action reason when one appears in a review body.
+Read comments, threads and reviews. Record quota refusals as unavailable.
+Explain no-action decisions for refusals in review bodies.
 
 Every nonempty review body also holds readiness until the controller explicitly
 disposes it. The guard does not guess whether free-form English contains a

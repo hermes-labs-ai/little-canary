@@ -1,6 +1,5 @@
 """Offline proof that successful bot checks cannot hide late review findings."""
 
-import hashlib
 import json
 import subprocess
 from copy import deepcopy
@@ -41,7 +40,7 @@ def controller_environment(monkeypatch):
 def decision(**changes):
     return {"repo": "owner/repo", "pr": 155, "head": HEAD, "base": BASE, "branch": "main",
             "maker": "claude", "reviewer": "codex", "decision": "PASS",
-            "evidence": "Checked exact diff and repeated the regression test.", **changes}
+            "evidence": "Reviewed diff and ran regression test.", **changes}
 
 
 def ready_state():
@@ -178,11 +177,12 @@ def cli_clock(monkeypatch):
     return clock
 
 
-def write_receipt(tmp_path, **changes):
+def write_receipt(tmp_path, *, merge=False, **changes):
     path = tmp_path / "review.json"
-    parent = tmp_path.stat()
     changes.setdefault("controller", "controller")
-    changes.setdefault("directory_id", f"{parent.st_dev}:{parent.st_ino}")
+    if merge:
+        parent = tmp_path.stat()
+        changes["directory_id"] = f"{parent.st_dev}:{parent.st_ino}"
     path.touch(mode=0o600)
     path.write_text(json.dumps(decision(**changes)), encoding="utf-8")
     return path
@@ -292,14 +292,14 @@ def mock_github(monkeypatch, *, last=None, author=None, comments=(), late_thread
                     last(pr)
             else:
                 observed[f"{connection}_{int(second_page)}"] = pr[connection]
+            data = {"repository": repo}
             if "viewer { login }" in query:
                 assert "viewerPermission" in query
                 repo["viewerPermission"] = "WRITE"
-                viewer = {"login": "controller"}
+                data["viewer"] = {"login": "controller"}
                 if drift and "closingHead:" in query:
-                    drift(viewer, repo)
-                return {"data": {"repository": repo, "viewer": viewer}}
-            return {"data": {"repository": repo}}
+                    drift(data["viewer"], repo)
+            return {"data": data}
         if args[:2] == ("api", "--paginate"):
             return [[], deepcopy(inline)]
         if args == ("api", f"repos/owner/repo/compare/{BASE}...{HEAD}?per_page=1"):
@@ -605,7 +605,7 @@ def test_controller_cli_preserves_null_decision_and_120_second_window(monkeypatc
     # #220: gh pr view returns "" for GraphQL null. Never overwrite the native decision.
     if route == "local":
         mock_github(monkeypatch)
-        args = merge_command(write_receipt(tmp_path))
+        args = merge_command(write_receipt(tmp_path, merge=True))
     else:
         older = dict(native_comment(decision="HOLD"), id="old", createdAt="2026-12-31T11:59:00Z")
         current = native_comment()
@@ -692,13 +692,16 @@ def test_no_unattended_merge_without_controller_identity(monkeypatch, capsys):
     assert "active Dependabot controller attempt" in capsys.readouterr().err
 
 
+def await_marker(monkeypatch, clock, *, deadline=60, **options):
+    mock_dependabot(monkeypatch, **options)
+    monkeypatch.setattr(guard.time, "monotonic", clock.now)
+    return guard.await_publication("owner/repo", 155, HEAD, deadline=deadline, sleep=clock.sleep)
+
+
 def test_current_attempt_label_cannot_activate_record_published_before_start(monkeypatch):
     clock = Clock()
-    old = native_comment()
-    mock_dependabot(monkeypatch, comments=[old])
-    monkeypatch.setattr(guard.time, "monotonic", clock.now)
     with pytest.raises(ValueError, match="timeout"):
-        guard.await_publication("owner/repo", 155, HEAD, deadline=30, sleep=clock.sleep)
+        await_marker(monkeypatch, clock, deadline=30)
     assert clock.time == 30
 
 
@@ -707,9 +710,7 @@ def test_preflight_accepts_only_new_marker_and_refuses_supersession(monkeypatch)
     old = native_comment()
     newer = dict(old, createdAt=LATER, id="new")
     arrivals = iter([[old], [old], [newer]])
-    mock_dependabot(monkeypatch, latest=lambda: next(arrivals))
-    monkeypatch.setattr(guard.time, "monotonic", clock.now)
-    publication = guard.await_publication("owner/repo", 155, HEAD, deadline=60, sleep=clock.sleep)
+    publication = await_marker(monkeypatch, clock, latest=arrivals.__next__)
     assert publication["comment_id"] == "new"
     mock_dependabot(monkeypatch, comments=[old])
     old_state = snapshot()
@@ -724,9 +725,7 @@ def test_observed_hold_disappearing_before_publication_never_revives_pass(monkey
     hold = dict(native_comment(decision="HOLD"), id="stop", createdAt=LATEST)
     fresh = dict(native_comment(), id="fresh", createdAt="2026-12-31T12:00:03Z")
     polls = iter([[], [hold], [old], [fresh]])
-    mock_dependabot(monkeypatch, latest=lambda: next(polls))
-    monkeypatch.setattr(guard.time, "monotonic", clock.now)
-    assert guard.await_publication("owner/repo", 155, HEAD, deadline=60, sleep=clock.sleep)["comment_id"] == "fresh"
+    assert await_marker(monkeypatch, clock, latest=polls.__next__)["comment_id"] == "fresh"
 
 
 @pytest.mark.parametrize("change", [None, {"body": ""}, {"body": "replaced"}, {"lastEditedAt": BEFORE}])
@@ -744,7 +743,6 @@ def test_preflight_disappearance_before_full_snapshot_stops_attempt(monkeypatch,
 
 def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkeypatch, tmp_path, capsys, cli_clock):
     receipt = write_receipt(tmp_path)
-    original = receipt.read_bytes()
     comments = []
 
     def observe(*a, **kw):
@@ -755,10 +753,16 @@ def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkey
 
     monkeypatch.setattr(guard, "snapshot", observe)
     monkeypatch.setattr(guard, "merge_ready_pr", lambda *a, **kw: pytest.fail("stale decision reached dispatch"))
-    args = ["guard", "--repo", "owner/repo", "--pr", "155", "--head", HEAD, "--review-file", str(receipt)]
+    args = merge_command(receipt)
     monkeypatch.setattr("sys.argv", args)
+    assert guard.main() == 1  # read-only decision can never dispatch
+    args.remove("--merge")
     assert guard.main() == 0
     assert list(tmp_path.iterdir()) == [receipt]
+    dry = receipt.rename(tmp_path / "read.json")
+    original = write_receipt(tmp_path, merge=True, evidence="Verified dry run").read_bytes()
+    assert guard.main() == 1  # unclaimed merge decision cannot poll
+    assert cli_clock.time == 120 and set(tmp_path.iterdir()) == {dry, receipt}
     args.append("--merge")
     comments.append({"id": 1, "body": "Please hold."})
     assert guard.main() == 1
@@ -766,17 +770,33 @@ def test_private_merge_attempt_cannot_replay_after_disappearing_objection(monkey
     assert guard.main() == 1
     assert "already used" in capsys.readouterr().err
     assert receipt.read_bytes() == original
-    used, = set(tmp_path.iterdir()) - {receipt}
+    used, = set(tmp_path.iterdir()) - {dry, receipt}
     assert used.stat().st_size == 0 and not used.stat().st_mode & 0o077
     args.pop()
     assert guard.main() == 0  # audit remains read-only
-    assert set(tmp_path.iterdir()) == {used, receipt}
+    assert set(tmp_path.iterdir()) == {used, dry, receipt}
+
+
+@pytest.mark.parametrize("failure", [1, 2])
+def test_sync_failure_holds_before_network(monkeypatch, tmp_path, failure):
+    events = []
+
+    def sync(fd):
+        events.append(guard.stat.S_ISDIR(guard.os.fstat(fd).st_mode))
+        if len(events) == failure:
+            raise OSError
+
+    monkeypatch.setattr(guard.os, "fsync", sync)
+    monkeypatch.setattr("sys.argv", merge_command(write_receipt(tmp_path, merge=True)))
+    monkeypatch.setattr(guard, "snapshot", lambda *a, **k: pytest.fail("unsafe poll"))
+    assert guard.main() == guard.main() == 1
+    assert events == [False, True][:failure]
 
 
 def test_private_claim_is_exclusive_across_filenames_and_preserves_new_issuance(tmp_path):
     from concurrent.futures import ThreadPoolExecutor
 
-    path = write_receipt(tmp_path)
+    path = write_receipt(tmp_path, merge=True)
     record = guard.private_receipt(path)
     duplicate = tmp_path / "duplicate.json"
     duplicate.touch(mode=0o600)
@@ -1112,6 +1132,8 @@ def test_live_private_principals_are_stable(monkeypatch, tmp_path, drift):
 
 @pytest.mark.parametrize("change", ["current", "legacy", "both", "missing", "reused", "source", "verdict", "target", "edited"])
 def test_shared_account_requires_verified_handoff(tmp_path, change):
+    import hashlib
+
     state = dict(ready_state(), pr_author="controller")
     sessions = {"controller": "c", "reviewer": "r", "completion_sha256": "a" * 64}
     if change in {"legacy", "both"}:
@@ -1180,21 +1202,19 @@ def test_local_cross_review_rechecks_private_evidence(tmp_path):
 def test_native_controller_receipt_requires_write_access_and_current_pass(monkeypatch, tmp_path):
     state = public_state()
     comment = state["comments"][0]
-    replies = {"repos/owner/repo/collaborators/controller/permission": {}}
+    result = {}
 
     def lookup(api, endpoint, **kw):
-        assert api == "api"
-        return replies[endpoint]
+        assert (api, endpoint) == ("api", "repos/owner/repo/collaborators/controller/permission")
+        return result
 
     monkeypatch.setattr(guard, "gh_json", lookup)
-    result = next(iter(replies.values()))
     for login, kind, level in [("controller", "User", "read"), ("other", "User", "write"), ("controller", "Bot", "write")]:
         result.update(user={"login": login, "type": kind}, permission=level)
         with pytest.raises(ValueError, match="fresh record"):
             acceptance(state)
     result.update(user={"login": "controller", "type": "User"}, permission="write")
-    comment = dict(comment, id="fresh", createdAt=ISSUED)
-    state["comments"] = [comment]
+    comment["id"] = "fresh"
     assert acceptance(state)["reviewer"] == "codex"
     receipt = write_receipt(tmp_path, maker="dependabot", reviewer="claude")
     assert acceptance(state, receipt) is None
@@ -1269,10 +1289,9 @@ def test_later_controller_activity_cannot_restore_an_old_pass(monkeypatch, event
 
 @pytest.mark.parametrize("created", [ISSUED, LATER])
 def test_ordinary_comment_holds_until_fresh_decision_after_all_activity(monkeypatch, created):
-    state = ready_state()
-    edited = dict(native_comment(), author={"login": "reader"}, authorAssociation="NONE", id="earlier",
-                  body="Bot summary", createdAt="2026-12-31T11:59:58Z", lastEditedAt=BEFORE)
-    state.update(dependabot=True, comments=[native_comment(), edited])
+    state = public_state()
+    state["comments"].append(dict(native_comment(), author={"login": "reader"}, authorAssociation="NONE", id="earlier",
+                                  body="Bot summary", createdAt="2026-12-31T11:59:58Z", lastEditedAt=BEFORE))
 
     mock_github(monkeypatch)
     assert acceptance(state)["reviewer"] == "codex"
@@ -1286,12 +1305,12 @@ def test_ordinary_comment_holds_until_fresh_decision_after_all_activity(monkeypa
 @pytest.mark.parametrize("erased", [True, False])
 @pytest.mark.parametrize("association", ["MEMBER", "NONE", "CONTRIBUTOR"])
 def test_loss_of_write_access_cannot_revive_a_pass(monkeypatch, erased, association):
-    state = ready_state()
+    state = public_state()
     hold = dict(native_comment(decision="HOLD"), author={"login": "former", "__typename": "User"}, authorAssociation=association,
                 createdAt=LATER)
     if erased:
         hold.update(body="Record removed.", lastEditedAt=LATER)
-    state.update(dependabot=True, comments=[native_comment(), hold])
+    state["comments"].append(hold)
 
     def permission(api, endpoint, **kwargs):
         login = endpoint.split("/")[-2]
@@ -1584,7 +1603,7 @@ def test_no_deferred_or_repeat_dispatch_on_unconfirmed_response(monkeypatch, res
                                         "base branch policy prohibits the merge", "required status check"])
 def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkeypatch, capsys, diagnostic, tmp_path):
     state, calls = ready_state(), []
-    receipt = write_receipt(tmp_path)
+    receipt = write_receipt(tmp_path, merge=True)
     state["acceptance"] = guard.validate_acceptance(state, guard.private_receipt(receipt))
     monkeypatch.setattr("sys.argv", merge_command(receipt))
     monkeypatch.setattr(guard, "wait_until_ready", lambda *args: state)
@@ -1603,7 +1622,7 @@ def test_failed_merge_reports_only_known_diagnostic_and_requires_readback(monkey
 
 
 def test_cli_subprocess_timeout_fails_closed_before_merge(monkeypatch, tmp_path):
-    monkeypatch.setattr("sys.argv", merge_command(write_receipt(tmp_path, pr=156), pr=156))
+    monkeypatch.setattr("sys.argv", merge_command(write_receipt(tmp_path, merge=True, pr=156), pr=156))
 
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired(["gh", "api"], 30)
@@ -1627,8 +1646,7 @@ def test_browser_crlf_disposition_is_accepted():
 @pytest.mark.parametrize("diagnostic", [None, "GraphQL: Resource not accessible by integration",
                                         "gh: Resource not accessible by integration"])
 def test_cli_github_failure_reports_diagnostic_and_never_merges(monkeypatch, capsys, diagnostic, tmp_path):
-    monkeypatch.setattr("sys.argv", ["guard", "--repo", "owner/repo", "--pr", "156", "--head", HEAD,
-                                     "--merge", "--review-file", str(write_receipt(tmp_path, pr=156))])
+    monkeypatch.setattr("sys.argv", merge_command(write_receipt(tmp_path, merge=True, pr=156), pr=156))
 
     def failure(*args, **kwargs):
         raise subprocess.CalledProcessError(1, ["gh", "api"], stderr=diagnostic)

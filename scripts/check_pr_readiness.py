@@ -220,6 +220,13 @@ def verify_pages(result: Record, repository: Record) -> None:
                 raise ValueError(f"{name} changed during readiness query")
 
 
+def _last_event(nodes: list[Record], label: str) -> Record | None:
+    if (not isinstance(nodes, list) or len(nodes) > 1
+            or any(not isinstance(n, dict) or not n.get("id") or not n.get("createdAt") for n in nodes)):
+        raise ValueError(f"Incomplete {label} history")
+    return nodes[0] if nodes else None
+
+
 def read_pr(result: Record, *, connection: str, cursor: str | None = None, deadline: float | None = None,
             closing: bool = False, latest: bool = False) -> Record:
     """Check the same PR, target and native decision on every page and at close."""
@@ -286,12 +293,7 @@ def read_pr(result: Record, *, connection: str, cursor: str | None = None, deadl
     bind("reviewDecision", pr["reviewDecision"], "GitHub review decision")
     bind("mergeStateStatus", pr["mergeStateStatus"], "GitHub merge status")
     bind("updatedAt", pr["updatedAt"], "PR activity")
-    deletions = pr["timelineItems"]["nodes"]
-    if (not isinstance(deletions, list) or len(deletions) > 1
-            or any(not isinstance(item, dict) or not item.get("id") or not item.get("createdAt")
-                   for item in deletions)):
-        raise ValueError("Incomplete comment deletion history")
-    deletion = deletions[0] if deletions else None
+    deletion = _last_event(pr["timelineItems"]["nodes"], "comment deletion")
     if result.setdefault("deletion", deletion) != deletion:
         raise ValueError("PR comment deleted during readiness query")
     contexts = rule["requiredStatusCheckContexts"]
@@ -420,10 +422,11 @@ def dispositions(state):
     return accepted
 
 
-def private_receipt(path: Path, *, claim: Record | None = None, digest: str | None = None) -> Record:
+def private_receipt(path: Path, *, claim: Record | None = None, digest: str | None = None,
+                    polling: bool = False) -> Record:
     """Read private evidence. Only an explicit merge claims it for one attempt."""
     if (os.name != "posix" or not {os.open, os.stat} <= os.supports_dir_fd or os.stat not in os.supports_follow_symlinks
-            or not all(hasattr(os, key) for key in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK", "geteuid"))):
+            or not all(hasattr(os, key) for key in ("O_NOFOLLOW", "O_DIRECTORY", "O_NONBLOCK", "geteuid", "fsync"))):
         raise ValueError("Private review requires POSIX with secure directory-relative opens")
     if not path.is_absolute() or ".." in path.parts or path.resolve(strict=True) != path:
         raise ValueError("Expected an absolute, canonical non-symlink receipt path")
@@ -457,18 +460,29 @@ def private_receipt(path: Path, *, claim: Record | None = None, digest: str | No
             record = json.loads(raw, object_pairs_hook=unique_fields)
             if not isinstance(record, dict):
                 raise ValueError("Expected a private JSON object")
+        name = ".little-canary-used-" + fingerprint(record)
         if claim is not None:
             if any(record.get(k) != v for k, v in claim.items()):
                 raise ValueError("Expected a matching private PASS before attempting a merge")
             if record.get("directory_id") != f"{parent.st_dev}:{parent.st_ino}":
                 raise ValueError("Private decision must bind its original controller directory")
             # Claim before any network read. Keep the marker even on failure.
-            name = ".little-canary-used-" + fingerprint(record)
             try:
                 marker = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory)
             except FileExistsError as error:
                 raise ValueError("Private receipt already used. Inspect prior attempt and issue a new decision") from error
-            os.close(marker)
+            try:
+                os.fsync(marker)
+                os.fsync(directory)
+            except OSError as error:
+                raise ValueError("Claim sync failed. Inspect history before retry") from error
+            finally:
+                os.close(marker)
+        elif polling and "directory_id" in record:
+            try:
+                os.stat(name, dir_fd=directory, follow_symlinks=False)
+            except FileNotFoundError as error:
+                raise ValueError("Use a read-only decision without directory_id") from error
         return record
     finally:
         os.close(directory)
@@ -496,7 +510,7 @@ class ReviewSessions:
 
 def _local_review(state: Record, path: Path) -> tuple[Record, Record | None]:
     """Shared accounts require a separate, controller-verified review record."""
-    record = private_receipt(path)
+    record = private_receipt(path, polling=True)
     accepted = validate_acceptance(state, record)
     if not accepted:
         return record, None
@@ -552,13 +566,10 @@ def await_publication(repo: str, number: int, head: str, *, deadline: float,
         attempt = controller_attempt(state)
         if not attempt:
             raise ValueError("Expected the active Dependabot controller attempt or a private --review-file")
-        nodes = pr["comments"]["nodes"]
-        if not isinstance(nodes, list) or len(nodes) > 1 or any(
-                not c or not c.get("id") or not c.get("createdAt") for c in nodes):
-            raise ValueError("Incomplete publication history")
-        if nodes and observed is not None:
-            observed.add(("comments", fingerprint(nodes[0])))
-        return state, attempt, nodes[0] if nodes else None
+        comment = _last_event(pr["comments"]["nodes"], "publication")
+        if comment and observed is not None:
+            observed.add(("comments", fingerprint(comment)))
+        return state, attempt, comment
 
     initial, attempt, previous = latest()
     cutoff = previous["createdAt"] if previous else ""
@@ -861,6 +872,8 @@ def main():
         elif args.merge:
             target = {"repo": args.repo, "pr": args.pr, "head": args.head, "decision": "PASS"}
             publication = {"digest": fingerprint(private_receipt(args.review_file, claim=target))}
+        elif args.review_file:
+            private_receipt(args.review_file, polling=True)
 
         def fetch():
             state = snapshot(args.repo, args.pr, args.head, deadline=deadline, review_file=args.review_file)
